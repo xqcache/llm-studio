@@ -1,0 +1,266 @@
+#include "Data.h"
+#include "engine/Registry.h"
+#ifdef Q_OS_WIN
+#include "engine/LocalBackend.h"
+#else
+#include <sys/file.h>
+#endif
+namespace Data {
+#ifdef Q_OS_WIN
+QString home() { return LocalBackend::home(); }
+QString path(const QString &r) {
+    return r.startsWith("config/") ? home() + "/config/windows/" + r.mid(7) : home() + "/" + r;
+}
+#else
+QString home() { return qEnvironmentVariable("LLM_STUDIO_HOME", QDir::homePath() + "/LLM"); }
+QString path(const QString &r) { return home() + "/" + r; }
+#endif
+Map read(const QString &name) {
+    QFile f(path(name));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QJsonDocument::fromJson(f.readAll()).object().toVariantMap();
+}
+bool write(const QString &name, const Map &m) {
+    QSaveFile f(path(name));
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    auto b = QJsonDocument(QJsonObject::fromVariantMap(m)).toJson();
+    return f.write(b) == b.size() && f.commit();
+}
+QString sha(const QString &path) {
+    QFile f(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!f.open(QIODevice::ReadOnly) || !hash.addData(&f))
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+QString digest(const QString &s) {
+    return QString::fromLatin1(QCryptographicHash::hash(s.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+bool safe(const QString &r) {
+    static const QRegularExpression rx("^[A-Za-z0-9_][A-Za-z0-9._+ -]*$");
+    for (const auto &s : r.split('/'))
+        if (!rx.match(s).hasMatch() || s.endsWith(' ') || s.endsWith('.'))
+            return false;
+    return true;
+}
+bool safeRepo(const QString &repo) {
+    return repo.count('/') == 1 && !repo.startsWith('_') && !repo.contains(' ') && safe(repo);
+}
+bool under(const QString &dir, const QString &part) {
+    if (!QDir::isAbsolutePath(dir) || !safe(part))
+        return false;
+    QString test = dir;
+    for (const auto &c : part.split('/')) {
+        test += "/" + c;
+        const QFileInfo info(test);
+        if (info.isSymLink() || info.isJunction())
+            return false;
+    }
+    return true;
+}
+Map settings() {
+    auto prefs = read("config/settings.json");
+#ifdef Q_OS_WIN
+    if (!prefs.contains("models"))
+        prefs["models"] = path("models");
+    if (!prefs.contains("cache"))
+        prefs["cache"] = path("cache");
+#endif
+    auto migrate = [&](QString key, QString old, bool fallback) {
+        if (!prefs.contains(key))
+            prefs[key] = prefs.value(old, fallback).toBool();
+        prefs.remove(old);
+    };
+    migrate("modelRepositoryProxy", "hfProxy", false);
+    migrate("inferenceToolProxy", "githubProxy", true);
+    if (!prefs.contains("defaultEngine"))
+        prefs["defaultEngine"] = Registry::defaultTool().id;
+    return prefs;
+}
+Map profile(const Map &m) {
+    const QString id = m.value("id").toString();
+    if (!safe(id) || id.contains('/'))
+        return {};
+    auto p = read("config/profiles/" + id + ".json");
+    if (!p.isEmpty()) {
+        if (!p.contains("maxCacheDisk"))
+            p["maxCacheDisk"] = "auto";
+        if (!p.contains("maxCacheDiskWrites"))
+            p["maxCacheDiskWrites"] = "0";
+        return p;
+    }
+    bool q4 = m.value("family") == "Qwen4-35B-A3B", vision = false;
+    for (auto v : m.value("files").toList())
+        vision |= v.toMap().value("role") == "vision";
+    return {{"engine", Registry::defaultTool().id},
+            {"maxContext", q4 ? "512K" : "128K"},
+            {"maxMemory", "27G"},
+            {"expertMemory", "auto"},
+            {"pleMemory", "auto"},
+            {"kvFormat", q4 ? "nvfp4" : "int8"},
+            {"sparseKvMemory", "auto"},
+            {"persistentCache", true},
+            {"maxCacheDisk", "auto"},
+            {"maxCacheDiskWrites", "0"},
+            {"idleRelease", "30m"},
+            {"maxConcurrentRequests", 1},
+            {"verifyRows", "auto"},
+            {"vision", vision},
+            {"offline", true},
+            {"host", "127.0.0.1"},
+            {"port", 8000}};
+}
+bool validProfile(const Map &p) {
+    auto in = [&p](QString k, QStringList choices) { return choices.contains(p.value(k).toString()); };
+    auto number = [&p](QString k, QChar suffix) {
+        auto s = p.value(k).toString();
+        return s.endsWith(suffix) ? s.chopped(1).toInt() : 0;
+    };
+    auto quota = [&p](QString key, QString fallback) {
+        static const QRegularExpression pattern("^[1-9][0-9]{0,5}G$");
+        auto value = p.value(key, fallback).toString();
+        return value == fallback || pattern.match(value).hasMatch();
+    };
+    return quota("maxCacheDisk", "auto") && quota("maxCacheDiskWrites", "0") &&
+           p.value("host") == "127.0.0.1" && p.value("port").toInt() >= 1024 &&
+           p.value("port").toInt() <= 65535 && number("maxMemory", 'G') >= 8 &&
+           number("maxMemory", 'G') <= 28 && number("maxContext", 'K') > 0 &&
+           number("maxContext", 'K') <= 1024 && in("kvFormat", {"nvfp4", "int8", "bf16"}) &&
+           in("verifyRows", {"auto", "all"}) && in("idleRelease", {"5m", "10m", "30m", "1h", "off"}) &&
+           in("sparseKvMemory", {"auto", "384M", "512M", "768M", "1024M", "1536M"}) &&
+           in("expertMemory", {"auto", "12G", "16G", "18G", "off"}) &&
+           in("pleMemory", {"auto", "256M", "512M", "1G"}) && p.value("maxConcurrentRequests").toInt() > 0 &&
+           p.value("maxConcurrentRequests").toInt() <= 8;
+}
+QNetworkProxy systemProxy(const QUrl &url) {
+    for (auto p : QNetworkProxyFactory::systemProxyForQuery(QNetworkProxyQuery(url))) {
+        if ((p.type() == QNetworkProxy::HttpProxy || p.type() == QNetworkProxy::Socks5Proxy) &&
+            !p.hostName().isEmpty() && p.port())
+            return p;
+    }
+    return QNetworkProxy::NoProxy;
+}
+bool configureNetwork(QNetworkAccessManager &net, Source source, const QUrl &url) {
+    const bool enabled =
+        settings().value(source == Source::Tools ? "inferenceToolProxy" : "modelRepositoryProxy").toBool();
+    auto p = enabled ? systemProxy(url) : QNetworkProxy(QNetworkProxy::NoProxy);
+    if (p != net.proxy()) {
+        net.clearConnectionCache();
+        net.setProxy(p);
+    }
+    return !enabled || p.type() != QNetworkProxy::NoProxy;
+}
+#ifdef Q_OS_WIN
+Guard::Guard() : lock(path("run/studio-windows/library.lock")) {
+    lock.setStaleLockTime(0);
+    locked = lock.tryLock();
+}
+Guard::~Guard() = default;
+#else
+Guard::Guard() : f(path("run/" + Registry::defaultTool().id + ".lock")) {
+    locked = f.open(QIODevice::ReadWrite) && !flock(f.handle(), LOCK_EX | LOCK_NB);
+}
+Guard::~Guard() {
+    if (locked)
+        flock(f.handle(), LOCK_UN);
+}
+#endif
+QString family(const QString &r) {
+    for (auto f : {"Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.8-27B", "Qwen3.6-35B-A3B",
+                   "Qwen3.5-122B-A10B", "Inkling-2-Mini", "Flint"})
+        if (r.contains(f, Qt::CaseInsensitive))
+            return f;
+    return {};
+}
+QString idOf(const Map &m) { return m.value("id").toString(); }
+static List variants(const QString &repo, const QString &rev, const List &siblings) {
+    if (!safeRepo(repo))
+        return {};
+    static const QRegularExpression split(R"(-(\d{5})-of-(\d{5})\.gguf$)",
+                                          QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression q(R"((?:^|[-/])((?:UD-|AD-)?(?:I?Q\d[\w]*|BF16|F16|F32|MXFP4|NVFP4))$)",
+                                      QRegularExpression::CaseInsensitiveOption);
+    QMap<QString, QMap<int, Map>> groups;
+    QMap<QString, int> counts;
+    Map projector;
+    for (const auto &v : siblings) {
+        auto file = v.toMap();
+        const QString name = file.value("rfilename").toString();
+        auto lfs = file.value("lfs").toMap();
+        auto hash = lfs.value("sha256").toString();
+        auto size = file.value("size", lfs.value("size")).toLongLong();
+        if (!safe(name) || !name.endsWith(".gguf", Qt::CaseInsensitive) || size <= 0 ||
+            (!rev.isEmpty() && !QRegularExpression("^[a-f0-9]{64}$").match(hash).hasMatch()))
+            continue;
+        Map item{{"role", "weight"}, {"path", repo + "/" + name}, {"size", size}, {"sha256", hash}};
+        auto base = name.section('/', -1);
+        if (base.startsWith("mmproj", Qt::CaseInsensitive)) {
+            if (projector.isEmpty() || base.contains("BF16", Qt::CaseInsensitive)) {
+                item["role"] = "vision";
+                projector = item;
+            }
+            continue;
+        }
+        if (name.startsWith("MTP/", Qt::CaseInsensitive) || base.contains("dflash", Qt::CaseInsensitive) ||
+            base.contains("ngram", Qt::CaseInsensitive) || base.contains("imatrix", Qt::CaseInsensitive))
+            continue;
+        auto match = split.match(name);
+        auto key = match.hasMatch() ? name.left(match.capturedStart()) : name.chopped(5);
+        int index = match.hasMatch() ? match.captured(1).toInt() : 1;
+        int total = match.hasMatch() ? match.captured(2).toInt() : 1;
+        if (total < 1 || index < 1 || index > total || groups[key].contains(index) ||
+            counts.value(key, total) != total) {
+            counts[key] = -1;
+            continue;
+        }
+        counts[key] = total;
+        groups[key][index] = item;
+    }
+    List result;
+    for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
+        if (counts.value(it.key()) != it.value().size())
+            continue;
+        auto match = q.match(it.key());
+        QString quant = match.hasMatch() ? match.captured(1) : it.key().section('/', -1).right(32);
+        auto familyName = family(repo + " " + it.key());
+        QString id = "hf-" + digest(repo + "/" + it.key()).left(20);
+        List files;
+        qint64 bytes = 0;
+        for (auto &f : it.value()) {
+            files << f;
+            bytes += f.value("size").toLongLong();
+        }
+        if (!projector.isEmpty())
+            files << projector;
+        Map m{{"repo", repo},
+              {"family", familyName},
+              {"quant", quant},
+              {"id", id},
+              {"alias", "local/" + id},
+              {"files", files},
+              {"revision", rev},
+              {"bytes", bytes},
+              {"image", !projector.isEmpty()},
+              {"parts", it.value().size()}};
+        if (!familyName.isEmpty())
+            m["draft"] = "_shared/DFlash2/" + familyName;
+        result << m;
+    }
+    std::sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value("bytes").toLongLong() < b.toMap().value("bytes").toLongLong();
+    });
+    return result;
+}
+List parse(const Map &d) {
+    const auto rev = d.value("sha").toString();
+    if (!QRegularExpression("^[a-f0-9]{40}$").match(rev).hasMatch())
+        return {};
+    return variants(d.value("id").toString(), rev, d.value("siblings").toList());
+}
+List localVariants(const QString &repo, const List &files) {
+    return variants(repo, {}, files);
+}
+} // namespace Data

@@ -1,0 +1,129 @@
+# LLM Studio
+
+本地推理管理器，使用 Qt 6、QML 和 C++20。macOS 使用 Splash，Windows 默认使用 Atomic Engine r5。
+
+## Windows 使用
+
+在工作目录双击 `LLM Studio.lnk`，或运行 `bin/LLM Studio/LLM Studio.exe`，默认打开「运行总览」。启动时只查询服务状态。左下角每 1.5 秒刷新 Windows 可用内存和 NVIDIA GPU 0 的空闲显存。NVML 不可用时显存显示为「—」。
+
+- 「推理工具」右上角点击「安装推理工具」，选择工具和版本，核对 GitHub 发布包并确认安装。需要 PATH 中有 Python 3.10+。代理开关控制下载是否使用系统代理。安装到 `engines` 下，校验每个包的 SHA-256，保留上一版到 `run/backups/<工具 ID>`。可从卡片回退，不覆盖未由 Studio 安装的目录。服务运行期间仍可安装、更新或回退其他工具。更新或回退正在使用的工具前，请先停止该服务。
+- [Atomic Engine](https://github.com/AtomicBot-ai/atomic-engine/releases) 可选 r5 或最新 Windows CUDA 13 版，同时下载 [Strata Control 0.1.80](https://github.com/Niko1221/Strata/releases/tag/v0.2.31) 作为 HTTP 桥接。[r5 对 Qwen4 的说明](https://github.com/AtomicBot-ai/atomic-engine/blob/atomic-v0.1.66-r5/README.md#L237) 标明只支持文本。保留图片配置时会阻止这条路径启动。要运行纯文本，请显式关闭该模型的「配置图片输入」。不自动更改上下文。
+- [Strata](https://github.com/Niko1221/Strata/releases) 匹配同时包含 Qwen4 CUDA 13 引擎和 Windows Control 的版本。选择本地 Qwen4-35B-A3B 双分片 GGUF 后，点击「运行总览 → 启动服务」。默认监听 127.0.0.1:8094。首次启动用随包 Control 离线生成 `cache/strata/<模型 ID>`，SC117 UD-Q4_K_M 约占 22.3 GiB，后续复用。第二分片和 mmproj 直接从原目录读取。
+- [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) 支持 CPU x64 和 CUDA 12.4（含 cudart）安装、更新和回退。可用本地 llama-server 启动。默认端口 9931，使用 /props 读取运行时上下文和视觉能力，再核对 /v1/models。
+- 只在「推理工具」卡片点击「选择工具」切换当前工具。「启动参数」页签分别编辑和保存各工具的配置，保留各自的未保存修改。顶部的启动、停止和重启始终针对当前工具。Atomic 可设置显存预留、专家缓存、线程、预填充批量和推测解码。llama.cpp 可设置 GPU 卸载层数、KV 精度、Flash Attention、线程和批量。Strata 可设置显存预留和 KV 精度，超过 256K 时按 Control 的规则使用 YaRN 扩展。三者均可设置上下文要求、图片输入、回复上限和采样温度。温度选“引擎默认”时不发送 temperature。
+- 启动时识别 `models/<作者>/<仓库>/<量化版本>/` 中的完整 GGUF 分片，也识别仓库根目录中的单文件和共享 mmproj。外部放入的未登记文件只读。SC117 已登记的本机哈希可用于「校验 SHA-256」和「检查更新」。登记模型升级时用同盘硬链接在 `run/backups/models/<模型 ID>/` 保存上一版文件和清单。备份失败时停止升级。不要原地改写硬链接文件。
+- 已有服务的模型 ID、上下文和配置要求的图片能力都匹配时才会复用。停止只作用于本程序启动的实例。模型元数据和界面偏好在 `config/windows`，运行参数在 `run/studio-windows`，日志在 `run/logs`。工作目录从应用向上定位，也可用 `LLM_STUDIO_HOME` 指定。
+
+可选配置文件 `config/windows-inference.json` 的示例。路径相对于工作目录。三种本地工具默认用首个权重文件名去掉分片后缀并转为小写作为服务别名。多模型时，按 `config/windows/models.json` 的模型 ID 分项覆盖 `modelId` 和启动参数。外部 Strata 服务需在 `strata` 项写明实际 `modelId` 和 `apiBase`。密钥可用环境变量 `LLM_STUDIO_ATOMIC_API_KEY`、`LLM_STUDIO_LLAMA_API_KEY` 或 `LLM_STUDIO_STRATA_API_KEY` 配置。
+
+```json
+{
+  "atomic": {
+    "root": "engines/atomic-engine",
+    "models": "models",
+    "apiBase": "http://127.0.0.1:8092/v1",
+    "healthPath": "/health",
+    "context": 524288,
+    "vision": true
+  }
+}
+```
+
+在 MSVC x64 Developer PowerShell 中构建，关闭已运行的窗口后再覆盖安装。设置 `LLM_STUDIO_CHECK_RELEASES=1` 可额外测试 GitHub 发布查询。
+
+```powershell
+cd D:\Workspace\LLM
+$env:QT_ROOT = 'D:\Install\Qt\6.8.3\msvc2022_64'
+$env:Path = "$env:QT_ROOT\bin;$env:Path"
+cmake -S llm-studio -B build/llm-studio -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT"
+cmake --build build/llm-studio --clean-first
+ctest --test-dir build/llm-studio --output-on-failure
+python -I -B llm-studio/tests/test_windows_tools.py
+cmake --install build/llm-studio --prefix "$PWD/bin/LLM Studio"
+windeployqt --release --no-translations --qmldir llm-studio/qml 'bin/LLM Studio/LLM Studio.exe'
+Copy-Item "$env:QT_ROOT/plugins/platforms/qoffscreen.dll" 'bin/LLM Studio/platforms/'
+```
+
+## macOS 日常使用
+
+打开 `~/LLM/bin/LLM Studio.app`。应用启动时只读取现有服务状态，点击「启动服务」后才会加载模型。关闭窗口会保留已运行的推理服务，停止推理请使用「停止」。
+
+- 「运行总览」可以切换模型、设置常用参数，并查看生成速度、首字延迟、内存和缓存。服务未启动时指标留空。上下文占用由活动 KV 页估算。
+- 「启动参数」按模型保存。更换运行中的模型会先确认，再停止原实例并加载新模型。「运行日志」可以过滤警告和错误。
+- 「本地模型」支持搜索、校验、检查更新和移到废纸篓。正在使用的模型受保护，删除时会保留共享文件。检查更新对比上游文件与登记的哈希，检查磁盘内容请使用「校验 SHA-256」。
+- 「发现模型」从 HF Mirror 搜索公开 GGUF 仓库，也可输入完整的 `作者/仓库`。可安装的版本须包含完整分片、校验值且能识别模型家族。尚未适配的架构无法保证在 Splash 中运行。
+- 「下载管理」一次处理一个模型。暂停后可以继续。若应用中途退出，重新选择相同仓库和版本可复用部分文件。取消会删除该任务的临时下载。
+- 「推理工具」从 GitHub Releases 检查 Splash 稳定版。先停止服务再更新。下载完成后校验 SHA-256 和启动参数，保留上一个版本。同一版本不提供回退操作。
+
+## 速度与用量
+
+总览每 1.5 秒读取一次本机状态。「实时生成速度」使用相邻采样之间的输出增量与解码耗时增量。「本次平均」使用当前引擎累计的输出和解码耗时，空闲时间不会稀释均值。切换到预填充时会相应改用预填充计数。重启服务后按新服务的计数重新计算。
+
+点击速度图下方的「今日 Token」「本周 Token」或「今年 Token」查看输入、输出、缓存命中和请求数。日视图按小时分组，周视图从周一开始，年视图从 1 月 1 日开始。可以前后翻阅，悬停在柱形图上查看明细。完整输入已包含缓存命中的部分，合计只加输入和输出。此处计算请求用量，不能直接换算成硬件实际执行的计算量。
+
+Splash 适配器使用本机日志中的 Done 和 Cancelled 行，按请求结束时间计入已产生的 Token。未结束的请求会在结束后统计。读取现有日志和上一次轮换的日志，按文件身份和字节位置增量处理。界面关闭期间使用本目录的启动脚本也会在轮换前补计。早于留存日志且没有统计记录的请求无法恢复。日志没有日期，按文件修改日期和时间跨午夜的顺序推算，跨多个无日志日的历史数据可能有日期偏差。记录文件只保存每小时的计数及日志读取进度。
+
+图表时间范围、速度指标、日志级别和跟随滚动即时保存到 `config/interface.json`。搜索文字不保存。启动参数依然需要显式保存或应用，代理开关独立持久化。
+
+## SSD 缓存管理
+
+在「运行总览」的 SSD 缓存进度条旁打开「缓存管理」。运行中显示当前服务的缓存占用和实际配额、KV 与状态快照分项、磁盘可用空间及最近一小时、一天的写入量。Token 命中率按本次服务的输入计算，SSD 恢复量已计入总复用量。未收到请求时命中率留空。
+
+「启动参数」中的 SSD 缓存容量和每日写入上限按模型保存，支持预设值和自定义整数 GiB。原有配置沿用自动容量和每日写入不限。自定义值传给 Splash 的 `--max-cache-disk` 和 `--max-cache-disk-writes`。持久化开关决定重启后是否保留缓存。减少容量或耗尽写入额度可能缩短可用上下文。
+
+服务停止后，弹窗按当前持久化目录汇总所有模型的本地缓存。确认清理会永久删除其中可识别的 KV 与状态数据，保留锁文件。清理前会重新检查服务状态、目录内容和文件占用。遇到不完整的缓存组、链接、文件变化或无法核实占用时会停止操作。预计释放量按文件已分配空间计算，实际可用空间变化可能受 APFS 快照影响。
+
+## 能耗统计
+
+在「运行总览」点击闪电图标或直接打开「能耗统计」。选择模型可查看本次或上次服务、今日、本周、今年的累计用电和近七天的 CPU、GPU 分项。电价按元/度填写并保存到 `config/interface.json`。预计电费按当前电价统一折算，未设置时只显示电量。1 度 = 1 kWh = 1000 Wh。
+
+应用内的 `llm-energy` 随受管服务运行，无需管理员权限。它每两秒核对进程身份，读取 CPU 进程树能量计数、整机 GPU 能量计数和本机服务的推理状态。关闭界面后继续采样，仅降低写盘频率，服务结束后退出。记录按模型和服务实例存储，仅保留每日累计与最新状态，不记录对话内容。以前未采样的时段和休眠间隔无法补计。
+
+- CPU 包含服务的空闲消耗。GPU 只在检测到推理的区间计入，并扣除近期空闲功率的第 20 百分位数。首次校准需要至少五个空闲样本，完成后回算本次服务待校准的部分。其他程序在推理期间同时使用 GPU 可能抬高估算。短请求可能跨越采样边界。
+- 统计估算模型服务用电，不含整机散热、外设、供电损耗等。系统未提供 GPU 计数或服务状态不可读时，界面提示数据不全。此时无法完整估算推理用电。
+- 每百万 Token 用电以采样期间的预填充和解码计数增量为分母。总览的请求用量使用日志，统计口径有所不同。累计值按本地自然日切分，周一为一周的开始。
+
+## 网络与代理
+
+| 开关 | 默认值 | 影响范围 |
+| --- | --- | --- |
+| 模型仓库代理 | 关闭 | 模型搜索、文件清单、检查更新、权重及配件下载 |
+| 推理工具代理 | 开启 | 工具版本查询、校验文件、安装包下载 |
+
+设置即时保存，下一次请求生效。进行中的模型下载可暂停再继续。每次联网按用途和目标 URL 查询 macOS 系统代理，支持 HTTP 和 SOCKS5。指定走代理却未检测到时会提示并停止该请求。管理器对本地服务的访问始终直连。通过浏览器打开发布说明时，使用浏览器自己的网络设置。
+
+## 本机目录
+
+| 路径 | 内容 |
+| --- | --- |
+| `~/LLM/llm-studio` | 源码和 `docs/prototype` 中的原始设计稿 |
+| `~/LLM/bin/LLM Studio.app` | 已打包的应用 |
+| `~/LLM/splash` | 引擎、自带 Python 和控制脚本 |
+| `~/LLM/models/SC117` | Qwen4 UD-Q4_K_M 两个权重分片和视觉投影文件 |
+| `~/LLM/models/_shared` | 多个量化版本可共用的草稿模型 |
+| `~/LLM/config` | settings.json、models.json、profiles 和工具更新脚本 |
+| `~/LLM/cache` | 持久化 KV、下载暂存和初次导入的哈希清单 |
+| `~/LLM/run` | 进程身份记录、锁、日志、模型和工具备份 |
+| `~/LLM/run/usage/splash.json` | 本机小时用量和读取进度 |
+| `~/LLM/run/energy` | 每次服务的每日能耗累计和本机 GPU 空闲校准记录 |
+| `~/LLM/build` | 构建目录和应用打包中间文件 |
+
+初始模型别名为 `local/qwen4-uncensored`，本地 API 地址为 `http://127.0.0.1:8000/v1`。桌面端和 `~/LLM/splash/start.sh`、`stop.sh` 使用同一份配置。命令行启动最多等待 300 秒，超时后保留进程。若外置盘上的旧实例仍占用该端口，管理器会拒绝启动，不会停止其他实例。
+
+## 开发与验证
+
+本机使用 Qt 6.12.0、CMake、Ninja 和 Apple Clang。构建脚本负责 GUI、Qt 运行库、签名和测试，保留现有引擎、模型和配置。可用 `QT_ROOT` 指定其他兼容的 Qt 安装目录。
+
+```sh
+cd ~/LLM/llm-studio
+./scripts/build.sh
+python3 -B tests/test_controller.py -v
+../build/llm-studio/network_checks -v1
+../splash/python/bin/python3 -B -s ../splash/splash-control.py check
+```
+
+构建包含分片解析、回环续传、哈希失败保护、代理开关联动和能耗归属、日历分摊和打包后九页离屏渲染。控制器测试只运行临时模拟服务。可选的网络测试使用独立配置访问真实公开元数据。最后一条命令只解析启动参数。
+
+工具描述在 `src/engine/Registry.h`，常用参数与能力在 `qml/engines/`，网络策略以 `Source::Models` 与 `Source::Tools` 区分。Windows 的本机服务控制和 OpenAI 兼容 API 位于 `src/engine/LocalBackend.cpp` 与 `src/engine/LocalInference.cpp`。
+
+源码中的 `scripts/register.py` 仅用于首次登记已核验的本机导入，不会覆盖已有配置。修改控制器或更新脚本后需要同步对应的运行副本。

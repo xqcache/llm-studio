@@ -1,0 +1,239 @@
+#include "Transfer.h"
+#include <QtConcurrent>
+using namespace Data;
+Transfer::Transfer(QObject *p) : QObject(p) {}
+Map Transfer::status() const {
+    auto size = done + (index < parts.size() ? QFileInfo(parts[index].toMap()["tmp"].toString()).size() : 0);
+    return {{"name", job.value("repo")},
+            {"quant", job.value("quant")},
+            {"phase", phase},
+            {"error", problem},
+            {"done", size},
+            {"total", total},
+            {"speed", speed},
+            {"index", index + 1},
+            {"count", parts.size()},
+            {"id", modelId()}};
+}
+void Transfer::detach() {
+    if (reply) {
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+        reply.clear();
+    }
+    out.close();
+    speed = 0;
+}
+void Transfer::fail(QString msg) {
+    detach();
+    phase = "失败";
+    problem = msg;
+    emit changed();
+    emit message(msg);
+}
+void Transfer::complete(bool ok, const QString &why) {
+    if (!ok) {
+        fail(why);
+        return;
+    }
+    detach();
+    job.clear();
+    phase.clear();
+    parts.clear();
+    emit changed();
+    emit message("模型文件校验完成，已加入本地模型");
+}
+void Transfer::pause() {
+    if (phase != "下载中")
+        return;
+    detach();
+    phase = "已暂停";
+    emit changed();
+}
+void Transfer::resume() {
+    if (phase != "失败" && phase != "已暂停")
+        return;
+    problem.clear();
+    next();
+}
+void Transfer::interruptForExit() {
+    interrupted->store(true);
+    detach(); // Retain .part files for a subsequent resume.
+}
+
+void Transfer::cancel() {
+    if (phase == "校验中" || !busy())
+        return;
+    detach();
+    for (auto v : parts)
+        QFile::remove(v.toMap().value("tmp").toString());
+    job.clear();
+    phase.clear();
+    parts.clear();
+    emit changed();
+    emit message("已取消下载");
+}
+void Transfer::begin(Map model, List files) {
+    if (busy()) {
+        emit message("请先完成当前任务");
+        return;
+    }
+    job = model;
+    index = 0;
+    total = done = 0;
+    parts.clear();
+    problem.clear();
+
+    for (auto v : files) {
+        auto f = v.toMap();
+        const auto tmp = path("cache/downloads/" + digest(f.value("url").toString()) + ".part");
+        f["tmp"] = tmp;
+        parts << f;
+        total += f.value("size").toLongLong();
+    }
+    next();
+}
+void Transfer::next() {
+    if (index >= parts.size()) {
+        phase = "安装中";
+        emit changed();
+        emit validated(job, parts);
+        return;
+    }
+    const auto item = parts[index].toMap();
+    const auto target = item["tmp"].toString();
+    const auto size = item["size"].toLongLong();
+    QFileInfo info(target);
+    if (info.isSymLink() || info.size() > size) {
+        fail("临时文件异常，请取消任务后重试");
+        return;
+    }
+    if (info.size() == size) {
+        verify();
+        return;
+    }
+    if (QStorageInfo(path("cache/downloads")).bytesAvailable() < size - info.size() + 1024LL * 1024 * 512) {
+        fail("磁盘空间不足，请清理后重试");
+        return;
+    }
+    out.setFileName(target);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Append)) {
+        fail(out.errorString());
+        return;
+    }
+    base = out.size();
+    clock.start();
+    receivedHeaders = false;
+    if (!configureNetwork(net, Source::Models, QUrl(item["url"].toString()))) {
+        fail("未检测到系统代理，请检查网络设置");
+        return;
+    }
+    QNetworkRequest r{QUrl(item["url"].toString())};
+    r.setTransferTimeout(45000);
+    r.setRawHeader("Accept-Encoding", "identity");
+    if (base)
+        r.setRawHeader("Range", "bytes=" + QByteArray::number(base) + "-");
+    reply = net.get(r);
+    reply->setReadBufferSize(4 * 1024 * 1024);
+    phase = "下载中";
+    emit changed();
+    connect(reply, &QNetworkReply::readyRead, this, &Transfer::consume);
+    connect(reply, &QNetworkReply::finished, this, [this, size] {
+        if (!reply)
+            return;
+        if (reply->error() != QNetworkReply::NoError) {
+            fail(reply->errorString());
+            return;
+        }
+        consume();
+        if (!reply)
+            return;
+        if (!out.flush() || out.size() != size) {
+            fail("接收长度不符，可以继续下载");
+            return;
+        }
+        detach();
+        verify();
+    });
+}
+void Transfer::consume() {
+    if (!reply || !reply->bytesAvailable())
+        return;
+    const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (code >= 300 && code < 400) {
+        reply->readAll();
+        return;
+    }
+    if (!receivedHeaders) {
+        if (code == 200 && base) {
+            if (!out.resize(0)) {
+                fail(out.errorString());
+                return;
+            }
+            base = 0;
+        }
+        if (code != 200 &&
+            (code != 206 ||
+             !reply->rawHeader("Content-Range").startsWith("bytes " + QByteArray::number(base) + "-"))) {
+            fail("镜像未返回正确的文件范围或 HTTP 状态异常");
+            return;
+        }
+        receivedHeaders = true;
+    }
+    auto b = reply->readAll();
+    if (out.size() + b.size() > parts[index].toMap()["size"].toLongLong() || out.write(b) != b.size()) {
+        fail("文件长度异常或写入失败");
+        return;
+    }
+    speed = (out.size() - base) * 1000. / qMax<qint64>(clock.elapsed(), 1);
+    if (!property("updated").isValid() || clock.elapsed() - property("updated").toLongLong() > 220) {
+        setProperty("updated", clock.elapsed());
+        emit changed();
+    }
+}
+void Transfer::verify() {
+    auto item = parts[index].toMap();
+    phase = "校验中";
+    emit changed();
+    const QString tmp = item["tmp"].toString();
+    auto *w = new QFutureWatcher<bool>(this);
+    connect(w, &QFutureWatcher<bool>::finished, this, [this, w, item, tmp] {
+        bool ok = w->result();
+        w->deleteLater();
+        if (interrupted->load())
+            return;
+        if (!ok) {
+            QFile::remove(tmp);
+            fail("文件哈希不匹配，已丢弃错误分片");
+            return;
+        }
+        done += item.value("size").toLongLong();
+        ++index;
+        setProperty("updated", QVariant());
+        next();
+    });
+    w->setFuture(QtConcurrent::run([item, tmp, stop = interrupted] {
+        QFile f(tmp);
+        if (!f.open(QIODevice::ReadOnly))
+            return false;
+        if (item.value("gitBlob").toString().isEmpty()) {
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            QByteArray block(1024 * 1024, Qt::Uninitialized);
+            while (!f.atEnd()) {
+                if (stop->load())
+                    return false;
+                const auto n = f.read(block.data(), block.size());
+                if (n <= 0)
+                    return false;
+                hash.addData(QByteArrayView(block.constData(), n));
+            }
+            return hash.result().toHex() == item.value("sha256").toByteArray();
+        }
+        if (f.size() > 1024 * 1024)
+            return false;
+        auto git = QByteArray("blob ") + QByteArray::number(f.size()) + '\0' + f.readAll();
+        return QCryptographicHash::hash(git, QCryptographicHash::Sha1).toHex() ==
+               item.value("gitBlob").toByteArray();
+    }));
+}

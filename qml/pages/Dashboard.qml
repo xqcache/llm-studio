@@ -1,0 +1,428 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "../components"
+import "../dialogs"
+
+ColumnLayout {
+    id: dash
+    CacheDialog {
+        id: cacheDialog
+    }
+    spacing: win.gap
+    property var m: studio.current
+    property var metrics: studio.metrics
+    function details() {
+        const data = metrics;
+        win.dialogText("资源快照", ["统一内存　" + studio.memory, "推理内存　" + win.pretty(data.memory), "活动 KV　" + win.pretty(data.kv), "纯内存上下文容量　" + (data.resident ? Math.floor(data.resident / 1024) + "K" : "—"), "SSD 缓存占用　" + win.pretty(data.disk), "近一天缓存写入　" + win.pretty(data.writes), "草稿接受率　" + (data.accepted != null ? (data.accepted * 100).toFixed(1) + "%" : "—"), "已完成请求　" + (data.requests ?? "—")].join("\n"));
+    }
+    Card {
+        Layout.fillWidth: true
+        Layout.preferredHeight: win.compact ? 105 : 121
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop {
+                position: .4
+                color: "white"
+            }
+            GradientStop {
+                position: 1
+                color: "#f0f6ff"
+            }
+        }
+        Canvas {
+            id: art
+            height: parent.height + 24
+            width: parent.width * .5
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            opacity: win.off ? 0.58 : 0.96
+            onPaint: {
+                const c = getContext("2d");
+                c.reset();
+                c.scale(width / 500, height / 124);
+                const brush = c.createLinearGradient(0, 0, 500, 0);
+                brush.addColorStop(0, "#002586ff");
+                brush.addColorStop(.5, "#1f349fff");
+                brush.addColorStop(1, "#406e7eff");
+                c.strokeStyle = brush;
+                c.lineWidth = .85;
+                for (let i = 0; i < 20; i++) {
+                    c.beginPath();
+                    c.moveTo(0, 70 + i * 2);
+                    c.bezierCurveTo(132, -57 + i * 6, 212, 188 - i * 4, 338, 66 + i * 1.6);
+                    c.bezierCurveTo(414, -16 + i * 5, 471, -26 + i * 5, 530, 42 + i * 4);
+                    c.stroke();
+                }
+            }
+            transform: Translate {
+                SequentialAnimation on y {
+                    running: win.motion && !win.off
+                    loops: Animation.Infinite
+                    NumberAnimation {
+                        to: 9
+                        duration: win.ready ? 4400 : 1100
+                        easing.type: Easing.InOutSine
+                    }
+                    NumberAnimation {
+                        to: -6
+                        duration: win.ready ? 4400 : 1100
+                        easing.type: Easing.InOutSine
+                    }
+                }
+            }
+        }
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: 20
+            spacing: 19
+            Avatar {
+                side: win.compact ? 62 : 75
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 5
+                RowLayout {
+                    LabelText {
+                        font.pixelSize: win.width < 1150 ? 20 : 23
+                        font.weight: Font.DemiBold
+                        text: dash.m.family || "尚未添加模型"
+                        Layout.maximumWidth: 310
+                    }
+                    Pill {
+                        text: dash.m.quant || ""
+                        visible: win.has
+                    }
+                    Pill {
+                        visible: win.has && text !== ""
+                        text: /abliterated/i.test(dash.m.repo) ? "Abliterated" : /uncensored/i.test(dash.m.repo) ? "Uncensored" : ""
+                        color: "#efeaff"
+                        ink: "#784bc7"
+                    }
+                }
+                LabelText {
+                    Layout.fillWidth: true
+                    font.pixelSize: 13
+                    color: "#5c7087"
+                    text: win.has ? dash.m.repo.split("/")[0] + "　·　" + (win.engine.name || "未接入的工具") + "　·　" + studio.visionStatus : "请先选择或添加模型"
+                }
+                RowLayout {
+                    visible: win.has
+                    spacing: 4
+                    LabelText {
+                        font.pixelSize: 13
+                        color: "#0675e4"
+                        text: win.options?.hostResources ? studio.detail : win.off || win.ready ? studio.apiAddress : studio.detail
+                    }
+                    Btn {
+                        kind: "link"
+                        glyph: win.off || win.ready ? "copy" : "right"
+                        tip: win.off || win.ready ? "复制接口地址" : "查看日志"
+                        implicitHeight: 18
+                        onClicked: if (win.off || win.ready)
+                            studio.copy(studio.apiAddress)
+                        else
+                            win.page = 2
+                    }
+                }
+            }
+            Btn {
+                text: win.has ? "切换模型" : "添加模型"
+                glyph: win.has ? "swap" : "plus"
+                kind: "soft"
+                enabled: win.canModify
+                onClicked: if (win.has)
+                    picker.open()
+                else
+                    win.page = 4
+            }
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: win.gap
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: win.gap
+            Performance {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 324
+            }
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 204
+                Loader {
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    active: !!win.options?.hostResources
+                    sourceComponent: HostResources {}
+                }
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 10
+                    visible: !win.options?.hostResources
+                    RowLayout {
+                        PanelTitle {
+                            text: "资源使用"
+                            Layout.fillWidth: true
+                        }
+                        Btn {
+                            objectName: "powerSummary"
+                            property var stats: studio.energy.reports?.[studio.energy.running || studio.energy.model]?.today
+                            property var livePower: studio.energy.live || ({})
+                            text: (livePower.watts != null ? (livePower.gpuW == null || livePower.cpuW == null ? "部分 " : "约 ") + Number(livePower.watts).toFixed(livePower.watts < 1 ? 2 : 1) + " W  ·  " : "") + (stats?.seconds ? "今日约 " + win.electricity(stats.wh) : "能耗统计")
+                            glyph: "energy"
+                            kind: "link"
+                            tip: "查看模型能耗估算"
+                            onClicked: win.page = 8
+                        }
+                        Btn {
+                            text: "查看详情"
+                            kind: "link"
+                            glyph: "right"
+                            onClicked: dash.details()
+                        }
+                    }
+                    Meter {
+                        label: "推理内存"
+                        value: win.pretty(dash.metrics.memory) + "  /  " + (studio.profile.maxMemory || "—")
+                        fraction: (dash.metrics.memory || 0) / 1073741824 / (parseInt(studio.profile.maxMemory) || 27)
+                    }
+                    Meter {
+                        label: "活动 KV 页 · 约合上下文"
+                        ink: "#7860e1"
+                        value: (dash.metrics.pages != null ? (dash.metrics.pages / 32).toFixed(1) + "K" : "—") + "  /  " + (studio.profile.maxContext || "—")
+                        fraction: (dash.metrics.pages || 0) / 32 / (parseInt(studio.profile.maxContext) || 512)
+                    }
+                    Meter {
+                        label: "SSD 缓存"
+                        action: win.options?.diskCache ? "缓存管理" : ""
+                        onActivated: cacheDialog.open()
+                        ink: "#089e97"
+                        value: win.pretty(dash.metrics.disk) + "  /  " + (dash.metrics.limit ? win.pretty(dash.metrics.limit) : "自动")
+                        fraction: (dash.metrics.disk || 0) / (dash.metrics.limit || 1)
+                    }
+                }
+            }
+        }
+        Card {
+            Layout.preferredWidth: Math.max(310, dash.width * .35)
+            Layout.fillHeight: true
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: win.compact ? 16 : 20
+                spacing: win.compact ? 7 : 11
+                RowLayout {
+                    PanelTitle {
+                        text: "常用参数"
+                        Layout.fillWidth: true
+                    }
+                    Btn {
+                        text: "全部设置"
+                        kind: "link"
+                        glyph: "right"
+                        onClicked: win.page = 1
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 7
+                    LabelText {
+                        text: "上下文上限"
+                    }
+                    Segment {
+                        enabled: !win.externalService
+                        Layout.fillWidth: true
+                        property var vals: ["128K", "256K", "512K"]
+                        labels: ["128K", "256K", "512K", selected === 3 ? String(win.draft.maxContext || "自定义") : "自定义"]
+                        selected: vals.indexOf(win.draft.maxContext) < 0 ? 3 : vals.indexOf(win.draft.maxContext)
+                        onPick: function (i) {
+                            if (i === 3)
+                                custom.open();
+                            else
+                                win.edit("maxContext", vals[i]);
+                        }
+                    }
+                }
+                ColumnLayout {
+                    visible: win.options?.memoryBudget !== false
+                    Layout.fillWidth: true
+                    spacing: 3
+                    RowLayout {
+                        LabelText {
+                            text: "内存预算"
+                            Layout.fillWidth: true
+                        }
+                        LabelText {
+                            text: parseInt(win.draft.maxMemory || "27G") + " GiB"
+                            color: "#0676e7"
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                    Slider {
+                        id: mem
+                        Layout.fillWidth: true
+                        implicitHeight: 24
+                        from: 8
+                        to: 28
+                        stepSize: 1
+                        value: parseInt(win.draft.maxMemory || "27G")
+                        onMoved: win.edit("maxMemory", Math.round(value) + "G")
+                        background: Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: 8
+                            width: parent.width - 16
+                            height: 5
+                            radius: 3
+                            color: "#e0e7f1"
+                            Rectangle {
+                                width: parent.width * mem.position
+                                height: 5
+                                radius: 3
+                                color: "#0b80f6"
+                            }
+                        }
+                        handle: Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            x: mem.visualPosition * (parent.width - 18)
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "white"
+                            border.color: "#ccd7e5"
+                        }
+                    }
+                }
+                Rule {}
+                Repeater {
+                    model: win.options ? win.options.quickFields : []
+                    OptionField {
+                        required property string modelData
+                        key: modelData
+                    }
+                }
+                Rule {}
+                OptionField {
+                    key: "persistentCache"
+                    visible: !!win.options?.table.persistentCache
+                }
+                ApplyBar {}
+            }
+        }
+    }
+    Popup {
+        id: picker
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        padding: 22
+        width: 490
+        background: Card {}
+        contentItem: ColumnLayout {
+            spacing: 12
+            RowLayout {
+                PanelTitle {
+                    text: "切换模型"
+                    Layout.fillWidth: true
+                }
+                Btn {
+                    glyph: "close"
+                    kind: "icon"
+                    onClicked: picker.close()
+                }
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(385, library.models.length * 65)
+                clip: true
+                model: library.models
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: ListView.view.width
+                    height: 64
+                    contentItem: RowLayout {
+                        Avatar {
+                            side: 40
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            LabelText {
+                                text: modelData.family + " · " + modelData.quant
+                                font.weight: Font.Medium
+                            }
+                            LabelText {
+                                font.pixelSize: 12
+                                color: "#66778c"
+                                Layout.fillWidth: true
+                                text: modelData.repo
+                            }
+                        }
+                        Glyph {
+                            visible: modelData.id === dash.m.id
+                            glyph: "check"
+                            tint: "blue"
+                        }
+                    }
+                    onClicked: {
+                        picker.close();
+                        win.switchTo(modelData);
+                    }
+                }
+            }
+            Rule {}
+            Btn {
+                text: "添加模型"
+                glyph: "plus"
+                kind: "link"
+                onClicked: {
+                    picker.close();
+                    win.page = 4;
+                }
+            }
+        }
+    }
+    Popup {
+        id: custom
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 350
+        padding: 22
+        background: Card {}
+        onOpened: {
+            customValue.text = parseInt(win.draft.maxContext);
+            customValue.selectAll();
+            customValue.forceActiveFocus();
+        }
+        contentItem: ColumnLayout {
+            spacing: 14
+            PanelTitle {
+                text: "自定义上下文 (K)"
+            }
+            Field {
+                id: customValue
+                Layout.fillWidth: true
+                placeholderText: "1 – 1024"
+                validator: IntValidator {
+                    bottom: 1
+                    top: 1024
+                }
+            }
+            Btn {
+                Layout.alignment: Qt.AlignRight
+                text: "确定"
+                kind: "major"
+                enabled: customValue.acceptableInput
+                onClicked: {
+                    win.edit("maxContext", parseInt(customValue.text) + "K");
+                    custom.close();
+                }
+            }
+        }
+    }
+}

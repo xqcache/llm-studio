@@ -1,0 +1,526 @@
+#include "Library.h"
+#include "engine/Registry.h"
+#ifdef Q_OS_WIN
+#include "engine/LocalBackend.h"
+#endif
+#include <QtConcurrent>
+#include <filesystem>
+using namespace Data;
+namespace {
+const auto &mirror = Registry::modelEndpoint;
+QString filePath(const Map &f) { return f.value("path").toString(); }
+QString root() { return settings().value("models").toString(); }
+bool restricted(const QString &id) {
+    for (const auto &tool : Registry::tools) {
+        if (!QFileInfo::exists(path(tool.record())))
+            continue;
+        const auto running = read(tool.record()).value("key").toString();
+        if (running.isEmpty() || running == id)
+            return true;
+    }
+    return false;
+}
+QString initial(const Map &m) {
+    for (auto f : m.value("files").toList())
+        if (f.toMap().value("role") == "weight")
+            return filePath(f.toMap());
+    return {};
+}
+bool same(const Map &a, const Map &b) {
+    return a.value("sha256") == b.value("sha256") &&
+           a.value("size").toLongLong() == b.value("size").toLongLong();
+}
+// Preserve the previous revision without copying unchanged multi-GB shards.
+// The installer always replaces files by rename, so links keep the old contents.
+class ModelBackup {
+    std::unique_ptr<QTemporaryDir> scratch;
+    QString target, staged, prior;
+    bool published = false;
+  public:
+    bool prepare(const Map &model, const QString &dir) {
+        const auto id = idOf(model);
+        const auto base = path("run/backups/models");
+        if (!safe(id) || id.contains('/') || !under(home(), "run/backups/models/" + id) || !QDir().mkpath(base))
+            return false;
+        target = base + "/" + id;
+        if (QFileInfo::exists(target) && idOf(read("run/backups/models/" + id + "/model.json")) != id)
+            return false;
+        scratch = std::make_unique<QTemporaryDir>(base + "/.stage-XXXXXX");
+        if (!scratch->isValid())
+            return false;
+        staged = scratch->filePath("new");
+        prior = scratch->filePath("old");
+        for (const auto &v : model.value("files").toList()) {
+            const auto rel = filePath(v.toMap());
+            const QFileInfo src(dir + "/" + rel), dst(staged + "/" + rel);
+            if (!under(dir, rel) || !src.isFile() || !QDir().mkpath(dst.absolutePath()))
+                return false;
+            std::error_code error;
+            std::filesystem::create_hard_link(src.filesystemFilePath(), dst.filesystemFilePath(), error);
+            if (error)
+                return false;
+        }
+        return write(QDir(home()).relativeFilePath(staged + "/model.json"), model);
+    }
+    bool publish() {
+        if (!scratch)
+            return true;
+        if (QFileInfo::exists(target) && !QDir().rename(target, prior))
+            return false;
+        published = QDir().rename(staged, target);
+        return published;
+    }
+    void undo() {
+        if (!scratch)
+            return;
+        if (published)
+            QDir().rename(target, staged);
+        if (QFileInfo::exists(prior) && !QDir().rename(prior, target))
+            scratch->setAutoRemove(false);
+    }
+};
+} // namespace
+Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["models"].toList()) {
+#ifdef Q_OS_WIN
+    for (const auto &backend : LocalBackend::configured())
+        if (!backend.entry.isEmpty() && find(idOf(backend.entry)).isEmpty())
+            external << backend.entry;
+#endif
+    connect(&transfer, &Transfer::validated, this, &Library::commit);
+    connect(&transfer, &Transfer::message, this, &Library::message);
+    hits = read("cache/metadata/results.json").value("results").toList();
+    if (!hits.isEmpty())
+        notice = "上次检索的结果";
+}
+Map Library::find(const QString &id) const {
+    for (auto m : models())
+        if (idOf(m.toMap()) == id)
+            return m.toMap();
+    return {};
+}
+void Library::note(QString s, bool pending) {
+    notice = s;
+    waiting = pending;
+    emit noticeChanged();
+}
+void Library::get(QString url, std::function<void(QJsonDocument)> done) {
+    if (waiting) {
+        emit message("请等待当前查询完成");
+        return;
+    }
+    if (!configureNetwork(net, Source::Models, QUrl(mirror + "api/models" + url))) {
+        note("HF Mirror 未检测到系统代理");
+        emit message(notice);
+        return;
+    }
+    note("正在查询 HF Mirror…", true);
+    QNetworkRequest req{QUrl(mirror + "api/models" + url)};
+    req.setTransferTimeout(18000);
+    auto *r = net.get(req);
+    connect(r, &QNetworkReply::downloadProgress, r, [r](qint64 n, qint64) {
+        if (n > 32 * 1024 * 1024)
+            r->abort();
+    });
+    connect(r, &QNetworkReply::finished, this, [this, r, done] {
+        r->deleteLater();
+        if (r->error() != QNetworkReply::NoError) {
+            note("镜像访问失败 · " + r->errorString());
+            emit message(notice);
+            return;
+        }
+        auto d = QJsonDocument::fromJson(r->readAll());
+        if (d.isNull()) {
+            note("镜像返回的元数据无效");
+            emit message(notice);
+            return;
+        }
+        note("");
+        done(d);
+    });
+}
+void Library::search(QString query) {
+    const auto term = QString::fromLatin1(QUrl::toPercentEncoding(query.trimmed().left(180)));
+    get("?search=" + term + "&limit=60&sort=downloads&direction=-1", [this](auto d) {
+        hits.clear();
+        for (auto v : d.array()) {
+            auto o = v.toObject();
+            auto id = o.value("id").toString();
+            if (!safeRepo(id) ||
+                (!id.contains("gguf", Qt::CaseInsensitive) && !o.value("tags").toArray().contains("gguf")))
+                continue;
+            hits << Map{
+                {"repo", id}, {"downloads", o.value("downloads").toInteger()}, {"family", family(id)}};
+        }
+        write("cache/metadata/results.json", {{"results", hits}});
+        note(QString("HF Mirror · %1 个 GGUF 仓库").arg(hits.size()));
+        emit searchChanged();
+    });
+}
+void Library::inspect(QString repo) {
+    if (!safeRepo(repo))
+        return;
+    get("/" + repo + "?blobs=true", [this, repo](auto d) {
+        auto meta = d.object().toVariantMap();
+        if (meta.value("id").toString() != repo) {
+            emit message("仓库标识不匹配");
+            return;
+        }
+        options = parse(meta);
+        for (auto &v : options) {
+            auto m = v.toMap();
+            for (auto x : models())
+                if (initial(x.toMap()) == initial(m))
+                    m["installed"] = true;
+            v = m;
+        }
+        if (options.isEmpty()) {
+            emit message("未找到带完整分片和 SHA-256 的 GGUF");
+            return;
+        }
+        note(repo);
+        emit variantsChanged();
+        emit showVariants();
+    });
+}
+void Library::check(QString id) {
+    const auto local = find(id);
+    if (local.value("managedExternally").toBool())
+        return;
+    const QString repo = local.value("repo").toString();
+    if (!safeRepo(repo))
+        return;
+    get("/" + repo + "?blobs=true", [this, id, local](auto d) {
+        if (find(id) != local)
+            return;
+        const auto variants = parse(d.object().toVariantMap());
+        updates.remove(id);
+        for (auto v : variants) {
+            const Map candidate = v.toMap();
+            if (initial(candidate) != initial(local))
+                continue;
+            Map updated = local;
+            List files;
+            QStringList changedFiles;
+            qint64 amount = 0;
+            for (auto x : local.value("files").toList()) {
+                auto old = x.toMap();
+                bool matched = false;
+                for (auto y : candidate.value("files").toList()) {
+                    auto cur = y.toMap();
+                    if (filePath(old) != filePath(cur))
+                        continue;
+                    files << cur;
+                    matched = true;
+                    if (!same(cur, old) ||
+                        QFileInfo(root() + "/" + filePath(cur)).size() != cur.value("size").toLongLong()) {
+                        changedFiles << filePath(cur).section('/', -1);
+                        amount += cur["size"].toLongLong();
+                    }
+                    break;
+                }
+                if (!matched) {
+                    emit message("上游文件布局有变化，请重新选择版本");
+                    emit changed();
+                    return;
+                }
+            }
+            if (!changedFiles.isEmpty()) {
+                updated["files"] = files;
+                updated["revision"] = candidate.value("revision");
+                updates[id] = Map{{"model", updated}, {"size", amount}, {"names", changedFiles}};
+                emit message("发现可更新的分片");
+            } else
+                emit message("登记的文件哈希与 HF Mirror 一致");
+            emit changed();
+            return;
+        }
+        emit changed();
+        emit message("上游没有找到完全匹配的分片组");
+    });
+}
+void Library::verify(QString id) {
+    if (waiting || transfer.busy())
+        return;
+    const auto model = find(id);
+    if (model.value("managedExternally").toBool())
+        return;
+    auto files = model.value("files").toList();
+    if (files.isEmpty())
+        return;
+    note("正在校验 SHA-256…", true);
+    auto *w = new QFutureWatcher<QString>(this);
+    connect(w, &QFutureWatcher<QString>::finished, this, [this, w] {
+        QString err = w->result();
+        w->deleteLater();
+        note(err.isEmpty() ? "SHA-256 校验通过" : "校验失败 · " + err);
+        emit message(notice);
+    });
+    w->setFuture(QtConcurrent::run([files, dir = root()]() -> QString {
+        for (auto f : files) {
+            auto m = f.toMap();
+            QString rel = filePath(m);
+            if (!under(dir, rel) || sha(dir + "/" + rel) != m["sha256"].toString())
+                return rel.section('/', -1);
+        }
+        return {};
+    }));
+}
+bool Library::registered(const QString &rel, QString except) const {
+    for (auto v : items) {
+        auto m = v.toMap();
+        if (idOf(m) == except)
+            continue;
+        for (auto e : m["files"].toList())
+            if (!filePath(e.toMap()).compare(rel, Qt::CaseInsensitive))
+                return true;
+    }
+    return false;
+}
+qint64 Library::bytesToRemove(QString id) const {
+    qint64 n = 0;
+    auto m = find(id);
+    for (auto v : m["files"].toList())
+        if (!registered(filePath(v.toMap()), id))
+            n += v.toMap()["size"].toLongLong();
+    return n;
+}
+void Library::remove(QString id) {
+    Guard g;
+    const Map m = find(id);
+    if (!g.locked || restricted(id) || transfer.busy() || waiting || m.isEmpty() ||
+        m.value("managedExternally").toBool()) {
+        emit message("模型正在使用或注册表忙，未删除");
+        return;
+    }
+    const QString repo = m.value("repo").toString();
+    QStringList paths;
+    for (auto v : m.value("files").toList()) {
+        QString rel = filePath(v.toMap());
+        if (!safeRepo(repo) || !rel.startsWith(repo + "/") || !rel.endsWith(".gguf", Qt::CaseInsensitive) ||
+            !under(root(), rel)) {
+            emit message("文件路径不安全，已取消删除");
+            return;
+        }
+        if (!registered(rel, id) && QFileInfo::exists(root() + "/" + rel))
+            paths << root() + "/" + rel;
+    }
+    auto next = items;
+    next.removeAll(m);
+    auto prefs = settings();
+    auto previous = prefs;
+    if (prefs["active"] == id)
+        prefs["active"] = next.isEmpty() ? QString() : idOf(next.first().toMap());
+    // Stage renames next to the originals, then move the batch to Finder Trash.
+    const QString bin = root() + "/.LLMStudio-" + QUuid::createUuid().toString(QUuid::Id128);
+    if (!QDir().mkdir(bin)) {
+        emit message("无法创建删除暂存目录");
+        return;
+    }
+    QList<QPair<QString, QString>> moved;
+    auto undo = [&] {
+        for (auto [p, b] : moved)
+            QFile::rename(b, p);
+        QDir().rmdir(bin);
+        emit message("删除未完成，保留模型登记");
+    };
+    for (const QString &p : paths) {
+        const QString b = bin + "/" + QFileInfo(p).fileName();
+        if (!QFile::rename(p, b)) {
+            undo();
+            return;
+        }
+        moved.append({p, b});
+    }
+    if (!write("config/settings.json", prefs)) {
+        undo();
+        return;
+    }
+    if (!write("config/models.json", {{"models", next}})) {
+        write("config/settings.json", previous);
+        undo();
+        return;
+    }
+    items = next;
+    updates.remove(id);
+    if (!QFile::moveToTrash(bin))
+        emit message("已移除登记，文件留在 " + bin);
+    else
+        emit message("模型已移到废纸篓，保留共享组件");
+    emit changed();
+}
+void Library::install(int index, bool vision) {
+    if (index < 0 || index >= options.size())
+        return;
+    auto m = options.at(index).toMap();
+    if (m["installed"].toBool() || !find(idOf(m)).isEmpty()) {
+        emit message("此版本已经安装");
+        return;
+    }
+    List files;
+    for (auto v : m["files"].toList())
+        if (vision || v.toMap()["role"] != "vision")
+            files << v;
+    m["files"] = files;
+    m["image"] = vision;
+    prepare(m);
+}
+void Library::update(QString id) {
+    if (updates.contains(id) && !find(id).isEmpty())
+        prepare(updates[id].toMap()["model"].toMap());
+}
+void Library::prepare(Map m) {
+    if (transfer.busy() || waiting || restricted(idOf(m))) {
+        emit message("请先结束当前任务或停止正在更新的模型");
+        return;
+    }
+    if (m["family"].toString().isEmpty()) {
+        emit message("当前推理工具尚未适配此模型家族");
+        return;
+    }
+    List files;
+    for (auto v : m["files"].toList()) {
+        auto f = v.toMap();
+        QString rel = filePath(f);
+        if (!under(root(), rel)) {
+            emit message("目标路径无效");
+            return;
+        }
+        if (QFileInfo::exists(root() + "/" + rel)) {
+            bool match = false;
+            for (auto reg : items)
+                for (auto e : reg.toMap()["files"].toList())
+                    if (filePath(e.toMap()) == rel && same(f, e.toMap()) &&
+                        QFileInfo(root() + "/" + rel).size() == f["size"].toLongLong())
+                        match = true;
+            if (match)
+                continue;
+            if (!registered(rel) || registered(rel, idOf(m))) {
+                emit message("存在未登记或被共享的同名文件，已停止");
+                return;
+            }
+        }
+        f["url"] = mirror + m["repo"].toString() + "/resolve/" + m["revision"].toString() + "/" +
+                   rel.section('/', 2);
+        files << f;
+    }
+#ifdef Q_OS_WIN
+    m.remove("draft");
+    transfer.begin(m, files);
+#else
+    fetchDraft(m, files);
+#endif
+}
+void Library::fetchDraft(Map m, List files) {
+    const auto folder = m["draft"].toString();
+    if (QFileInfo(root() + "/" + folder + "/model.safetensors").size() > 0 &&
+        QFileInfo(root() + "/" + folder + "/config.json").size() > 0) {
+        transfer.begin(m, files);
+        return;
+    }
+    QString repo = "incoai/" + m["family"].toString() + "-DFlash2";
+    if (m["family"] == "Qwen3.5-122B-A10B")
+        repo = "incoai/Ornith-1.5-122B-DFlash2";
+    get("/" + repo + "?blobs=true", [this, m, files, folder, repo](QJsonDocument d) mutable {
+        auto meta = d.object();
+        auto rev = meta["sha"].toString();
+        if (meta["id"] != repo || !QRegularExpression("^[a-f0-9]{40}$").match(rev).hasMatch()) {
+            emit message("缺少对应的 DFlash2 仓库");
+            return;
+        }
+        QSet<QString> missing{"config.json", "model.safetensors"};
+        for (auto v : meta["siblings"].toArray()) {
+            const auto obj = v.toObject();
+            const auto name = obj["rfilename"].toString();
+            if (!missing.contains(name))
+                continue;
+            QString hash = obj["lfs"].toObject()["sha256"].toString(), git = obj["blobId"].toString();
+            if (hash.size() != 64 && (name != "config.json" || git.size() != 40))
+                continue;
+            QString rel = folder + "/" + name;
+            if (!under(root(), rel) || QFileInfo::exists(root() + "/" + rel) || obj["size"].toInteger() <= 0)
+                continue;
+            files << Map{{"path", rel},
+                         {"size", obj["size"].toInteger()},
+                         {"sha256", hash},
+                         {"gitBlob", hash.isEmpty() ? git : QString()},
+                         {"url", mirror + repo + "/resolve/" + rev + "/" + name}};
+            missing.remove(name);
+        }
+        if (!missing.isEmpty()) {
+            emit message("草稿模型不完整，请核对 " + folder);
+            return;
+        }
+        transfer.begin(m, files);
+    });
+}
+void Library::commit(Map m, List staged) {
+    Guard g;
+    const auto id = idOf(m);
+    if (!g.locked || restricted(id)) {
+        transfer.complete(false, "模型正在使用，停止后重试");
+        return;
+    }
+    auto next = items;
+    auto old = find(id);
+    if (!old.isEmpty())
+        next.removeAll(old);
+    next << m;
+    const auto dir = root();
+    ModelBackup previous;
+    if (!old.isEmpty() && !staged.isEmpty() && !previous.prepare(old, dir)) {
+        transfer.complete(false, "无法备份上一版，请检查原文件和备份目录是否完整并支持同盘硬链接");
+        return;
+    }
+    QStringList installed;
+    QList<QPair<QString, QString>> backups;
+    auto rollback = [&] {
+        previous.undo();
+        for (auto v : staged) {
+            auto f = v.toMap();
+            auto dest = dir + "/" + filePath(f);
+            if (installed.contains(dest))
+                QFile::rename(dest, f["tmp"].toString());
+        }
+        for (auto [p, b] : backups)
+            QFile::rename(b, p);
+        transfer.complete(false, "安装失败，请检查权限、文件冲突与磁盘空间");
+    };
+    for (auto v : staged) {
+        auto f = v.toMap();
+        auto rel = filePath(f);
+        auto dest = dir + "/" + rel;
+        if (!under(dir, rel) || !QDir().mkpath(QFileInfo(dest).absolutePath())) {
+            rollback();
+            return;
+        }
+        if (QFileInfo::exists(dest)) {
+            QString b = dest + ".bak-" + QUuid::createUuid().toString(QUuid::Id128);
+            if (!registered(rel) || registered(rel, id) || !QFile::rename(dest, b)) {
+                rollback();
+                return;
+            }
+            backups.append({dest, b});
+        }
+        if (!QFile::rename(f["tmp"].toString(), dest)) {
+            rollback();
+            return;
+        }
+        installed << dest;
+    }
+    auto prefs = settings();
+    if (!previous.publish() || !write("config/profiles/" + id + ".json", profile(m)) ||
+        !write("config/models.json", {{"models", next}})) {
+        rollback();
+        return;
+    }
+    if (prefs["active"].toString().isEmpty()) {
+        prefs["active"] = id;
+        write("config/settings.json", prefs);
+    }
+    for (auto pair : backups)
+        QFile::remove(pair.second);
+    items = next;
+    updates.remove(id);
+    transfer.complete(true);
+    emit changed();
+}

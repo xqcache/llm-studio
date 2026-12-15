@@ -1,0 +1,74 @@
+#include "engine/Tools.h"
+#include "models/Library.h"
+#include <QtTest>
+using namespace Data;
+
+// Optional read-only integration probe. Writes only in its private temporary root.
+class NetworkChecks : public QObject {
+    Q_OBJECT
+    QTemporaryDir dir;
+  private slots:
+    void initTestCase() {
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
+        QDir().mkpath(path("config"));
+        QDir().mkpath(path("cache/metadata"));
+        QVERIFY(
+            write("config/settings.json", {{"modelRepositoryProxy", false}, {"inferenceToolProxy", true}}));
+    }
+    void proxyRouting() {
+        QNetworkAccessManager client;
+        const auto hf = QUrl("https://hf-mirror.com/api/models"), gh = QUrl("https://api.github.com/"),
+                   resource = QUrl("https://github.com/");
+        QVERIFY(configureNetwork(client, Source::Models, hf));
+        QCOMPARE(client.proxy().type(), QNetworkProxy::NoProxy);
+        for (auto url : {gh, resource}) {
+            auto p = systemProxy(url);
+            qInfo() << url.host() << p.type() << p.hostName() << p.port();
+            QCOMPARE(configureNetwork(client, Source::Tools, url), p.type() != QNetworkProxy::NoProxy);
+            QCOMPARE(client.proxy().type(), p.type());
+        }
+        QVERIFY(
+            write("config/settings.json", {{"modelRepositoryProxy", true}, {"inferenceToolProxy", false}}));
+        QVERIFY(configureNetwork(client, Source::Tools, gh));
+        QCOMPARE(client.proxy().type(), QNetworkProxy::NoProxy);
+        QCOMPARE(configureNetwork(client, Source::Models, hf),
+                 systemProxy(hf).type() != QNetworkProxy::NoProxy);
+        QVERIFY(
+            write("config/settings.json", {{"modelRepositoryProxy", false}, {"inferenceToolProxy", true}}));
+    }
+    void github() {
+        Tools tools;
+        QSignalSpy spy(&tools, &Tools::message);
+        tools.check(0);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 27000);
+        auto e = tools.engines().first().toMap();
+        qInfo() << spy.first() << e["url"];
+        QVERIFY(e["sha256"].toString().size() == 64);
+    }
+    void mirror() {
+        QVERIFY(
+            write("config/settings.json", {{"modelRepositoryProxy", true}, {"inferenceToolProxy", true}}));
+        Library lib;
+        QSignalSpy result(&lib, &Library::showVariants);
+        QSignalSpy errors(&lib, &Library::message);
+        lib.inspect("SC117/Qwen4-35B-A3B-abliterated-UD-GGUF");
+        QTRY_VERIFY_WITH_TIMEOUT(result.count() || errors.count(), 27000);
+        if (!errors.isEmpty())
+            qInfo() << errors.first();
+        QCOMPARE(result.size(), 1);
+        auto list = lib.property("variants").toList();
+        bool found = false;
+        for (auto v : list) {
+            auto m = v.toMap();
+            if (m["quant"].toString() == "UD-Q4_K_M") {
+                QCOMPARE(m["bytes"].toLongLong(), 35184587040LL);
+                QCOMPARE(m["files"].toList().size(), 3);
+                found = true;
+            }
+        }
+        QVERIFY(found);
+    }
+};
+QTEST_GUILESS_MAIN(NetworkChecks)
+#include "network_checks.moc"

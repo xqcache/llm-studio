@@ -1,0 +1,156 @@
+#include <QtTest>
+#include "core/Data.h"
+#include "monitor/Usage.h"
+#include "energy/Energy.h"
+using namespace Data;
+class Checks : public QObject {
+    Q_OBJECT
+  private slots:
+    void energyMeter() {
+        using namespace Energy;
+        Meter meter({}, List{1., 1., 1., 1., 1.});
+        const QDateTime now(QDate(2026, 1, 1), QTime(12, 0));
+        meter.add({now, 0, {}, {}, Load{200, 100}});
+        QVERIFY(!meter.snapshot.contains("live"));
+        meter.add({now.addSecs(2), 2, 2., 22., Load{200, 200}});
+        auto live = meter.snapshot["live"].toMap();
+        QCOMPARE(live["watts"].toDouble(), 11.);
+        QCOMPARE(live["gpuW"].toDouble(), 10.);
+        meter.add({now.addSecs(4), 2, 2., 202., Load{200, 200}});
+        QCOMPARE(meter.snapshot["live"].toMap()["gpuW"].toDouble(), 0.);
+        meter.add({now.addSecs(6), 2, 2., 200., Load{0, 0}});
+        QVERIFY(!meter.snapshot["live"].toMap().contains("gpuW"));
+        meter.add({now.addSecs(8), 2, 2., {}, Load{10, 0}});
+        meter.add({now.addSecs(86), 78, 600., 2000., Load{99, 50}});
+        QVERIFY(!meter.snapshot.contains("live"));
+        auto day = meter.snapshot["days"].toMap().first().toMap();
+        QCOMPARE(day["gpuWh"].toDouble(), 20. / 3600.);
+        QCOMPARE(day["cpuWh"].toDouble(), 8. / 3600.);
+        QCOMPARE(day["output"].toLongLong(), 100);
+        QCOMPARE(day["input"].toLongLong(), 10);
+        QCOMPARE(day["seconds"].toDouble(), 8.);
+        QCOMPARE(day["partialSec"].toDouble(), 4.);
+    }
+    void energyCalibration() {
+        using namespace Energy;
+        Meter meter({{"id", "s1"}, {"model", "m"}}, {});
+        auto start = QDateTime(QDate(2025, 12, 31), QTime(23, 59, 59));
+        meter.add({start, 0, {}, {}, Load{}});
+        meter.add({start.addSecs(2), 2, 2., 22., Load{60, 40}});
+        QVERIFY(meter.snapshot["pending"].toBool());
+        for (int i = 2; i <= 6; ++i)
+            meter.add({start.addSecs(i * 2), 2, 0., 2., Load{60, 40}});
+        QVERIFY(!meter.snapshot.contains("pending"));
+        auto second = meter.snapshot;
+        second["id"] = "s2";
+        auto another = meter.snapshot;
+        another["model"] = "m2";
+        const auto report1 = report({meter.snapshot, second, another}, "m", "s1", QDate(2026, 1, 1));
+        auto session = report1["session"].toMap();
+        QCOMPARE(session["wh"].toDouble(), 22. / 3600.);
+        QCOMPARE(session["perMillion"].toDouble(), 22. / 3600. * 10000);
+        QCOMPARE(report1["today"].toMap()["wh"].toDouble(), 22. / 3600.);
+        QCOMPARE(report1["week"].toMap()["wh"].toDouble(), 44. / 3600.);
+        QCOMPARE(report1["year"].toMap()["wh"].toDouble(), 22. / 3600.);
+        QCOMPARE(report1["bars"].toList().size(), 7);
+        QVERIFY(!session["pending"].toBool());
+        QCOMPARE(report({meter.snapshot}, "m", "s1", QDate(2026, 1, 5))["week"].toMap()["wh"].toDouble(), 0.);
+    }
+    void energyStatus() {
+        using namespace Energy;
+        Map status{{"ready", true},
+                   {"instance", Map{{"pid", 243}}},
+                   {"metrics", Map{{"prefill_input_tokens", 120},
+                                   {"decode_output_tokens", 90},
+                                   {"prefill_wall_ms", 250},
+                                   {"decode_wall_ms", 500}}},
+                   {"scheduler", Map{{"prefilling", 1}}}};
+        auto first = Load::fromStatus(status, 243);
+        QVERIFY(first && first->busy);
+        QCOMPARE(first->input, 120);
+        QVERIFY(!Load::fromStatus(status, 244));
+        status["ready"] = false;
+        QVERIFY(!Load::fromStatus(status, 243));
+        QVERIFY(sessionId("splash", {}).isEmpty());
+    }
+    void average() {
+        Map m{{"decode_output_tokens", 1500},
+              {"decode_wall_ms", 12500.0},
+              {"prefill_input_tokens", 4500},
+              {"prefill_wall_ms", 1000}};
+        QVERIFY(!Usage::realtime(m, {}, false).isValid());
+        auto previous = m;
+        previous["decode_output_tokens"] = 1410;
+        previous["decode_wall_ms"] = 12000.0;
+        QCOMPARE(Usage::realtime(m, previous, false).toDouble(), 180.);
+        QCOMPARE(Usage::realtime(m, m, false).toDouble(), 0.);
+        QVERIFY(!Usage::realtime(previous, m, false).isValid());
+        QCOMPARE(Usage::average(m, false).toDouble(), 120.);
+        QCOMPARE(Usage::average(m, true).toDouble(), 4500.);
+        m["decode_wall_ms"] = 0;
+        QVERIFY(!Usage::average(m, false).isValid());
+        QVERIFY(!Usage::average({}, true).isValid());
+    }
+    void periods() {
+        QDate day(2026, 1, 1);
+        Map hours{{"2025-12-28T22", List{99, 1, 33, 1}},
+                  {"2025-12-29T00", List{10, 2, 5, 1}},
+                  {"2025-12-31T23", List{50, 4, 30, 2}},
+                  {"2026-01-01T00", List{200, 10, 180, 1}},
+                  {"2026-01-01T21", List{100, 20, 80, 1}}};
+        auto d = Usage::report(hours, day, 0, 0);
+        QCOMPARE(d["total"].toLongLong(), 330);
+        QCOMPARE(d["cached"].toLongLong(), 260);
+        QCOMPARE(d["bars"].toList().size(), 24);
+        QCOMPARE(d["bars"].toList().at(21).toMap()["output"].toLongLong(), 20);
+        QCOMPARE(Usage::report(hours, day, 1, 0)["total"].toLongLong(), 396);
+        QCOMPARE(Usage::report(hours, day, 1, -1)["total"].toLongLong(), 100);
+        QCOMPARE(Usage::report(hours, day, 2, 0)["total"].toLongLong(), 330);
+        QCOMPARE(Usage::report(hours, day, 2, -1)["total"].toLongLong(), 166);
+        QCOMPARE(Usage::report(hours, day.addDays(1), 0, 0)["total"].toLongLong(), 0);
+        QCOMPARE(Usage::report(hours, day.addDays(4), 1, 0)["total"].toLongLong(), 0);
+        QVERIFY(!Usage::report(hours, day, 2, -1)["older"].toBool());
+    }
+    void safeNames() {
+        QVERIFY(safeRepo("SC117/Qwen4-35B-A3B-abliterated-UD-GGUF"));
+        QVERIFY(!safeRepo("a/../b"));
+        QVERIFY(!safe("/absolute"));
+        QVERIFY(!safe("x/../../config"));
+        QVERIFY(!safe("x/./b"));
+        QTemporaryDir d;
+#ifdef Q_OS_WIN
+        QVERIFY(QDir(d.path()).mkdir("target"));
+        QCOMPARE(QProcess::execute("cmd.exe", {"/d", "/c", "mklink", "/J",
+                                               QDir::toNativeSeparators(d.filePath("link")),
+                                               QDir::toNativeSeparators(d.filePath("target"))}), 0);
+#else
+        QVERIFY(QFile::link(d.path(), d.filePath("link")));
+#endif
+        QVERIFY(!under(d.path(), "link/anything.gguf"));
+    }
+    void split() {
+        auto file = [](QString name) -> QVariant {
+            return Map{{"rfilename", name}, {"size", 123}, {"lfs", Map{{"sha256", QString(64, 'c')}}}};
+        };
+        List files{file("UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf"),
+                   file("mmproj-BF16.gguf"), file("../escape.gguf")};
+        Map meta{{"id", "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF"},
+                 {"sha", QString(40, 'a')},
+                 {"siblings", files}};
+        QVERIFY(parse(meta).isEmpty());
+        files << file("UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf");
+        meta["siblings"] = files;
+        auto v = parse(meta);
+        QCOMPARE(v.size(), 1);
+        auto m = v.first().toMap();
+        QCOMPARE(m["quant"].toString(), "UD-Q4_K_M");
+        QCOMPARE(m["files"].toList().size(), 3);
+        QVERIFY(m["files"].toList()[0].toMap()["path"].toString().contains("00001-of-00002"));
+        auto p = profile(m);
+        QVERIFY(validProfile(p));
+        p["port"] = 1;
+        QVERIFY(!validProfile(p));
+    }
+};
+QTEST_GUILESS_MAIN(Checks)
+#include "core_tests.moc"

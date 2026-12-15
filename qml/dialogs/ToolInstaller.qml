@@ -1,0 +1,88 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "../components"
+
+Popup {
+    id: box
+    objectName: "toolInstaller"
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    modal: true
+    focus: true
+    width: 530
+    padding: 23
+    property int row: 0
+    readonly property var item: toolsManager.engines[row] || ({})
+    function show(index) {
+        row = index;
+        open();
+        if (!item.custom && !item.version)
+            toolsManager.check(row);
+    }
+    background: Card { radius: 17 }
+    Overlay.modal: Rectangle { color: "#36203152" }
+    contentItem: ColumnLayout {
+        spacing: 16
+        PanelTitle { text: "安装推理工具"; font.pixelSize: 18 }
+        RowLayout {
+            ChoiceBox {
+                objectName: "toolChoice"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                model: toolsManager.engines.map(t => t.name)
+                currentIndex: box.row
+                enabled: !toolsManager.busy
+                onActivated: index => box.show(index)
+            }
+            ChoiceBox {
+                Layout.preferredWidth: 190
+                Layout.preferredHeight: 36
+                model: box.item.choices || []
+                currentIndex: box.item.choice || 0
+                enabled: !toolsManager.busy && !box.item.custom
+                onActivated: index => {
+                    toolsManager.variant(box.row, index);
+                    toolsManager.check(box.row);
+                }
+            }
+        }
+        LabelText {
+            Layout.fillWidth: true
+            text: "GitHub  ·  " + box.item.source + (box.item.version ? "  ·  " + box.item.version : "")
+        }
+        LabelText {
+            Layout.fillWidth: true
+            text: toolsManager.busy ? toolsManager.status : box.item.custom ? box.item.hint :
+                  box.item.packages ? box.item.packages.map(p => p.name).join("\n") : toolsManager.status
+            wrapMode: Text.WrapAnywhere
+            color: "#52637b"
+            font.pixelSize: 13
+        }
+        Hint {
+            text: win.toolInUse(box.item.id) ? box.item.name + " 正在使用，停止服务后可更新此工具。" : box.item.custom ? "自定义路径由本机管理。" :
+                  box.item.version && !box.item.available ? "已安装此版本。" :
+                  box.item.directory + "\n校验 SHA-256 后安装，只保留上一版。\n" + (box.item.hint || "")
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            Btn { text: "取消"; onClicked: box.close() }
+            Btn {
+                text: "重新检查"
+                enabled: !toolsManager.busy && !box.item.custom
+                onClicked: toolsManager.check(box.row)
+            }
+            Btn {
+                objectName: "confirmToolInstall"
+                text: "确认安装"
+                kind: "major"
+                glyph: "download"
+                enabled: win.canInstallTool(box.item) && !!box.item.available
+                onClicked: {
+                    box.close();
+                    toolsManager.install(box.row, false);
+                }
+            }
+        }
+    }
+}

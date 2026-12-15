@@ -1,0 +1,77 @@
+#ifdef _WIN32
+#include "engine/LocalInference.h"
+#else
+#include <sys/stat.h>
+#endif
+#include "engine/Studio.h"
+#include "engine/Tools.h"
+#include <QDir>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QLockFile>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTimer>
+
+int main(int argc, char** argv)
+{
+#ifndef _WIN32
+    umask(0077);
+#endif
+    QGuiApplication app(argc, argv);
+    QCoreApplication::setApplicationName("LLM Studio");
+    QCoreApplication::setOrganizationName("Local");
+    QQuickStyle::setStyle("Basic");
+#ifdef _WIN32
+    const auto args = app.arguments();
+    if (args.size() == 3 && args[1] == "--local-service")
+        return LocalBackend::supervise(args[2]);
+    if (!QDir().mkpath(LocalBackend::runtime()) || !QDir().mkpath(Data::path("engines")))
+        return 2;
+#endif
+    for (auto sub : { "config/profiles", "run/logs", "cache/downloads", "cache/metadata", "models" })
+        if (!QDir().mkpath(Data::path(sub)))
+            return 2;
+    QLockFile lock(Data::path("run/studio.lock"));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock(50)) {
+        qCritical() << "LLM Studio is already open";
+        return 3;
+    }
+    Tools tools;
+    Library library;
+    Studio studio(&library);
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("toolsManager", &tools);
+    engine.rootContext()->setContextProperty("studio", &studio);
+    engine.rootContext()->setContextProperty("library", &library);
+    engine.rootContext()->setContextProperty("transfer", &library.transfer);
+    engine.load(QUrl("qrc:/qml/Main.qml"));
+    if (engine.rootObjects().isEmpty())
+        return 1;
+    auto* root = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    if (!root)
+        return 1;
+    if (qEnvironmentVariableIsSet("LLM_STUDIO_SHOTS")) {
+        auto dir = qEnvironmentVariable("LLM_STUDIO_SHOTS");
+        int index = 0;
+        auto* timer = new QTimer(&app);
+        QObject::connect(timer, &QTimer::timeout, &app, [root, timer, dir, index]() mutable {
+            auto image = root->grabWindow();
+            if (image.isNull() || !image.save(dir + "/" + QString::number(index) + ".png")) {
+                QCoreApplication::exit(4);
+                return;
+            }
+            if (++index >= root->property("pageCount").toInt()) {
+                timer->stop();
+                QCoreApplication::quit();
+            } else
+                root->setProperty("page", index);
+        });
+        timer->start(550);
+    }
+    return app.exec();
+}

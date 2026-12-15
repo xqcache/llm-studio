@@ -1,0 +1,43 @@
+#pragma once
+#include "core/Data.h"
+#include <QtNetwork>
+#include <atomic>
+#include <memory>
+class Transfer : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
+  public:
+    explicit Transfer(QObject *p = nullptr);
+    QVariantMap status() const;
+    bool busy() const { return !job.isEmpty(); }
+    QString modelId() const { return Data::idOf(job); }
+    void begin(QVariantMap model, QVariantList files);
+    Q_INVOKABLE void pause();
+    Q_INVOKABLE void resume();
+    Q_INVOKABLE void cancel();
+    Q_INVOKABLE void interruptForExit();
+    void complete(bool ok, const QString &why = {});
+  signals:
+    void changed();
+    void message(QString text);
+    void validated(QVariantMap model, QVariantList staged);
+
+  private:
+    QNetworkAccessManager net;
+    QPointer<QNetworkReply> reply;
+    QFile out;
+    QElapsedTimer clock;
+    QString phase, problem;
+    QVariantMap job;
+    QVariantList parts;
+    qint64 total = 0, done = 0, base = 0;
+    int index = 0;
+    double speed = 0;
+    bool receivedHeaders = false;
+    std::shared_ptr<std::atomic_bool> interrupted = std::make_shared<std::atomic_bool>(false);
+    void next();
+    void consume();
+    void verify();
+    void fail(QString msg);
+    void detach();
+};

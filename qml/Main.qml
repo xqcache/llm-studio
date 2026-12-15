@@ -1,0 +1,584 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "components"
+import "dialogs"
+
+ApplicationWindow {
+    id: win
+    width: 1260
+    height: 800
+    minimumWidth: 1060
+    minimumHeight: 710
+    visible: true
+    title: "LLM Studio"
+    flags: Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
+    color: "#f5f7fb"
+    property int page: 0
+    readonly property string engineId: studio.profile.engine || studio.settings.defaultEngine || ""
+    readonly property var engine: toolsManager.engines.find(item => item.id === engineId) || ({})
+    readonly property var options: engineOptions.item
+    Loader {
+        id: engineOptions
+        source: win.engine.options || ""
+    }
+    readonly property int pageCount: pages.length
+    readonly property bool localChat: !!studio.chat
+    readonly property var pages: ["运行总览", "启动参数", "运行日志", "本地模型", "发现模型", "下载管理", "偏好设置", "推理工具", "能耗统计"].concat(localChat ? ["对话"] : [])
+    readonly property var glyphs: ["pulse", "tune", "log", "cube", "search", "download", "cog", "folder", "energy"].concat(localChat ? ["log"] : [])
+    readonly property var sources: ["Dashboard", "Parameters", "Logs", "LibraryPage", "Discover", "Downloads", "Preferences", "ToolsPage", "EnergyPage"].concat(localChat ? ["Chat"] : [])
+    readonly property string memoryLabel: localChat ? "系统内存" : "统一内存"
+    // Parameter tabs edit independent drafts. Only ToolsPage changes the service target.
+    property string parameterTab: ""
+    readonly property string editorId: page === 1 && parameterTab ? parameterTab : engineId
+    readonly property bool editingOther: editorId !== engineId
+    readonly property var editorTool: editingOther ? toolsManager.engines.find(e => e.id === editorId) || ({}) : engine
+    readonly property var editorProfile: editingOther ? studio.profiles[editorId] || ({}) : studio.profile
+    property var drafts: ({})
+    readonly property var draft: drafts[editorId] || editorProfile
+    readonly property var launchDraft: drafts[engineId] || studio.profile
+    readonly property bool dirty: !!drafts[editorId]
+    readonly property bool anyDirty: Object.keys(drafts).length > 0
+    property bool motion: !studio.settings.reduceMotion
+    property bool ready: studio.state === "running"
+    property bool off: studio.state === "off"
+    readonly property bool externalService: !editingOther && ready && !studio.canPower && !!studio.profile.apiBase
+    property bool has: !!studio.current.id
+    property bool compact: height < 760
+    property bool canModify: !studio.changing && !toolsManager.busy
+    readonly property bool currentToolBusy: toolsManager.busy && engine.active !== false
+    function toolInUse(id) {
+        return id === engineId && (!off || studio.changing);
+    }
+    function canInstallTool(item) {
+        return !toolsManager.busy && !item.custom && !toolInUse(item.id);
+    }
+    property int gap: compact ? 12 : 17
+    property int pad: compact ? 15 : 21
+    property string selectedKey: ""
+    property string selectedTool: ""
+    function edit(key, value) {
+        const next = Object.assign({}, draft);
+        next[key] = value;
+        const pending = Object.assign({}, drafts);
+        if (Object.keys(next).some(k => next[k] !== editorProfile[k]))
+            pending[editorId] = next;
+        else
+            delete pending[editorId];
+        drafts = pending;
+    }
+    function reset() {
+        const pending = Object.assign({}, drafts);
+        delete pending[editorId];
+        drafts = pending;
+    }
+    function syncDrafts() {
+        const key = studio.current.id || "";
+        const tool = studio.profile.engine || studio.settings.defaultEngine || "";
+        if (selectedKey !== key || selectedTool !== tool) {
+            selectedKey = key;
+            selectedTool = tool;
+            parameterTab = "";
+            drafts = ({});
+        } else if (drafts[tool] && Object.keys(drafts[tool]).every(k => studio.profile[k] === drafts[tool][k])) {
+            const pending = Object.assign({}, drafts);
+            delete pending[tool];
+            drafts = pending;
+        }
+    }
+    function electricity(wh) {
+        if (wh == null)
+            return "—";
+        if (wh >= 1000)
+            return (wh / 1000).toFixed(3) + " kWh";
+        if (wh > 0 && wh < 0.001)
+            return "< 0.001 Wh";
+        return Number(wh).toFixed(wh < 10 ? 3 : 2) + " Wh";
+    }
+    function shortCount(n) {
+        if (n >= 1e9)
+            return (n / 1e9).toFixed(2) + "B";
+        if (n >= 1e6)
+            return (n / 1e6).toFixed(2) + "M";
+        if (n >= 1e4)
+            return (n / 1e3).toFixed(1) + "K";
+        return String(n);
+    }
+    function pretty(n) {
+        return n === undefined || n === null ? "—" : (Number(n) / 1073741824).toFixed(2) + " GiB";
+    }
+    function msg(s) {
+        toaster.text = s;
+        toaster.open();
+        hideToast.restart();
+    }
+    function ask(title, body, label, fn) {
+        confirm.heading = title;
+        confirm.body = body;
+        confirm.acceptLabel = label;
+        confirm.callback = fn;
+        confirm.open();
+    }
+    function selectTool(id) {
+        if (id === engineId)
+            return;
+        const select = function() { studio.chooseTool(id); };
+        if (anyDirty)
+            ask("切换推理工具", "切换后会舍弃各页签未保存的修改。", "确认切换", select);
+        else
+            select();
+    }
+    function switchTo(m) {
+        if (m.id === studio.current.id)
+            return;
+        function select() {
+            studio.choose(m.id);
+            win.page = 0;
+        }
+        const restart = !off && studio.canPower;
+        if (restart || anyDirty)
+            ask("切换模型", m.repo + " · " + m.quant + "\n" + (restart ? "当前服务将停止并重新启动。" : "") + (anyDirty ? "未保存的设置将被丢弃。" : ""), "确认切换", select);
+        else
+            select();
+    }
+    function apply() {
+        if (editingOther || off || externalService) {
+            if (studio.save(draft)) {
+                reset();
+                msg("设置已保存");
+            }
+        } else
+            studio.launch(draft);
+    }
+    function dialogText(title, body) {
+        ask(title, body, "完成", function () {});
+    }
+    Component.onCompleted: syncDrafts()
+    Connections {
+        target: studio
+        function onStateChanged() {
+            if (win.exitConfirmed && !studio.changing)
+                Qt.callLater(win.finishExit);
+        }
+        function onLaunchFailed(reason) {
+            launchError.show(reason);
+        }
+        function onMessage(text) {
+            win.msg(text);
+        }
+        function onChanged() {
+            win.syncDrafts();
+        }
+    }
+    Connections {
+        target: toolsManager
+        function onMessage(text) {
+            if (!win.exitConfirmed)
+                win.msg(text);
+        }
+        function onChanged() {
+            if (win.exitConfirmed && !toolsManager.busy)
+                Qt.callLater(win.finishExit);
+        }
+    }
+    property bool exitConfirmed: false
+    function finishExit() {
+        if (exitConfirmed && !toolsManager.busy && !studio.changing)
+            win.close();
+    }
+    onClosing: function (e) {
+        if (!exitConfirmed && (toolsManager.busy || transfer.status.id)) {
+            e.accepted = false;
+            const tasks = [];
+            if (toolsManager.busy)
+                tasks.push(toolsManager.status || "推理工具任务");
+            if (transfer.status.id)
+                tasks.push("模型" + transfer.status.phase + " · " + transfer.status.name);
+            ask("仍有任务，确定退出？", tasks.join("\n") +
+                "\n\n退出将中断未完成的任务。已下载的模型分片会保留，未安装的工具临时文件会清理。", "中断并退出", function () {
+                win.exitConfirmed = true;
+                transfer.interruptForExit();
+                toolsManager.interruptForExit();
+                Qt.callLater(win.finishExit);
+            });
+        } else if (studio.changing || toolsManager.busy) {
+            e.accepted = false;
+            msg("正在完成操作，请稍候");
+        } else if (win.localChat)
+            studio.chat.cancel();
+    }
+
+    // Behind the toolbar controls so that buttons keep their normal mouse grabs.
+    // The content item starts below the title bar on macOS.
+    MouseArea {
+        id: titleDrag
+        anchors.left: parent.left
+        anchors.right: parent.right
+        y: -parent.y
+        height: bar.height - y
+        acceptedButtons: Qt.LeftButton
+        enabled: win.visibility !== Window.FullScreen
+        property bool manualMove: false
+        property point pressOffset
+
+        onPressed: function (mouse) {
+            const global = mapToGlobal(mouse.x, mouse.y);
+            pressOffset = Qt.point(global.x - win.x, global.y - win.y);
+            // Let the window manager take over while the press is still active.
+            manualMove = !win.startSystemMove() && win.visibility === Window.Windowed;
+        }
+        onPositionChanged: function (mouse) {
+            if (!pressed || !manualMove)
+                return;
+            const global = mapToGlobal(mouse.x, mouse.y);
+            win.x = Math.round(global.x - pressOffset.x);
+            win.y = Math.round(global.y - pressOffset.y);
+        }
+        onReleased: manualMove = false
+        onCanceled: manualMove = false
+    }
+
+    Rectangle {
+        id: side
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: win.width < 1160 ? 177 : 199
+        gradient: Gradient {
+            GradientStop {
+                position: 0
+                color: "#e8f1fc"
+            }
+            GradientStop {
+                position: 1
+                color: "#e9edf6"
+            }
+        }
+        Rectangle {
+            width: 1
+            anchors.right: parent.right
+            height: parent.height
+            color: "#d9e1ef"
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 12
+            anchors.topMargin: 54
+            spacing: 4
+            RowLayout {
+                Layout.leftMargin: 8
+                Layout.bottomMargin: 13
+                spacing: 10
+                Glyph {
+                    glyph: "logo"
+                    side: 41
+                }
+                Column {
+                    Layout.fillWidth: win.localChat
+                    spacing: 1
+                    LabelText {
+                        text: "LLM Studio"
+                        font.pixelSize: 19
+                        font.weight: Font.DemiBold
+                    }
+                    LabelText {
+                        text: (win.engine.name || "推理工具") +
+                              (win.localChat && win.engine.name?.endsWith(win.engine.current || "—") ? "" : "   " + (win.engine.current || "—"))
+                        width: win.localChat ? parent.width : implicitWidth
+                        color: "#6e7d93"
+                        font.pixelSize: 12
+                    }
+                }
+            }
+            Repeater {
+                model: [-1, 0, 8, 1, 2].concat(win.localChat ? [9] : [], [-2, 3, 4, 5, -3, 7, -4, 6])
+                delegate: Item {
+                    id: navRow
+                    required property int modelData
+                    Layout.fillWidth: true
+                    Layout.fillHeight: modelData === -4
+                    implicitHeight: modelData === -4 ? 2 : modelData < 0 ? 30 : 36
+                    LabelText {
+                        visible: navRow.modelData < 0
+                        anchors.left: parent.left
+                        anchors.leftMargin: 12
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 5
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: "#768599"
+                        text: ({
+                                "-1": "服务",
+                                "-2": "模型",
+                                "-3": "系统"
+                            })[navRow.modelData] || ""
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: navRow.modelData >= 0
+                        radius: 9
+                        property bool active: win.page === navRow.modelData
+                        color: active ? "#0879ee" : hovered.hovered ? "#dae5f4" : "transparent"
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: win.motion ? 160 : 0
+                            }
+                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 10
+                            Glyph {
+                                glyph: win.glyphs[navRow.modelData] || ""
+                                tint: win.page === navRow.modelData ? "white" : "blue"
+                                side: 19
+                            }
+                            LabelText {
+                                Layout.fillWidth: true
+                                text: win.pages[navRow.modelData] || ""
+                                color: win.page === navRow.modelData ? "white" : "#1b293d"
+                                font.weight: win.page === navRow.modelData ? Font.DemiBold : Font.Normal
+                            }
+                            LabelText {
+                                font.pixelSize: 12
+                                color: win.page === navRow.modelData ? "white" : "#67778a"
+                                text: navRow.modelData === 3 ? library.models.length : navRow.modelData === 5 && transfer.status.id ? "1" : ""
+                            }
+                        }
+                        HoverHandler {
+                            id: hovered
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: win.page = navRow.modelData
+                        }
+                    }
+                }
+            }
+            Rule {
+                Layout.topMargin: 8
+            }
+            RowLayout {
+                Layout.leftMargin: 9
+                Layout.topMargin: 12
+                Layout.bottomMargin: 6
+                spacing: 10
+                Glyph {
+                    glyph: win.localChat ? "cube" : "mac"
+                    side: 23
+                }
+                Column {
+                    LabelText {
+                        text: studio.chip
+                        font.weight: Font.DemiBold
+                        font.pixelSize: 13
+                    }
+                    LabelText {
+                        text: studio.resources.ramFree !== undefined ? "可用内存  " + win.pretty(studio.resources.ramFree) : studio.memory + " " + win.memoryLabel
+                        color: "#69798d"
+                        font.pixelSize: 12
+                    }
+                    LabelText {
+                        objectName: "freeVideoMemory"
+                        visible: studio.resources.ramFree !== undefined
+                        text: "剩余显存  " + win.pretty(studio.resources.gpuFree)
+                        color: "#69798d"
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+    }
+    Item {
+        anchors.left: side.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        Item {
+            id: bar
+            width: parent.width
+            height: win.compact ? 57 : 66
+            Rectangle {
+                anchors.bottom: parent.bottom
+                height: 1
+                width: parent.width
+                color: "#dfe6f0"
+            }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: win.pad + 3
+                anchors.rightMargin: win.pad
+                spacing: 12
+                PanelTitle {
+                    text: win.pages[win.page]
+                    font.pixelSize: 20
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+                RowLayout {
+                    visible: win.page < 3
+                    spacing: 10
+                    property color stateTint: win.ready ? "#10926b" : win.off ? "#8595aa" : studio.state === "waiting" ? "#ba780e" : "#0675e7"
+                    LabelText {
+                        visible: win.editingOther
+                        text: "当前工具 · " + (win.engine.name || "")
+                        color: "#607087"
+                        font.pixelSize: 13
+                    }
+                    Equalizer {
+                        ink: parent.stateTint
+                    }
+                    LabelText {
+                        text: ({
+                                running: "运行中",
+                                starting: "加载中",
+                                off: "已停止",
+                                waiting: "等待内存",
+                                stopping: "停止中",
+                                unavailable: "暂不可用",
+                                error: "异常"
+                            })[studio.state] || studio.state
+                        color: parent.stateTint
+                        font.pixelSize: 13
+                    }
+                    LabelText {
+                        visible: !win.off
+                        text: studio.uptime
+                        color: "#607087"
+                        font.pixelSize: 13
+                    }
+                    Btn {
+                        visible: studio.canRestart
+                        kind: "icon"
+                        glyph: "restart"
+                        tip: "重启服务"
+                        enabled: !studio.changing && !win.currentToolBusy
+                        onClicked: studio.launch(win.launchDraft)
+                    }
+                    Btn {
+                        objectName: "power"
+                        text: win.off ? "启动服务" : studio.state === "starting" || studio.state === "waiting" ? "取消启动" : "停止"
+                        kind: win.off ? "major" : "danger"
+                        glyph: win.off ? "play" : "stop"
+                        enabled: studio.canPower && ((win.off && win.localChat) ||
+                                  (!win.currentToolBusy && !!win.options && (win.has || !win.off)))
+                        onClicked: {
+                            if (!win.off)
+                                studio.stop();
+                            else if (win.currentToolBusy)
+                                launchError.show("正在处理 " + win.engine.name + " 的工具任务，请等待任务完成后再启动。");
+                            else
+                                studio.launch(win.launchDraft);
+                        }
+                    }
+                }
+                Btn {
+                    objectName: "addModelButton"
+                    visible: win.page === 3
+                    glyph: "plus"
+                    kind: "major"
+                    text: "添加模型"
+                    onClicked: win.page = 4
+                }
+                Btn {
+                    visible: win.page === 4
+                    glyph: "download"
+                    text: "下载管理"
+                    onClicked: win.page = 5
+                }
+                Btn {
+                    visible: win.page === 5
+                    glyph: "search"
+                    text: "发现模型"
+                    onClicked: win.page = 4
+                }
+                Btn {
+                    visible: win.page === 6 || win.page === 7
+                    glyph: "folder"
+                    text: "打开工具目录"
+                    onClicked: studio.reveal("engine")
+                }
+                Btn {
+                    objectName: "installToolButton"
+                    visible: win.page === 7 && !!content.item?.openInstaller
+                    enabled: !toolsManager.busy
+                    text: "安装推理工具"
+                    kind: "major"
+                    glyph: "plus"
+                    onClicked: content.item.openInstaller()
+                }
+            }
+        }
+        Loader {
+            id: content
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: bar.bottom
+                bottom: parent.bottom
+                margins: win.pad
+            }
+            source: "pages/" + win.sources[win.page] + ".qml"
+            onLoaded: if (win.motion)
+                fade.restart()
+            NumberAnimation {
+                id: fade
+                target: content
+                property: "opacity"
+                from: 0.1
+                to: 1
+                duration: 195
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
+    Confirm {
+        id: confirm
+    }
+    Confirm {
+        id: launchError
+        objectName: "launchError"
+        heading: "无法启动服务"
+        acceptLabel: "完成"
+        callback: function () {}
+        function show(reason) {
+            body = reason;
+            open();
+        }
+    }
+    Popup {
+        id: toaster
+        parent: Overlay.overlay
+        property string text
+        x: (parent.width - width) / 2
+        y: parent.height - height - 30
+        width: Math.min(650, notice.implicitWidth + 44)
+        padding: 15
+        background: Rectangle {
+            color: "#ee202b3f"
+            radius: 12
+        }
+        contentItem: LabelText {
+            id: notice
+            color: "white"
+            text: toaster.text
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+        }
+        enter: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 0
+                to: 1
+                duration: 160
+            }
+        }
+        Timer {
+            id: hideToast
+            interval: 4400
+            onTriggered: toaster.close()
+        }
+    }
+}

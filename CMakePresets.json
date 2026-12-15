@@ -1,0 +1,77 @@
+{
+    "version": 5,
+    "configurePresets": [
+        {
+            "name": "ninja-debug",
+            "binaryDir": "${sourceDir}/build/debug",
+            "hidden": true,
+            "generator": "Ninja",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/install-dbg"
+            }
+        },
+        {
+            "name": "ninja-release",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/../bin"
+            }
+        },
+        {
+            "name": "macos-dbg",
+            "inherits": [
+                "ninja-debug"
+            ],
+            "cacheVariables": {
+                "CMAKE_PREFIX_PATH": "/opt/Qt/6.12.0/macos",
+                "CMAKE_CXX_COMPILER": "/usr/bin/clang++"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "macos-rel",
+            "inherits": [
+                "ninja-release"
+            ],
+            "cacheVariables": {
+                "CMAKE_PREFIX_PATH": "/opt/Qt/6.12.0/macos",
+                "CMAKE_CXX_COMPILER": "/usr/bin/clang++"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "window-dbg",
+            "inherits": [
+                "ninja-debug"
+            ],
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "window-rel",
+            "inherits": [
+                "ninja-release"
+            ],
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        }
+    ]
+}

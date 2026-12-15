@@ -1,0 +1,8 @@
+.DS_Store
+*.user
+*.user.*
+build*/
+.cache/
+.qtcreator/
+__pycache__/
+*.pyc

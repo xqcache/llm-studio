@@ -1,0 +1,508 @@
+#include "engine/Studio.h"
+#include "engine/Tools.h"
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QPalette>
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QtTest>
+
+using namespace Data;
+// Repeater delegates belong to the visual tree, not the QObject parent chain.
+static QQuickItem *findVisual(QQuickItem *root, const QString &name) {
+    if (root->objectName() == name)
+        return root;
+    for (auto *item : root->childItems()) {
+        if (auto *match = findVisual(item, name))
+            return match;
+    }
+    return nullptr;
+}
+
+struct TestWindow {
+    Tools tools;
+    Library library;
+    Studio studio{&library};
+    QQmlApplicationEngine engine;
+    TestWindow() {
+        engine.rootContext()->setContextProperty("toolsManager", &tools);
+        engine.rootContext()->setContextProperty("studio", &studio);
+        engine.rootContext()->setContextProperty("library", &library);
+        engine.rootContext()->setContextProperty("transfer", &library.transfer);
+        engine.load(QUrl("qrc:/qml/Main.qml"));
+    }
+    QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)); }
+};
+
+class StudioUi : public QObject {
+    Q_OBJECT
+    QTemporaryDir fixture;
+    void checkSwitches(bool toggle) {
+        TestWindow view;
+        auto *window = view.window();
+        QVERIFY(window);
+        auto visit = [window](int i) {
+            window->setProperty("page", i);
+            QTest::qWait(100);
+        };
+        auto expect = [window](const QString &key, bool value, bool click = false) {
+            auto *option = window->findChild<QQuickItem *>(key);
+            QVERIFY2(option && option->isVisible(), qPrintable(key));
+            QCOMPARE(option->property("label").toString(),
+                     key == "inferenceToolProxy" ? "推理工具代理" : "模型仓库代理");
+            QCOMPARE(option->property("value").toBool(), value);
+            if (!click)
+                return;
+            auto *item = option->findChild<QQuickItem *>(key + "Switch");
+            QVERIFY(item && item->isVisible());
+            auto position = item->mapToScene(item->boundingRect().center()).toPoint();
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, position);
+            QTRY_COMPARE(option->property("value").toBool(), !value);
+            QCOMPARE(settings().value(key).toBool(), !value);
+        };
+        QVERIFY(window->property("options").value<QObject *>());
+        visit(6);
+        expect("modelRepositoryProxy", !toggle, toggle);
+        expect("inferenceToolProxy", toggle, toggle);
+        visit(4);
+        expect("modelRepositoryProxy", true);
+        visit(5);
+        expect("modelRepositoryProxy", true);
+        visit(7);
+        expect("inferenceToolProxy", false);
+        if (!toggle) {
+            expect("inferenceToolProxy", false, true);
+            visit(4);
+            expect("modelRepositoryProxy", true, true);
+            visit(6);
+            expect("modelRepositoryProxy", false);
+            expect("inferenceToolProxy", true);
+        }
+    }
+  private slots:
+    void initTestCase() {
+        QVERIFY(fixture.isValid());
+        qputenv("LLM_STUDIO_HOME", fixture.path().toUtf8());
+        for (QString d : {"config", "run", "models"})
+            QVERIFY(QDir().mkpath(path(d)));
+        QQuickStyle::setStyle("Basic");
+        QVERIFY(write("config/settings.json", {{"models", path("models")}, {"reduceMotion", true}}));
+    }
+
+    void dragTitleBar() {
+        TestWindow view;
+        auto *window = view.window();
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        // Reproduce the macOS title bar inset even on the offscreen platform.
+        if (QGuiApplication::platformName() == "offscreen")
+            QVERIFY(window->setProperty("topPadding", 28));
+        QTest::qWait(120);
+        const int inset = window->property("topPadding").toInt();
+        qInfo() << QGuiApplication::platformName() << "title bar inset" << inset;
+        const QPoint origin = window->position();
+        const QPoint delta(32, 19);
+        for (QPoint pos :
+             {QPoint(408, 15), QPoint(128, inset + 19), QPoint(262, inset + 32), QPoint(620, inset + 41)}) {
+            QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, pos);
+            QTest::mouseMove(window, pos + delta, 20);
+            QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
+                                window->mapFromGlobal(origin + pos + delta));
+            QTRY_COMPARE_WITH_TIMEOUT(window->position(), origin + delta, 800);
+            qInfo() << "Drag at" << pos << "moved window by" << window->position() - origin;
+            window->setPosition(origin);
+            QTRY_COMPARE_WITH_TIMEOUT(window->position(), origin, 800);
+        }
+        window->setProperty("page", 3);
+        QTest::qWait(60);
+        auto *button = window->findChild<QQuickItem *>("addModelButton");
+        QVERIFY(button && button->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(button->boundingRect().center()).toPoint());
+        QTRY_COMPARE(window->property("page").toInt(), 4);
+        QCOMPARE(window->position(), origin);
+    }
+
+    void usageDialog() {
+        QVERIFY(QDir().mkpath(path("run/usage")));
+        Map hours;
+        const auto today = QDate::currentDate().toString(Qt::ISODate);
+        hours[today + "T08"] = List{2430000, 105000, 2200000, 8};
+        hours[today + "T16"] = List{1300000, 48000, 1000000, 5};
+        QVERIFY(write("run/usage/splash.json", {{"hours", hours}}));
+        TestWindow view;
+        auto *window = view.window();
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTest::qWait(180);
+        auto dialog = window->findChild<QObject *>("usageDialog");
+        QVERIFY(dialog);
+        auto capture = [window](QString name) {
+            if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS"))
+                QVERIFY(window->grabWindow().save(qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS") + "/" + name +
+                                                  ".png"));
+        };
+        auto *average = window->findChild<QQuickItem *>("sessionAverage");
+        QVERIFY(average);
+        auto *live = window->findChild<QQuickItem *>("liveRate");
+        QVERIFY(live);
+        QVERIFY(view.studio.setProperty("state", "running"));
+        QVERIFY(view.studio.setProperty("metrics", Map{{"average", 163.58}, {"speed", 170.3}}));
+        QTRY_COMPARE(live->property("text").toString(), QString("170.3"));
+        QTRY_VERIFY(average->property("text").toString().contains("163.6"));
+        capture("dashboard");
+        QVERIFY(view.studio.setProperty("metrics", Map{{"average", 163.58}, {"speed", 0.0}}));
+        QTRY_COMPARE(live->property("text").toString(), QString("空闲"));
+        QVERIFY(average->property("text").toString().contains("163.6"));
+        for (int i = 0; i < 3; i++) {
+            auto *button = findVisual(window->contentItem(), "usage" + QString::number(i));
+            QVERIFY(button && button->isVisible());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                              button->mapToScene(button->boundingRect().center()).toPoint());
+            QTRY_VERIFY(dialog->property("visible").toBool());
+            QCOMPARE(dialog->property("period").toInt(), i);
+            QCOMPARE(dialog->property("report").toMap()["total"].toLongLong(), 3883000);
+            QTest::qWait(190);
+            capture("period" + QString::number(i));
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!dialog->property("visible").toBool());
+        }
+        window->resize(1060, 710);
+        QTest::qWait(160);
+        capture("compact");
+    }
+
+    void savedViewOptions() {
+        const auto prefs = settings();
+        {
+            TestWindow view;
+            auto *window = view.window();
+            QVERIFY(window && QTest::qWaitForWindowExposed(window));
+            auto *scale = window->findChild<QQuickItem *>("speedScale");
+            auto *swap = window->findChild<QQuickItem *>("metricSelector");
+            auto *plot = window->findChild<QQuickItem *>("performance");
+            QVERIFY(scale && swap && plot);
+            auto click = [window](QQuickItem *item) {
+                QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                                  item->mapToScene(item->boundingRect().center()).toPoint());
+            };
+            click(scale);
+            QTRY_COMPARE(plot->property("minutes").toInt(), 5);
+            click(swap);
+            QTRY_VERIFY(plot->property("prefill").toBool());
+            window->setProperty("page", 2);
+            QTest::qWait(100);
+            auto *follow = window->findChild<QQuickItem *>("followLogsSwitch");
+            QVERIFY(follow);
+            click(follow);
+            view.studio.setViewOption("logWarningsOnly", true);
+            window->setProperty("page", 0);
+            QTest::qWait(120);
+            plot = window->findChild<QQuickItem *>("performance");
+            QVERIFY(plot);
+            QCOMPARE(plot->property("minutes").toInt(), 5);
+            QVERIFY(plot->property("prefill").toBool());
+        }
+        TestWindow reopened;
+        auto *window = reopened.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *plot = window->findChild<QQuickItem *>("performance");
+        QVERIFY(plot);
+        QCOMPARE(plot->property("minutes").toInt(), 5);
+        QVERIFY(plot->property("prefill").toBool());
+        window->setProperty("page", 2);
+        QTest::qWait(100);
+        auto *follow = window->findChild<QQuickItem *>("followLogs");
+        auto *filter = window->findChild<QQuickItem *>("logFilter");
+        QVERIFY(follow && filter);
+        QVERIFY(!follow->property("value").toBool());
+        QCOMPARE(filter->property("value").toString(), QString("警告与错误"));
+        QCOMPARE(settings(), prefs);
+    }
+
+    void lightDropdownOnDarkSystem() {
+        const auto original = QGuiApplication::palette();
+        const auto restore = qScopeGuard([&] { QGuiApplication::setPalette(original); });
+        auto dark = original;
+        dark.setColor(QPalette::Window, QColor("#1b1b1b"));
+        dark.setColor(QPalette::Button, QColor("#1b1b1b"));
+        dark.setColor(QPalette::ButtonText, Qt::white);
+        dark.setColor(QPalette::Text, Qt::white);
+        QGuiApplication::setPalette(dark);
+        TestWindow view;
+        auto *window = view.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->setProperty("page", 2);
+        auto item = [window](QString name) {
+            return findVisual(window->contentItem(), "logFilterChoice" + name);
+        };
+        auto click = [window](QQuickItem *target) {
+            QVERIFY(target && target->isVisible());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                              target->mapToScene(target->boundingRect().center()).toPoint());
+        };
+        QTRY_VERIFY(item(""));
+        auto *choice = item("");
+        const int selected = choice->property("currentIndex").toInt();
+        const int other = 1 - selected;
+        click(choice);
+        QTRY_VERIFY(item("Surface") && item("Surface")->isVisible());
+        QCOMPARE(item("Surface")->property("color").value<QColor>(), QColor(Qt::white));
+        QVERIFY(item("Surface")->property("radius").toReal() > 0);
+        auto *row = item("Entry" + QString::number(selected));
+        QVERIFY(row && row->property("selected").toBool());
+        auto *background = row->property("background").value<QQuickItem *>();
+        auto *caption = row->property("contentItem").value<QQuickItem *>();
+        QVERIFY(background && caption);
+        QVERIFY(background->property("color").value<QColor>().lightnessF() > 0.90);
+        QVERIFY(caption->property("color").value<QColor>().lightnessF() < 0.55);
+        if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
+            QTest::qWait(200);
+            QVERIFY(
+                window->grabWindow().save(qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS") + "/log-menu.png"));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!choice->property("down").toBool());
+        QCOMPARE(choice->property("currentIndex").toInt(), selected);
+        click(choice);
+        QTRY_VERIFY(item("Entry" + QString::number(other)));
+        click(item("Entry" + QString::number(other)));
+        QTRY_COMPARE(choice->property("currentIndex").toInt(), other);
+        click(choice);
+        QTest::keyClick(window, other == 1 ? Qt::Key_Up : Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(choice->property("currentIndex").toInt(), selected);
+    }
+
+    void energyPage() {
+        QVERIFY(QDir().mkpath(path("run/energy")));
+        const QString id = "splash-333-123-4";
+        Map days;
+        for (int i = 0; i < 7; ++i)
+            days[QDate::currentDate().addDays(-i).toString(Qt::ISODate)] =
+                Map{{"cpuWh", 0.2},     {"gpuWh", 3.0 + i % 3}, {"seconds", 348},
+                    {"activeSec", 264}, {"input", 2000},        {"output", 9800}};
+        QVERIFY(write("run/energy/" + id + ".json",
+                      {{"version", 1},
+                       {"id", id},
+                       {"engine", "splash"},
+                       {"model", "a"},
+                       {"label", "Qwen4-35B-A3B · UD-Q4_K_M · SC117"},
+                       {"days", days},
+                       {"firstMs", QDateTime::currentDateTime().addDays(-6).toMSecsSinceEpoch()},
+                       {"timeMs", QDateTime::currentMSecsSinceEpoch()},
+                       {"live", Map{{"watts", 123}}},
+                       {"finished", true}}));
+        TestWindow view;
+        auto *window = view.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto click = [window](QQuickItem *item) {
+            QVERIFY(item && item->isVisible());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                              item->mapToScene(item->boundingRect().center()).toPoint());
+        };
+        QTest::qWait(160);
+        click(window->findChild<QQuickItem *>("powerSummary"));
+        QTRY_COMPARE(window->property("page").toInt(), 8);
+        QTest::qWait(250);
+        auto *current = window->findChild<QQuickItem *>("modelWatts");
+        auto *total = window->findChild<QQuickItem *>("sessionEnergy");
+        auto *price = window->findChild<QQuickItem *>("energyPrice");
+        auto *save = window->findChild<QQuickItem *>("saveEnergyPrice");
+        auto *trend = window->findChild<QQuickItem *>("energyTrend");
+        QVERIFY(current && total && price && save && trend && trend->height() >= 132);
+        QCOMPARE(current->property("text").toString(), QString("—"));
+        QCOMPARE(total->property("text").toString(), QString("28.40 Wh"));
+        auto *choice = window->findChild<QQuickItem *>("energyModelChoice");
+        QVERIFY(choice);
+        window->setProperty("motion", true);
+        click(choice);
+        QTRY_VERIFY(findVisual(window->contentItem(), "energyModelChoiceEntry0"));
+        auto *selected = findVisual(window->contentItem(), "energyModelChoiceEntry0");
+        QVERIFY(selected->property("selected").toBool());
+        QVERIFY(selected->width() > choice->width() - 20);
+        QTest::qWait(160);
+        if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
+            const auto dir = qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS");
+            auto image = window->grabWindow();
+            const auto ratio = image.devicePixelRatio();
+            const auto pos = choice->mapToScene(QPointF());
+            QRectF box(pos.x() - 90, pos.y() - 17, choice->width() + 110,
+                       choice->height() + selected->height() + 61);
+            QVERIFY(image.copy(QRectF(box.topLeft() * ratio, box.size() * ratio).toAlignedRect())
+                        .save(dir + "/energy-menu.png"));
+        }
+        click(selected);
+        QTRY_VERIFY(!choice->property("down").toBool());
+        QVERIFY(price->setProperty("text", "0.6"));
+        click(save);
+        QTRY_COMPARE(read("config/interface.json")["pricePerKWh"].toDouble(), 0.6);
+        view.studio.setViewOption("pricePerKWh", -2.);
+        QCOMPARE(read("config/interface.json")["pricePerKWh"].toDouble(), 0.6);
+        if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
+            auto dir = qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS");
+            QTest::qWait(4000);
+            QVERIFY(window->grabWindow().save(dir + "/energy.png"));
+            window->resize(1060, 710);
+            QVERIFY(window->setProperty("topPadding", 28));
+            QTest::qWait(200);
+            QVERIFY(window->grabWindow().save(dir + "/compactEnergy.png"));
+        }
+        TestWindow reopened;
+        QVERIFY(reopened.window());
+        QCOMPARE(reopened.studio.property("viewSettings").toMap()["pricePerKWh"].toDouble(), 0.6);
+    }
+
+    void cachePanel() {
+        auto original = settings();
+        auto local = original;
+        local["active"] = "sample";
+        local["cache"] = "/Users/test/LLM/cache/kv";
+        auto restore = qScopeGuard([&] {
+            write("config/settings.json", original);
+            QFile::remove(path("config/models.json"));
+        });
+        QVERIFY(write("config/settings.json", local));
+        Map model{{"id", "sample"},       {"family", "Qwen4-35B-A3B"},
+                  {"quant", "UD-Q4_K_M"}, {"repo", "SC117/test"},
+                  {"draft", "sample"},    {"files", List{Map{{"role", "vision"}}}}};
+        QVERIFY(write("config/models.json", {{"models", List{model}}}));
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        auto click = [w](QQuickItem *item) {
+            QVERIFY(item && item->isVisible() && item->isEnabled());
+            QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier,
+                              item->mapToScene(item->boundingRect().center()).toPoint());
+        };
+        auto capture = [w](QString name) {
+            QTest::qWait(180);
+            if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS"))
+                QVERIFY(w->grabWindow().save(qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS") + "/" + name +
+                                             ".png"));
+        };
+        QVERIFY(view.studio.setProperty("state", "running"));
+        QVERIFY(view.studio.setProperty("metrics", Map{{"disk", 21526380544LL},
+                                                       {"limit", 34359738368LL},
+                                                       {"diskKv", 12041486336LL},
+                                                       {"diskState", 9484894208LL},
+                                                       {"available", 154872442880LL},
+                                                       {"hourWrites", 6229721088LL},
+                                                       {"writes", 6229721088LL},
+                                                       {"writeBudget", 0},
+                                                       {"promptTokens", 22395532},
+                                                       {"hitRate", 0.993718},
+                                                       {"reused", 22254848},
+                                                       {"diskReused", 9857984}}));
+        capture("dashboard");
+        click(findVisual(w->contentItem(), "manageCache"));
+        QTRY_VERIFY(findVisual(w->contentItem(), "clearDiskCache"));
+        QVERIFY(!findVisual(w->contentItem(), "clearDiskCache")->isEnabled());
+        capture("cache");
+        w->resize(1060, 710);
+        w->setProperty("topPadding", 28);
+        capture("cacheCompact");
+        click(findVisual(w->contentItem(), "cacheSettings"));
+        QTRY_COMPARE(w->property("page").toInt(), 1);
+        capture("limits");
+        auto *disk = findVisual(w->contentItem(), "maxCacheDisk");
+        auto *writes = findVisual(w->contentItem(), "maxCacheDiskWrites");
+        QVERIFY(disk && writes && disk->isVisible() && writes->isVisible());
+        QCOMPARE(disk->property("displayText").toString(), QString("自动"));
+        QCOMPARE(writes->property("displayText").toString(), QString("不限"));
+        click(disk);
+        QTRY_VERIFY(findVisual(w->contentItem(), "maxCacheDiskEntry4"));
+        click(findVisual(w->contentItem(), "maxCacheDiskEntry4"));
+        QTRY_COMPARE(w->property("draft").toMap()["maxCacheDisk"].toString(), QString("64G"));
+        click(writes);
+        QTRY_VERIFY(findVisual(w->contentItem(), "maxCacheDiskWritesEntry5"));
+        click(findVisual(w->contentItem(), "maxCacheDiskWritesEntry5"));
+        QTRY_VERIFY(findVisual(w->contentItem(), "maxCacheDiskWritesInput"));
+        auto *field = findVisual(w->contentItem(), "maxCacheDiskWritesInput");
+        field->setProperty("text", "75");
+        QTest::keyClick(w, Qt::Key_Return);
+        QTRY_COMPARE(w->property("draft").toMap()["maxCacheDiskWrites"].toString(), QString("75G"));
+        const auto draft = w->property("draft").toMap();
+        QVERIFY(validProfile(draft));
+        QVERIFY(QDir().mkpath(path("config/profiles")));
+        QVERIFY(view.studio.save(draft));
+        QCOMPARE(profile(model)["maxCacheDiskWrites"].toString(), QString("75G"));
+        QCOMPARE(profile(model)["maxCacheDisk"].toString(), QString("64G"));
+        auto legacy = draft;
+        legacy.remove("maxCacheDisk");
+        legacy.remove("maxCacheDiskWrites");
+        QVERIFY(write("config/profiles/sample.json", legacy));
+        QCOMPARE(profile(model)["maxCacheDiskWrites"].toString(), QString("0"));
+        QCOMPARE(profile(model)["maxCacheDisk"].toString(), QString("auto"));
+        QVERIFY(QFile::remove(path("config/profiles/sample.json")));
+    }
+
+    void stoppedCachePanel() {
+        const auto original = settings();
+        auto restore = qScopeGuard([&] { write("config/settings.json", original); });
+        auto local = original;
+        const auto root = QFileInfo(fixture.path()).canonicalFilePath() + "/cache/kv";
+        local["cache"] = root;
+        QVERIFY(write("config/settings.json", local));
+        const auto group = root + "/" + QString(32, 'a') + "/";
+        QVERIFY(QDir().mkpath(group));
+        for (auto name : {"kv.records", "kv.slots", "state.records", "state.slots", "lock"}) {
+            QFile f(group + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("fixture"), 7);
+        }
+        QVERIFY(QDir().mkpath(path("splash/python/bin")));
+        QVERIFY(QFile::link(QStandardPaths::findExecutable("python3"), path("splash/python/bin/python3")));
+        QVERIFY(QFile::copy(QFileInfo(__FILE__).dir().filePath("../scripts/splash-control.py"),
+                            path("splash/splash-control.py")));
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        auto press = [w](QString name) {
+            auto *item = findVisual(w->contentItem(), name);
+            QVERIFY2(item && item->isEnabled() && item->isVisible(), qPrintable(name));
+            QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier,
+                              item->mapToScene(item->boundingRect().center()).toPoint());
+        };
+        auto files = [&] { return view.studio.property("cacheFiles").toMap(); };
+        QTest::qWait(140);
+        press("manageCache");
+        QTRY_COMPARE(files()["disk"].toInt(), 28);
+        QTest::qWait(120);
+        press("clearDiskCache");
+        QTRY_VERIFY(findVisual(w->contentItem(), "confirmAccept"));
+        QTest::qWait(120);
+        QTest::keyClick(w, Qt::Key_Escape);
+        QTest::qWait(150);
+        QVERIFY(QFileInfo::exists(group + "kv.slots"));
+        press("clearDiskCache");
+        QTest::qWait(120);
+        press("confirmCancel");
+        QTest::qWait(150);
+        QVERIFY(QFileInfo::exists(group + "kv.slots"));
+        press("clearDiskCache");
+        QTest::qWait(160);
+        press("confirmAccept");
+        QTRY_VERIFY_WITH_TIMEOUT(files().contains("disk") && files()["disk"].toInt() == 0, 12000);
+        QVERIFY(!QFileInfo::exists(group + "kv.slots"));
+        QVERIFY(QFileInfo::exists(group + "lock"));
+    }
+
+    void independentSettings() {
+        checkSwitches(true);
+        QVERIFY(settings()["modelRepositoryProxy"].toBool());
+        QVERIFY(!settings()["inferenceToolProxy"].toBool());
+        checkSwitches(false);
+        QVERIFY(!settings()["modelRepositoryProxy"].toBool());
+        QVERIFY(settings()["inferenceToolProxy"].toBool());
+        QVERIFY(settings()["reduceMotion"].toBool());
+        QVERIFY(write("config/settings.json", {{"hfProxy", true}, {"githubProxy", false}}));
+        auto prefs = settings();
+        QVERIFY(prefs["modelRepositoryProxy"].toBool());
+        QVERIFY(!prefs["inferenceToolProxy"].toBool());
+        QVERIFY(!prefs.contains("hfProxy") && !prefs.contains("githubProxy"));
+    }
+};
+QTEST_MAIN(StudioUi)
+#include "ui_tests.moc"

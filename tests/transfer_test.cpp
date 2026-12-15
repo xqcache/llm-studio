@@ -1,0 +1,91 @@
+#include "models/Library.h"
+#include "engine/Registry.h"
+#include <QtTest>
+using namespace Data;
+class DownloadTest : public QObject {
+    Q_OBJECT
+  private slots:
+    void resumeAndInstall() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
+        for (QString s : {"config/profiles", "run", "models", "cache/downloads"})
+            QVERIFY(QDir().mkpath(path(s)));
+        const auto record = Registry::defaultTool().record();
+        QVERIFY(QDir().mkpath(QFileInfo(path(record)).absolutePath()));
+        QVERIFY(write("config/settings.json", {{"models", path("models")}, {"modelRepositoryProxy", false}}));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        bool range = false;
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            auto *s = server.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, this, [s, &range] {
+                auto req = s->readAll();
+                range = req.contains("Range: bytes=3-") || req.toLower().contains("range: bytes=3-");
+                s->write("HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\nContent-Range: bytes "
+                         "3-6/7\r\nConnection: close\r\n\r\nDEFG");
+                s->disconnectFromHost();
+            });
+        });
+        Library lib;
+        auto url = QString("http://127.0.0.1:%1/demo").arg(server.serverPort());
+        auto rel = "demo/Qwen4-35B-A3B/demo.gguf";
+        QFile f(path("cache/downloads/" + digest(url) + ".part"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("ABC");
+        f.close();
+        Map file{{"url", url}, {"role", "weight"}, {"size", 7}, {"path", rel}, {"sha256", digest("ABCDEFG")}};
+        Map m{{"id", "test"},
+              {"repo", "demo/Qwen4-35B-A3B"},
+              {"family", "Qwen4-35B-A3B"},
+              {"files", List{file}}};
+        QSignalSpy installed(&lib, &Library::changed);
+        lib.transfer.begin(m, {file});
+        QTRY_COMPARE_WITH_TIMEOUT(installed.count(), 1, 6000);
+        QVERIFY(range);
+        QCOMPARE(sha(path("models/" + QString(rel))), digest("ABCDEFG"));
+        QCOMPARE(settings()["active"].toString(), "test");
+        QVERIFY(!lib.transfer.busy());
+        QVERIFY(write(record, {{"key", "test"}}));
+        lib.remove("test");
+        QVERIFY(!lib.find("test").isEmpty());
+        QVERIFY(QFile::remove(path(record)));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("BADHASH");
+        f.close();
+        lib.transfer.begin(m, {file});
+        QTRY_COMPARE_WITH_TIMEOUT(lib.transfer.status()["phase"].toString(), QString("失败"), 3000);
+        QCOMPARE(sha(path("models/" + QString(rel))), digest("ABCDEFG"));
+        lib.transfer.cancel();
+        const auto backup = path("run/backups/models/test/" + QString(rel));
+        QVERIFY(!QFileInfo::exists(backup));
+        for (const QString version : {"1234567", "7654321"}) {
+            const auto old = sha(path("models/" + QString(rel)));
+            file["sha256"] = digest(version);
+            m["files"] = List{file};
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(version.toUtf8());
+            f.close();
+            installed.clear();
+            lib.transfer.begin(m, {file});
+            QTRY_COMPARE_WITH_TIMEOUT(installed.count(), 1, 5000);
+            QCOMPARE(sha(backup), old);
+            QCOMPARE(sha(path("models/" + QString(rel))), digest(version));
+            QCOMPARE(QDir(path("run/backups/models")).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot),
+                     QStringList{"test"});
+        }
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("abcdefg");
+        f.close();
+        file["sha256"] = digest("abcdefg");
+        m["files"] = List{file};
+        QVERIFY(QFile::rename(path("config/models.json"), path("config/hold.json")));
+        QVERIFY(QDir().mkdir(path("config/models.json")));
+        lib.transfer.begin(m, {file});
+        QTRY_COMPARE_WITH_TIMEOUT(lib.transfer.status()["phase"].toString(), QString("失败"), 3000);
+        QCOMPARE(sha(backup), digest("1234567"));
+        QCOMPARE(sha(path("models/" + QString(rel))), digest("7654321"));
+    }
+};
+QTEST_GUILESS_MAIN(DownloadTest)
+#include "transfer_test.moc"
