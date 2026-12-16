@@ -153,7 +153,7 @@ macOS 应用内的 `llm-energy` 随受管服务运行，无需管理员权限。
 
 ## 开发与验证
 
-macOS 使用 CMake 3.25 及以上版本的工作流预设、Ninja、Apple Clang 和 Qt 6.8 及以上版本。优先使用 CMake 选定的 Qt（Qt6_DIR、Qt6_ROOT 或 CMAKE_PREFIX_PATH）。未指定时可设置 QT_ROOT 或将 qtpaths6 放入 PATH。打包使用选中 Qt 的部署工具和插件。只编译和打包可执行以下命令。
+macOS 使用 CMake 3.25 及以上版本的工作流预设、Ninja、Apple Clang 和 Qt 6。优先使用 CMake 选定的 Qt（Qt6_DIR、Qt6_ROOT 或 CMAKE_PREFIX_PATH）。未指定时可设置 QT_ROOT 或将 qtpaths6 放入 PATH。打包使用选中 Qt 的部署工具和插件。只编译和打包可执行以下命令。
 
 ```sh
 cd ~/LLM/llm-studio
