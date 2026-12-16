@@ -5,7 +5,21 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
     add_compile_options(/utf-8)
 endif()
-find_package(Qt6 6.8 REQUIRED COMPONENTS Sql Quick QuickControls2 Network Concurrent)
+# A kit or toolchain selected by CMake takes precedence over shell discovery.
+set(studio_qt_hints)
+if(APPLE AND NOT Qt6_DIR AND NOT Qt6_ROOT AND NOT CMAKE_PREFIX_PATH)
+    if(DEFINED ENV{QT_ROOT})
+        list(APPEND studio_qt_hints "$ENV{QT_ROOT}")
+    else()
+        find_program(studio_qtpaths NAMES qtpaths6 qtpaths NO_CACHE)
+        if(studio_qtpaths)
+            execute_process(COMMAND "${studio_qtpaths}" --query QT_INSTALL_PREFIX
+                OUTPUT_VARIABLE qt_prefix OUTPUT_STRIP_TRAILING_WHITESPACE)
+            list(APPEND studio_qt_hints "${qt_prefix}")
+        endif()
+    endif()
+endif()
+find_package(Qt6 6.8 CONFIG REQUIRED COMPONENTS Sql Quick QuickControls2 Network Concurrent HINTS ${studio_qt_hints})
 if(APPLE)
     link_libraries("-framework IOKit")
 elseif(WIN32)
@@ -39,7 +53,6 @@ if(APPLE)
 elseif(WIN32)
     set_target_properties(studio PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
-install(TARGETS studio BUNDLE DESTINATION . RUNTIME DESTINATION .)
 if(APPLE)
     qt_add_executable(energy_meter src/energy/main.cpp src/energy/Energy.cpp src/energy/MacSensors.cpp src/core/Data.cpp)
     set_target_properties(energy_meter PROPERTIES OUTPUT_NAME "llm-energy" MACOSX_BUNDLE FALSE)
@@ -55,15 +68,26 @@ if(APPLE)
     set(studio_dist "${CMAKE_CURRENT_BINARY_DIR}/release" CACHE PATH "Packaged macOS application directory")
     set(studio_package "${studio_dist}/LLM Studio.app/Contents/MacOS/LLM Studio")
     set(package_script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/package-macos.sh")
-    get_filename_component(studio_qt_root "${Qt6_DIR}/../../.." ABSOLUTE)
+    # Use the tools exported by the same Qt package that supplies the linked libraries.
+    set(studio_deploy /bin/sh "${package_script}" "$<TARGET_FILE:Qt6::qtpaths>"
+        "$<TARGET_FILE:Qt6::macdeployqt>" "$<TARGET_BUNDLE_DIR:studio>" "$<TARGET_FILE:energy_meter>")
     add_custom_command(OUTPUT "${studio_package}"
-        COMMAND /bin/sh "${package_script}" "${studio_qt_root}"
-                "$<TARGET_BUNDLE_DIR:studio>" "$<TARGET_FILE:energy_meter>" "${studio_dist}"
+        COMMAND ${studio_deploy} "${studio_dist}"
         DEPENDS studio energy_meter "${package_script}" resources/images/Studio.icns
         COMMENT "Deploying and signing LLM Studio.app"
         VERBATIM)
     add_custom_target(macos_app ALL DEPENDS "${studio_package}")
-    install(TARGETS energy_meter RUNTIME DESTINATION "LLM Studio.app/Contents/MacOS")
+    # cmake --install can follow a build of just the studio target.
+    # Deploy into a staging bundle and verify it before replacing the installed app.
+    string(CONFIGURE [=[
+        set(deploy "@studio_deploy@")
+        execute_process(COMMAND ${deploy} "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}"
+            COMMAND_ERROR_IS_FATAL ANY)
+        list(APPEND CMAKE_INSTALL_MANIFEST_FILES "${CMAKE_INSTALL_PREFIX}/LLM Studio.app")
+    ]=] studio_install_code @ONLY)
+    install(CODE "${studio_install_code}")
+else()
+    install(TARGETS studio RUNTIME DESTINATION .)
 endif()
 include(CTest)
 if(BUILD_TESTING)

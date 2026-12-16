@@ -49,7 +49,7 @@
 
 ```powershell
 cd D:\Workspace\LLM
-$env:QT_ROOT = 'D:\Install\Qt\6.8.3\msvc2022_64'
+if (!$env:QT_ROOT) { $env:QT_ROOT = qtpaths6 --query QT_INSTALL_PREFIX }
 $env:Path = "$env:QT_ROOT\bin;$env:Path"
 cmake -S llm-studio -B build/llm-studio -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT"
 cmake --build build/llm-studio --clean-first
@@ -153,11 +153,13 @@ macOS 应用内的 `llm-energy` 随受管服务运行，无需管理员权限。
 
 ## 开发与验证
 
-macOS 使用 CMake 3.25 及以上版本的工作流预设、Ninja、Apple Clang 和 /opt/Qt/6.12.0/macos。只编译和打包可执行以下命令。
+macOS 使用 CMake 3.25 及以上版本的工作流预设、Ninja、Apple Clang 和 Qt 6.8 及以上版本。优先使用 CMake 选定的 Qt（Qt6_DIR、Qt6_ROOT 或 CMAKE_PREFIX_PATH）。未指定时可设置 QT_ROOT 或将 qtpaths6 放入 PATH。打包使用选中 Qt 的部署工具和插件。只编译和打包可执行以下命令。
 
 ```sh
 cd ~/LLM/llm-studio
 cmake --workflow --preset macos-app
+# 可选：将完整的签名应用安装到 ~/LLM/bin
+cmake --install ../build/.cmake
 ```
 
 产物位于 `~/LLM/build/release/LLM Studio.app`，包含 Qt 运行库、QML、SQLite 驱动和 llm-energy。工作流使用两个编译任务，完成本机临时签名和静态验签，不运行测试，不启动应用，也不替换 bin 中的版本。中间文件位于 `~/LLM/build/.cmake`，增量打包可用 `cmake --build ../build/.cmake --target macos_app`。

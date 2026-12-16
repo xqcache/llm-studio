@@ -2,8 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 root=$(cd .. && pwd -P)
-qt=${QT_ROOT:-/opt/Qt/6.12.0/macos}
-cmake --preset macos -DCMAKE_PREFIX_PATH="$qt"
+cmake --preset macos
 cmake --build --preset macos --parallel 6
 ctest --preset macos
 app='LLM Studio.app'
