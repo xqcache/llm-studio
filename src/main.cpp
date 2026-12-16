@@ -25,6 +25,7 @@ int main(int argc, char** argv)
     QCoreApplication::setApplicationName("LLM Studio");
     QCoreApplication::setOrganizationName("Local");
     QQuickStyle::setStyle("Basic");
+    if (!Data::initializeHome()) return 2;
 #ifdef _WIN32
     const auto args = app.arguments();
     if (args.size() == 3 && args[1] == "--local-service")
@@ -32,7 +33,7 @@ int main(int argc, char** argv)
     if (!QDir().mkpath(LocalBackend::runtime()) || !QDir().mkpath(Data::path("engines")))
         return 2;
 #endif
-    for (auto sub : { "config/profiles", "run/logs", "cache/downloads", "cache/metadata", "models" })
+    for (auto sub : { "config/profiles", "run/logs", "cache/downloads", "cache/metadata", "models", "data" })
         if (!QDir().mkpath(Data::path(sub)))
             return 2;
     QLockFile lock(Data::path("run/studio.lock"));
@@ -73,5 +74,18 @@ int main(int argc, char** argv)
         });
         timer->start(550);
     }
-    return app.exec();
+    const int result = app.exec();
+    if (studio.cleanEmptyHome) {
+#ifdef Q_OS_WIN
+        QDir().rmdir(LocalBackend::runtime());
+#else
+        const auto serviceLock = Data::path("run/splash.lock");
+        if (QFileInfo(serviceLock).size()==0 && !QFileInfo(serviceLock).isSymLink())
+            QFile::remove(serviceLock);
+#endif
+        lock.unlock();
+        QDir().rmdir(Data::path("run"));
+        QDir().rmdir(Data::home());
+    }
+    return result;
 }

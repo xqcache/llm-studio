@@ -1,4 +1,6 @@
 #include "Studio.h"
+#include "core/History.h"
+#include <QtConcurrent>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -121,6 +123,76 @@ void Studio::reveal(QString name) {
     if (!QDesktopServices::openUrl(QUrl::fromLocalFile(dir)))
         emit message("无法打开目录");
 }
+QString Studio::nextHome() const {
+    const auto saved = Data::savedHome();
+    return homeOverridden() || saved.isEmpty() ? base() : saved;
+}
+
+QString Studio::folderPath(QUrl folder) const {
+    return folder.isEmpty() ? Data::defaultHome() : folder.toLocalFile();
+}
+
+void Studio::chooseHome(QUrl folder, bool migrate) {
+    if (moveJob) return;
+    if (homeOverridden() || state != "off" || changing || library->transfer.busy() || library->property("busy").toBool()) {
+        emit moveResult("请先停止服务并完成当前任务",false);
+        return;
+    }
+    const auto target = folderPath(folder);
+    if (!migrate || QFileInfo(target)==QFileInfo(base())) {
+        if (!Data::saveHome(target)) {
+            emit moveResult("无法保存工作目录，请选择可写的本地文件夹",false);
+            return;
+        }
+        emit homeChanged();
+        emit message(nextHome() == base() ? "已保留当前工作目录" : "工作目录将在下次启动时生效");
+        return;
+    }
+    if (!QDir::isAbsolutePath(target) || (folder.isEmpty() && !QDir().mkpath(target))) {
+        emit moveResult("无法打开目标目录",false);
+        return;
+    }
+    timer.stop();
+    History::closeForMove();
+    moveJob = std::make_shared<Data::WorkspaceMove>(target);
+    emit homeChanged();
+    connect(&moveWatcher,&QFutureWatcher<QString>::progressValueChanged,this,&Studio::moveProgress,Qt::UniqueConnection);
+    connect(&moveWatcher,&QFutureWatcher<QString>::finished,this,[this] {
+        QString error;
+        if (!moveJob->completed) {
+            error = moveWatcher.isCanceled() ? "已取消迁移" : moveWatcher.result();
+            moveJob.reset();
+            timer.start();
+        }
+        emit homeChanged();
+        emit moveResult(error,false);
+    },Qt::SingleShotConnection);
+    moveWatcher.setFuture(QtConcurrent::run([job=moveJob](QPromise<QString> &promise) {
+        promise.addResult(job->copy(promise));
+    }));
+}
+
+void Studio::cancelMove() {
+    if (moveJob && moveWatcher.isRunning()) moveWatcher.cancel();
+}
+
+void Studio::finishMove(bool trash) {
+    if (!moveJob || moveWatcher.isRunning() || !moveJob->completed) return;
+    if (!trash) {
+        QCoreApplication::quit();
+        return;
+    }
+    connect(&moveWatcher,&QFutureWatcher<QString>::finished,this,[this] {
+        const auto error = moveWatcher.result();
+        if (error.isEmpty()) {
+            cleanEmptyHome = true;
+            moveJob.reset();
+            QCoreApplication::quit();
+        } else emit moveResult(error,true);
+    },Qt::SingleShotConnection);
+    moveWatcher.setFuture(QtConcurrent::run([job=moveJob] { return job->trashOriginals(); }));
+}
+
 void Studio::preferences(QString models, QString cache, bool reduced) {
     Guard guard;
     if (!guard.locked || changing ||

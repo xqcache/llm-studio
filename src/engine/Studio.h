@@ -1,6 +1,7 @@
 #pragma once
 #include "models/Library.h"
 #include "Registry.h"
+#include "core/Workspace.h"
 #ifdef Q_OS_WIN
 #include "LocalInference.h"
 #else
@@ -26,6 +27,9 @@ class Studio : public QObject {
     Q_PROPERTY(QString chip READ chip CONSTANT)
     Q_PROPERTY(QString memory READ memory CONSTANT)
     Q_PROPERTY(QString base READ base CONSTANT)
+    Q_PROPERTY(bool homeOverridden READ homeOverridden CONSTANT)
+    Q_PROPERTY(QString nextHome READ nextHome NOTIFY homeChanged)
+    Q_PROPERTY(QUrl homeUrl READ homeUrl CONSTANT)
     Q_PROPERTY(bool changing MEMBER changing NOTIFY stateChanged)
     Q_PROPERTY(QObject *chat READ chat CONSTANT)
     Q_PROPERTY(QString apiAddress READ apiAddress NOTIFY changed)
@@ -36,6 +40,16 @@ class Studio : public QObject {
   public:
     explicit Studio(Library *lib);
     QString base() const { return Data::home(); }
+    QUrl homeUrl() const { return QUrl::fromLocalFile(base()); }
+    bool homeOverridden() const { return Data::homeOverridden(); }
+    QString nextHome() const;
+    Q_INVOKABLE QString folderPath(QUrl folder) const;
+    Q_PROPERTY(bool movingHome READ movingHome NOTIFY homeChanged)
+    bool movingHome() const { return bool(moveJob); }
+    Q_INVOKABLE void chooseHome(QUrl folder, bool migrate);
+    Q_INVOKABLE void cancelMove();
+    Q_INVOKABLE void finishMove(bool trash);
+    bool cleanEmptyHome = false;
     QVariantList usage() const;
     Q_INVOKABLE QVariantMap usageReport(int period, int offset) const;
     QString chip() const;
@@ -68,6 +82,9 @@ class Studio : public QObject {
     Q_INVOKABLE QVariantList history(bool prefill, int minutes) const;
   signals:
     void changed();
+    void homeChanged();
+    void moveProgress(int percent);
+    void moveResult(QString error, bool final);
     void stateChanged();
     void cacheChanged();
     void sample();
@@ -80,6 +97,8 @@ class Studio : public QObject {
     void launchFailed(QString reason);
 
   private:
+    std::shared_ptr<Data::WorkspaceMove> moveJob;
+    QFutureWatcher<QString> moveWatcher;
     void refresh();
     void poll();
     void readLog();

@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QtSql>
 #include "core/Data.h"
+#include "core/Workspace.h"
 #include "monitor/Usage.h"
 #include "monitor/Counters.h"
 #include "energy/Energy.h"
@@ -8,6 +9,64 @@ using namespace Data;
 class Checks : public QObject {
     Q_OBJECT
   private slots:
+    void workspaceMove() {
+        QTemporaryDir sandbox;
+        QVERIFY(sandbox.isValid());
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,sandbox.path()+"/prefs");
+        const QString source = sandbox.path()+"/old", target = sandbox.path()+"/新 目录";
+        qputenv("LLM_STUDIO_HOME",source.toUtf8());
+        for (const auto dir : {"config/profiles","models","run/studio-windows","splash/python","cache","build"})
+            QVERIFY(QDir().mkpath(path(dir)));
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY(write("config/settings.json",{{"models",path("models")},{"cache",sandbox.path()+"/elsewhere"}}));
+        QVERIFY(write("models/model.gguf",{{"part",123}}));
+        QVERIFY(write("build/untouched",{{"keep",true}}));
+        QVERIFY(write("splash/python/binary",{{"valid",true}}));
+#ifdef Q_OS_MACOS
+        QVERIFY(QFile::link(path("splash/python/binary"),path("splash/python/python3")));
+#endif
+        QVERIFY(History::count("llama","id",{{"prefill_input_tokens",10}},true));
+        History::closeForMove();
+        QVERIFY(saveHome(source));
+        QCOMPARE(savedHome(),source);
+        QPromise<QString> progress;
+        progress.start();
+        QVERIFY(!WorkspaceMove(path("cache")).copy(progress).isEmpty());
+        QFile occupied(target+"/other");
+        QVERIFY(occupied.open(QIODevice::WriteOnly));
+        occupied.close();
+        QVERIFY(!WorkspaceMove(target).copy(progress).isEmpty());
+        QVERIFY(occupied.remove());
+        QPromise<QString> canceled;
+        canceled.start();
+        canceled.future().cancel();
+        QVERIFY(!WorkspaceMove(target).copy(canceled).isEmpty());
+        QCOMPARE(savedHome(),source);
+        WorkspaceMove job(target);
+        QCOMPARE(job.copy(progress),QString());
+        QCOMPARE(savedHome(),QDir(target).canonicalPath());
+        QCOMPARE(home(),source);
+        QVERIFY(!QFile::exists(target+"/build/untouched"));
+        QVERIFY(QFile::exists(target+"/data/studio.db"));
+        QVERIFY(QFile::exists(path("models/model.gguf")));
+        QCOMPARE(sha(path("models/model.gguf")),sha(target+"/models/model.gguf"));
+#ifdef Q_OS_MACOS
+        QCOMPARE(QFileInfo(target+"/splash/python/python3").canonicalFilePath(),QFileInfo(target+"/splash/python/binary").canonicalFilePath());
+#endif
+        QFile prefs(target+"/"+QDir(source).relativeFilePath(path("config/settings.json")));
+        QVERIFY(prefs.open(QIODevice::ReadOnly));
+        const auto config=QJsonDocument::fromJson(prefs.readAll()).object();
+        QCOMPARE(config["models"].toString(),QDir(target).canonicalPath()+"/models");
+        QCOMPARE(config["cache"].toString(),sandbox.path()+"/elsewhere");
+        QVERIFY(write("models/new-file",{{"new",1}}));
+        QVERIFY(!job.trashOriginals().isEmpty());
+        QVERIFY(QFileInfo::exists(path("models/new-file")));
+        qunsetenv("LLM_STUDIO_HOME");
+        QVERIFY(initializeHome());
+        QCOMPARE(home(),QDir(target).canonicalPath());
+        QVERIFY(!homeOverridden());
+        progress.finish();
+    }
     void longHistory() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

@@ -90,6 +90,33 @@ class StudioUi : public QObject {
         QVERIFY(write("config/settings.json", {{"models", path("models")}, {"reduceMotion", true}}));
     }
 
+    void workspacePage() {
+        QTemporaryDir destination;
+        QVERIFY(destination.isValid());
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,fixture.path()+"/test-prefs");
+        TestWindow view;
+        auto *window = view.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1060,710);
+        window->setProperty("page",6);
+        QTest::qWait(300);
+        auto *button=findVisual(window->contentItem(),"selectWorkspace");
+        QVERIFY(button && button->isVisible());
+        auto *dialog=window->findChild<QObject *>("workspaceDialog");
+        QVERIFY(dialog);
+        auto dir=qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS");
+        if (!dir.isEmpty()) QVERIFY(window->grabWindow().save(dir+"/workspace.png"));
+        QVERIFY(QMetaObject::invokeMethod(dialog,"choose",Q_ARG(QVariant,QVariant(QUrl::fromLocalFile(destination.path())))));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(dialog->property("phase").toString(),QString("choose"));
+        QVERIFY(QMetaObject::invokeMethod(dialog,"apply",Q_ARG(QVariant,QVariant(true))));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("phase").toString()!="copy",5000);
+        QVERIFY2(dialog->property("phase").toString()=="done",qPrintable(dialog->property("error").toString()));
+        QCOMPARE(savedHome(),QDir(destination.path()).canonicalPath());
+        QVERIFY(QFileInfo::exists(path("config/settings.json")));
+        QVERIFY(QFileInfo::exists(destination.path()+"/config/settings.json"));
+        QSettings(QSettings::IniFormat,QSettings::UserScope,"Local","LLM Studio").remove("workspace/root");
+    }
     void dragTitleBar() {
         TestWindow view;
         auto *window = view.window();

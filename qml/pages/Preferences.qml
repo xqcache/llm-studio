@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Dialogs
+import "../dialogs"
 import "../components"
 
 ColumnLayout {
@@ -11,13 +13,20 @@ ColumnLayout {
         proxyStatus = studio.proxyInfo();
     }
     Component.onCompleted: detect()
+    FolderDialog {
+        id: picker
+        title: "选择 LLM 工作目录"
+        currentFolder: studio.homeUrl
+        onAccepted: moveDialog.choose(selectedFolder)
+    }
+    WorkspaceDialog { id: moveDialog }
     Card {
         Layout.fillWidth: true
-        Layout.preferredHeight: 235
+        Layout.preferredHeight: win.compact ? 211 : 235
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 21
-            spacing: 10
+            anchors.margins: win.compact ? 14 : 21
+            spacing: win.compact ? 6 : 10
             PanelTitle {
                 text: "网络与代理"
             }
@@ -78,12 +87,35 @@ ColumnLayout {
         Layout.fillHeight: true
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 21
-            spacing: 10
+            anchors.margins: win.compact ? 14 : 21
+            spacing: win.compact ? 6 : 10
             PanelTitle {
                 text: "本地目录与外观"
             }
             Rule {}
+            RowLayout {
+                LabelText { text: "LLM 工作目录"; Layout.preferredWidth: 144 }
+                LabelText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideMiddle
+                    text: studio.base
+                    color: "#637891"
+                }
+                Btn {
+                    kind: "link"
+                    text: "恢复默认"
+                    visible: !studio.homeOverridden
+                    onClicked: moveDialog.choose("")
+                }
+                Btn {
+                    objectName: "selectWorkspace"
+                    text: studio.homeOverridden ? "环境变量指定" : "更改目录"
+                    glyph: "folder"
+                    enabled: !studio.homeOverridden
+                    onClicked: picker.open()
+                }
+            }
             RowLayout {
                 LabelText {
                     text: "当前工具目录"
@@ -134,7 +166,9 @@ ColumnLayout {
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: "更改目录不会自动移动文件。"
+                    elide: Text.ElideMiddle
+                    Layout.minimumWidth: 0
+                    text: studio.nextHome !== studio.base ? "下次启动使用 " + studio.nextHome : "模型仓库和缓存可单独设置。"
                     font.pixelSize: 12
                     color: "#74869d"
                 }

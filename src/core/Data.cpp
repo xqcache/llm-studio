@@ -2,17 +2,63 @@
 #include "engine/Registry.h"
 #ifdef Q_OS_WIN
 #include "engine/LocalBackend.h"
+#include <cstdlib>
 #else
 #include <sys/file.h>
 #endif
 namespace Data {
+namespace {
+bool externalHome = false;
+QSettings locations() {
+    return QSettings(QSettings::IniFormat, QSettings::UserScope, "Local", "LLM Studio");
+}
+}
+QString defaultHome() { return QDir::homePath() + "/LLM"; }
+QString savedHome() { return locations().value("workspace/root").toString(); }
+bool homeOverridden() { return externalHome; }
+
+// Resolve once before the first lock. Detached helpers inherit this exact root,
+// even if the user has already selected a different folder for the next launch.
+bool initializeHome() {
+    QString root = qEnvironmentVariable("LLM_STUDIO_HOME");
+    externalHome = !root.isEmpty();
+    if (!externalHome) {
+        root = savedHome();
+        if (root.isEmpty()) root = home();
+        else if (root != defaultHome() && (!QFileInfo(root).isDir() || !QFileInfo(root).isWritable()))
+            root = defaultHome();
+    }
+    root = QDir::cleanPath(QDir(root).absolutePath());
+#ifdef Q_OS_WIN
+    return _wputenv_s(L"LLM_STUDIO_HOME",qUtf16Printable(root)) == 0;
+#else
+    return qputenv("LLM_STUDIO_HOME",root.toUtf8());
+#endif
+}
+
+bool saveHome(const QString &folder) {
+    if (externalHome || !QDir::isAbsolutePath(folder)) return false;
+    const auto root = QDir::cleanPath(folder);
+    if (root == defaultHome() && !QDir().mkpath(root)) return false;
+    if (!QFileInfo(root).isDir() || QDir(root).isRoot() || QFileInfo(root)==QFileInfo(QDir::homePath())) return false;
+    QTemporaryFile probe(QDir(root).filePath(".studio-write-XXXXXX"));
+    if (!probe.open()) return false;
+    auto prefs = locations();
+    prefs.setValue("workspace/root",root);
+    prefs.sync();
+    return prefs.status() == QSettings::NoError;
+}
+
 #ifdef Q_OS_WIN
 QString home() { return LocalBackend::home(); }
 QString path(const QString &r) {
     return r.startsWith("config/") ? home() + "/config/windows/" + r.mid(7) : home() + "/" + r;
 }
 #else
-QString home() { return qEnvironmentVariable("LLM_STUDIO_HOME", QDir::homePath() + "/LLM"); }
+QString home() {
+    const auto root = qEnvironmentVariable("LLM_STUDIO_HOME");
+    return root.isEmpty() ? defaultHome() : root;
+}
 QString path(const QString &r) { return home() + "/" + r; }
 #endif
 Map read(const QString &name) {

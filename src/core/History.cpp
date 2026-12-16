@@ -53,8 +53,8 @@ void schema(DB db) {
     sql(db,"COMMIT");
 }
 
+thread_local QString name, ready;
 bool run(const std::function<void(DB)> &fn, bool write = true) {
-    static thread_local QString name, ready;
     DB db;
     try {
         const auto file = path("data/studio.db");
@@ -181,6 +181,11 @@ bool migrate(const QString &engine, bool usage) {
     return ok;
 }
 } // namespace
+
+void closeForMove() {
+    if (!name.isEmpty() && DB::contains(name)) DB::database(name,false).close();
+    ready.clear();
+}
 
 // One independent, daily system series. Serialize with the background sampler
 // and clip overlapping intervals during a handoff between app and supervisor.

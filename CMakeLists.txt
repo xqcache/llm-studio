@@ -15,6 +15,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 file(GLOB_RECURSE views RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS qml/*.qml resources/icons/*.svg)
 list(APPEND views scripts/mac-llama.py scripts/update-tool.py scripts/splash-control.py)
 set(studio_sources
+    src/core/Workspace.cpp
     src/engine/ChatSession.cpp
     src/core/Data.cpp src/engine/Tools.cpp src/engine/Studio.cpp src/monitor/Monitor.cpp src/monitor/DiskCache.cpp src/monitor/EnergyView.cpp src/monitor/Usage.cpp src/energy/Energy.cpp
     src/models/Library.cpp src/network/Transfer.cpp)
@@ -67,7 +68,7 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  qt_add_executable(core_tests tests/core_tests.cpp src/core/Data.cpp src/monitor/Usage.cpp src/energy/Energy.cpp ${platform_data})
+  qt_add_executable(core_tests tests/core_tests.cpp src/core/Workspace.cpp src/core/Data.cpp src/monitor/Usage.cpp src/energy/Energy.cpp ${platform_data})
   target_include_directories(core_tests PRIVATE src)
   target_link_libraries(core_tests PRIVATE Qt6::Test Qt6::Network)
   add_test(NAME core_tests COMMAND core_tests)

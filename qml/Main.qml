@@ -150,7 +150,11 @@ ApplicationWindow {
     function dialogText(title, body) {
         ask(title, body, "完成", function () {});
     }
-    Component.onCompleted: syncDrafts()
+    Component.onCompleted: {
+        syncDrafts()
+        if (studio.nextHome !== studio.base)
+            Qt.callLater(() => msg("原工作目录不可用，本次使用 " + studio.base))
+    }
     Connections {
         target: studio
         function onStateChanged() {
@@ -184,6 +188,10 @@ ApplicationWindow {
             win.close();
     }
     onClosing: function (e) {
+        if (studio.movingHome) {
+            e.accepted = false;
+            return;
+        }
         if (!exitConfirmed && (toolsManager.busy || transfer.status.id)) {
             e.accepted = false;
             const tasks = [];

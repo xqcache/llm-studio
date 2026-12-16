@@ -7,6 +7,11 @@ namespace Data {
 using Map = QVariantMap;
 using List = QVariantList;
 QString home();
+QString defaultHome();
+QString savedHome();
+bool homeOverridden();
+bool initializeHome();
+bool saveHome(const QString &folder);
 QString path(const QString &relative);
 Map read(const QString &name);
 bool write(const QString &name, const Map &m);
