@@ -89,6 +89,11 @@ class Studio : public QObject {
     void refreshEnergy(const QVariantMap &record);
     QVariantMap energy;
     QMap<QString, QVariantMap> energyIndex;
+    QDateTime previousMachine;
+    QMap<QString,QVariantMap> machineIndex;
+    QVariantList legacyDays;
+    qint64 machineRevision = 0;
+    bool legacyRead = false;
     QString energyEngine, usageEngine;
     qint64 energyRevision = 0, usageRevision = -1;
     bool loadUsage();

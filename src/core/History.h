@@ -1,11 +1,14 @@
 #pragma once
 #include "Data.h"
+#include <optional>
 
 namespace History {
 using namespace Data;
 bool usage(const QString &engine, Map &hours, qint64 &revision);
 bool count(const QString &engine, const QString &session, const Map &counters, bool managed);
 bool save(const Map &snapshot);
+bool machine(const QDateTime &at, std::optional<double> watts, QDateTime &previous);
+List legacySystemDays();
 bool restore(const QString &id, Map &snapshot);
 bool changes(const QString &engine, qint64 &revision, List &sessions);
 void sample(const QString &engine, const QString &model, const Map &metrics);

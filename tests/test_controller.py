@@ -186,10 +186,8 @@ if __name__ == '__main__':
         interpreter.unlink()
         shutil.copy2(source, interpreter)
         (self.root / "python/lib").symlink_to(SOURCE.parent / "splash/python/lib")
-        meter = self.base / "bin/LLM Studio.app/Contents/MacOS/llm-energy"
-        meter.parent.mkdir(parents=True)
-        meter.symlink_to(binary.resolve())
-        self.call("start")
+        meter = binary.resolve()
+        self.call("start", extra=(str(meter),))
         proc = json.loads(self.pid.read_text())
         uid, sec, usec = proc["identity"]
         key = f"splash-{proc['pid']}-{sec}-{usec}"
@@ -223,7 +221,7 @@ if __name__ == '__main__':
         self.assertNotIn("live", final)
         self.assertGreater(sum(d.get("output",0) for d in final["days"].values()),0)
         with sqlite3.connect(data) as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM inference_sessions").fetchone(),(1,))
+            self.assertEqual(db.execute("SELECT count(*) FROM inference_sessions WHERE engine='splash'").fetchone(),(1,))
 
     def test_start_stop(self):
         self.call("start")

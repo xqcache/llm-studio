@@ -98,11 +98,10 @@ void Studio::poll() {
     if (engine->id == "splash") refreshUsage();
     else readCounters();
     readLog();
-    if (changing)
-        return;
     const auto record = read(engine->record());
     const bool managed = isManaged(record);
     refreshEnergy(managed ? record : Map{});
+    if (changing) return;
     if (!managed) {
         // Prune only a dead process, under the controller's own lock.
         const int old = record.value("pid").toInt();

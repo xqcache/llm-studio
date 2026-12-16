@@ -17,12 +17,11 @@ ColumnLayout {
     readonly property var ids: meter.ids || []
     readonly property string key: ids.indexOf(chosen) >= 0 ? chosen : (ids[0] || "")
     property int scope: 0
-    readonly property bool deviceOnly: meter.live?.systemW == null && (meter.live?.systemGpuW != null ||
-        (!meter.systems?.[key]?.all?.seconds && !!meter.devices?.[key]?.all?.seconds))
-    readonly property var systemStats: (deviceOnly ? meter.devices : meter.systems)?.[key] || ({})
-    readonly property var stats: scope === 1 ? systemStats : (meter.reports || {})[key] || ({})
-    readonly property string systemLabel: deviceOnly ? "仅 GPU" : "整机"
-    readonly property var session: stats.session || ({})
+    readonly property var systemStats: meter.machine || ({})
+    readonly property var toolStats: (meter.reports || {})[key] || ({})
+    readonly property var stats: scope === 1 ? systemStats : toolStats
+    readonly property string systemLabel: "整机"
+    readonly property var session: (scope === 1 ? systemStats.today : toolStats.session) || ({})
     readonly property bool current: meter.running === key && !!meter.sessionId
     readonly property var live: current ? meter.live || ({}) : ({})
     readonly property var price: studio.viewSettings.pricePerKWh
@@ -48,6 +47,7 @@ ColumnLayout {
     function cost(row) {
         if (!row || !row.seconds || !priced)
             return "—";
+        let partial = false;
         let rmb = row.wh * price / 1000;
         if (timed) {
             let total = 0, low = 0;
@@ -58,13 +58,14 @@ ColumnLayout {
                 if (isValley(i))
                     low += bands[key];
             }
-            if (Math.abs(total - row.wh) > Math.max(1e-9, row.wh * 1e-9))
+            partial = Math.abs(total - row.wh) > Math.max(1e-9, row.wh * 1e-9);
+            if (partial && !total)
                 return "缺少分时数据";
             rmb = ((total - low) * rates.peak + low * rates.valley) / 1000;
         }
         if (rmb > 0 && rmb < 0.0001)
-            return "< ¥0.0001";
-        return "¥" + rmb.toFixed(rmb < 0.1 ? 4 : 2);
+            return "< ¥0.0001" + (partial ? "*" : "");
+        return "¥" + rmb.toFixed(rmb < 0.1 ? 4 : 2) + (partial ? "*" : "");
     }
     function units(wh) {
         if (wh > 0 && wh < 0.01)
@@ -204,20 +205,21 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                     Pill {
-                        text: !energyPage.current ? "未运行" : energyPage.live.watts == null ? "等待采样" : energyPage.incomplete ? "部分数据" : energyPage.live.active ? "推理中" : "空闲"
+                        text: !energyPage.current || energyPage.scope === 1 ? (energyPage.meter.live?.systemW != null ? "整机采集中" : "整机读数不可用") : energyPage.live.watts == null ? "推理读数暂缺" : energyPage.incomplete ? "部分数据" : energyPage.live.active ? "推理中" : "空闲"
                         ink: energyPage.live.active ? "#007a6d" : "#53718d"
                         color: energyPage.live.active ? "#e3f8f2" : "#eff3f8"
                     }
                 }
                 RowLayout {
                     Layout.fillHeight: true
+                    spacing: 32
                     ColumnLayout {
                         visible: energyPage.scope !== 2
                         Caption { text: energyPage.systemLabel }
                         Metric {
                             color: energyPage.cpuColor
                             font.pixelSize: win.compact ? 21 : 25
-                            text: energyPage.watts(energyPage.meter.live?.systemW ?? energyPage.meter.live?.systemGpuW)
+                            text: energyPage.watts(energyPage.meter.live?.systemW)
                         }
                     }
                     ColumnLayout {
@@ -245,7 +247,7 @@ ColumnLayout {
                 }
                 Caption {
                     Layout.fillWidth: true
-                    text: !energyPage.current ? "模型服务运行时自动采样" : energyPage.live.systemGpuW == null ? "等待 GPU 功率数据" : "整机 GPU  " + energyPage.watts(energyPage.live.systemGpuW) + "    ·    " + (energyPage.live.baselineW == null ? "空闲基线校准中" : "空闲基线  " + energyPage.watts(energyPage.live.baselineW))
+                    text: energyPage.meter.live?.systemW == null ? "无整机传感器读数，不估算整机电费" : !energyPage.current || energyPage.scope === 1 ? "整机用电不受模型启停影响" : energyPage.live.systemGpuW == null ? "暂未收到 GPU 功率数据" : "整机 GPU  " + energyPage.watts(energyPage.live.systemGpuW) + "    ·    " + (energyPage.live.baselineW == null ? "空闲基线校准中" : "空闲基线  " + energyPage.watts(energyPage.live.baselineW))
                 }
             }
         }
@@ -259,13 +261,13 @@ ColumnLayout {
                 spacing: 5
                 RowLayout {
                     PanelTitle {
-                        text: (energyPage.scope === 1 ? energyPage.systemLabel : "推理") + (energyPage.current || !energyPage.session.seconds ? " · 本次用电" : " · 上次用电")
+                        text: energyPage.scope === 1 ? "整机 · 今日用电" : "推理工具" + (energyPage.current || !energyPage.session.seconds ? " · 本次用电" : " · 上次用电")
                     }
                     Item {
                         Layout.fillWidth: true
                     }
                     Caption {
-                        text: energyPage.session.seconds ? "已采样 " + energyPage.duration(energyPage.session.seconds) : "等待记录"
+                        text: energyPage.session.seconds ? "已采样 " + energyPage.duration(energyPage.session.seconds) : energyPage.scope === 1 ? "暂无整机记录" : energyPage.current ? "等待推理采样" : "暂无推理记录"
                     }
                 }
                 RowLayout {
@@ -282,7 +284,7 @@ ColumnLayout {
                     }
                 }
                 Caption {
-                    text: "每百万 Token   " + win.electricity(energyPage.session.perMillion)
+                    text: energyPage.scope === 1 ? "包含本机所有应用的用电" : "每百万 Token   " + win.electricity(energyPage.session.perMillion)
                 }
                 Caption {
                     Layout.fillWidth: true
@@ -294,7 +296,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: false
-        Layout.preferredHeight: win.compact ? 94 : 110
+        Layout.preferredHeight: win.compact ? 108 : 123
         spacing: win.gap
         Repeater {
             model: ["today", "week", "month", "year"]
@@ -329,8 +331,27 @@ ColumnLayout {
                         font.pixelSize: win.compact ? 21 : 24
                         text: energyPage.amount(period.totals)
                     }
-                    Caption {
-                        text: energyPage.scope === 0 ? energyPage.systemLabel + " " + energyPage.amount(energyPage.systemStats[period.modelData]) + (!energyPage.priced ? "" : " · " + energyPage.cost(energyPage.systemStats[period.modelData])) : !period.totals.seconds ? "暂无采样" : energyPage.units(period.totals.wh) + (!energyPage.priced ? "" : "    ·    " + energyPage.cost(period.totals))
+                    Repeater {
+                        model: energyPage.scope === 0 ? ["整机电费","推理工具电费"] :
+                               energyPage.scope === 1 ? ["整机电费"] : ["推理工具电费"]
+                        RowLayout {
+                            id: costRow
+                            required property string modelData
+                            readonly property bool system: modelData === "整机电费"
+                            readonly property var row: (system ? energyPage.systemStats : energyPage.toolStats)[period.modelData]
+                            Layout.fillWidth: true
+                            Caption {
+                                text: costRow.modelData
+                                font.pixelSize: 12
+                                color: parent.system ? "#1673d8" : "#058c7d"
+                            }
+                            Item { Layout.fillWidth: true }
+                            LabelText {
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                text: !energyPage.priced ? "未设电价" : energyPage.cost(parent.row)
+                            }
+                        }
                     }
                 }
             }
@@ -445,6 +466,6 @@ ColumnLayout {
     Caption {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: (energyPage.session.pending ? "校准前暂计推理时的整机 GPU 用电。" : "") + "估算包含服务进程的 CPU 用电和推理时超出空闲基线的 GPU 用电。其他应用同时使用 GPU 可能使结果偏高。\n只统计已采样时段，每百万 Token 用电按预填充和解码计数增量折算。1 kWh = 1 度电。"
+        text: (energyPage.session.pending ? "校准前暂计推理时的整机 GPU 用电。" : "") + "估算包含服务进程的 CPU 用电和推理时超出空闲基线的 GPU 用电。其他应用同时使用 GPU 可能使结果偏高。\n整机电费已含推理用电，两项不可相加。推理工具电费按所选模型估算。* 仅计算有分时数据的电量。"
     }
 }

@@ -89,6 +89,7 @@ int main(int argc, char **argv) {
     QNetworkAccessManager net;
     net.setProxy(QNetworkProxy::NoProxy);
     QTimer timer;
+    QDateTime previousMachine;
     QElapsedTimer ticks, saved;
     ticks.start();
     int count = 0;
@@ -107,7 +108,10 @@ int main(int argc, char **argv) {
         const double dt = ticks.restart() / 1000.;
         if (gpu && (*gpu > dt * 1000.))
             gpu.reset(); // invalid/reset energy counter
-        meter.add({QDateTime::currentDateTime(), dt, cpu, gpu, load, machineWatts()});
+        const auto at = QDateTime::currentDateTime();
+        const bool gui = QFileInfo::exists(path("run/studio.lock"));
+        if (!probe) History::machine(at,gui ? std::nullopt : machineWatts(),previousMachine);
+        meter.add({at, dt, cpu, gpu, load, probe ? machineWatts() : std::nullopt});
         const auto live = meter.snapshot.value("live").toMap();
         if (probe) {
             if (count > 0)
@@ -116,7 +120,7 @@ int main(int argc, char **argv) {
                 app.quit();
             return;
         }
-        const int interval = !QFileInfo::exists(path("run/studio.lock")) ? 30000
+        const int interval = !gui ? 30000
                              : 1900;
         if (!saved.isValid() || saved.elapsed() >= interval || count == 1) {
             if (History::save(meter.snapshot))

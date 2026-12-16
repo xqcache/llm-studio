@@ -381,7 +381,9 @@ def spawn():
         raise
     # A separate sampler follows this exact service, even after the GUI closes.
     # An older app without a meter must still be able to serve.
-    meter = BASE / "bin/LLM Studio.app/Contents/MacOS/llm-energy"
+    # The running app and its helper must use the same storage format.
+    meter = (Path(sys.argv[2]) if len(sys.argv) == 3 and sys.argv[1] in ("start", "launch")
+             else BASE / "bin/LLM Studio.app/Contents/MacOS/llm-energy")
     if meter.is_file():
         key = f"splash-{child.pid}-{born[1]}-{born[2]}"
         try:

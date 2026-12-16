@@ -29,33 +29,61 @@ void Studio::refreshEnergy(const Map &record) {
     const bool fresh =
         !session.isEmpty() && age >= 0 && age <= 12000 && !currentSession.value("finished").toBool();
     auto live = fresh ? currentSession.value("live").toMap() : Map{};
-    if (session.isEmpty()) {
-        if (auto w = Energy::machineWatts()) live["systemW"] = *w;
+    // Machine readings must not depend on model choice, readiness or helper health.
+    const auto at = QDateTime::fromMSecsSinceEpoch(now);
+    const auto watts = Energy::machineWatts();
+    if (watts) live["systemW"] = *watts;
 #ifdef Q_OS_WIN
+    if (!watts && !live.contains("systemGpuW")) {
         static Energy::WindowsSensors sensors;
         if (auto w = sensors.gpuWatts()) live["systemGpuW"] = *w;
-#endif
     }
+#endif
+    List machineUpdates;
+    const bool stored = History::machine(at,watts,previousMachine);
+    const bool loaded = History::changes("machine",machineRevision,machineUpdates);
+    for (const auto &v : std::as_const(machineUpdates)) {
+        const auto item = v.toMap();
+        machineIndex[item.value("id").toString()] = item;
+        changed = true;
+    }
+    if (!legacyRead) {
+        legacyDays = History::legacySystemDays();
+        legacyRead = true;
+    }
+    const QString notice = stored && loaded ? QString() : QStringLiteral("无法保存或读取整机电量，请检查数据目录");
 #ifdef Q_OS_MACOS
     if (!session.isEmpty() && !fresh && (now - lastMeterStart > 30000 || lastMeterSession != session) &&
         !qEnvironmentVariableIsSet("LLM_STUDIO_SHOTS")) {
         lastMeterStart = now;
         lastMeterSession = session;
         auto binary = QCoreApplication::applicationDirPath() + "/llm-energy";
-        if (!QFileInfo::exists(binary))
-            binary = path("bin/LLM Studio.app/Contents/MacOS/llm-energy");
         if (QFileInfo(binary).isExecutable())
             QProcess::startDetached(binary, {engine->id, session}, home());
     }
 #endif
-    if (!changed && energy.value("sessionId") == session && energy.value("model") == key &&
+    if (!changed && energy.value("notice")==notice && energy.value("sessionId") == session && energy.value("model") == key &&
         energy.value("date").toDate() == today && energy.value("live").toMap() == live)
         return;
-    Map reports, machines, devices;
+    Map reports;
+    List machineDays = legacyDays;
+    for (const auto &item : std::as_const(machineIndex)) machineDays << item;
+    for (auto &v : machineDays) {
+        auto sample = v.toMap();
+        auto days = sample.value("days").toMap();
+        for (auto i=days.begin(); i!=days.end(); ++i) {
+            const auto d = i.value().toMap();
+            i.value() = Map{{"bands",d.value("systemBands")},{"seconds",d.value("systemSeconds")},
+                            {"cpuWh",d.value("systemWh")},{"peakW",d.value("systemPeak")}};
+        }
+        sample["days"] = days;
+        v = sample;
+    }
+    auto machine = Energy::report(machineDays,"machine","machine-"+today.toString(Qt::ISODate),today);
     auto series = energy["series"].toList();
-    if (energy["sessionId"] != session) series.clear();
+    if (energy["sessionId"] != session) series.append(Map{});
     series.append(live);
-    if (series.size()>90) series.removeFirst();
+    while (series.size()>90) series.removeFirst();
     QMap<QString, QString> names;
     QMap<QString, List> grouped;
     if (!key.isEmpty())
@@ -85,21 +113,6 @@ void Studio::refreshEnergy(const Map &record) {
         if (id == record.value("key").toString() && !session.isEmpty())
             latest = session;
         reports[id] = Energy::report(grouped[id], id, latest, today);
-        for (const QString prefix : {QString("system"),QString("device")}) {
-            List projected;
-            for (const auto &v : std::as_const(grouped[id])) {
-                auto sample = v.toMap();
-                auto days = sample.value("days").toMap();
-                for (auto it=days.begin();it!=days.end();++it) {
-                    auto d=it.value().toMap();
-                    it.value()=Map{{"bands",d.value(prefix+"Bands")},{"seconds",d.value(prefix+"Seconds")},{"cpuWh",d.value(prefix+"Wh")},
-                                   {"peakW",d.value(prefix+"Peak")},{"input",d.value(prefix+"Tokens")}};
-                }
-                sample["days"]=days;
-                projected << sample;
-            }
-            (prefix=="system" ? machines : devices)[id] = Energy::report(projected,id,latest,today);
-        }
         labels << names[id];
     }
     energy = {{"model", key},
@@ -108,7 +121,7 @@ void Studio::refreshEnergy(const Map &record) {
               {"running", record.value("key")},
               {"ids", ids},
               {"labels", labels},
-              {"reports", reports},{"systems",machines},{"devices",devices},{"series",series},
+              {"reports", reports},{"machine",machine},{"notice",notice},{"series",series},
               {"live", live},
               {"started", currentSession.contains("firstMs")
                               ? QDateTime::fromMSecsSinceEpoch(currentSession.value("firstMs").toLongLong())

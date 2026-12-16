@@ -25,6 +25,27 @@ class Checks : public QObject {
         QCOMPARE(hours.size(),17521);
         QCOMPARE(Usage::report(hours,QDate(2020,1,1),2,0)["total"].toLongLong(),366*24*12);
     }
+    void independentPower() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
+        QDateTime previous;
+        const QDateTime at(QDate(2026,5,12),QTime(21,59,59));
+        QVERIFY(History::machine(at,90.,previous));
+        QVERIFY(History::machine(at.addSecs(4),90.,previous));
+        auto overlap = at;
+        QVERIFY(History::machine(at.addSecs(4),90.,overlap));
+        QVERIFY(History::machine(at.addSecs(50),90.,previous));
+        List rows;
+        qint64 revision=0;
+        QVERIFY(History::changes("machine",revision,rows));
+        QCOMPARE(rows.size(),1);
+        const auto day=rows.first().toMap()["days"].toMap()["2026-05-12"].toMap();
+        QCOMPARE(day["systemWh"].toDouble(),0.1);
+        QCOMPARE(day["systemBands"].toMap()["87"].toDouble(),0.025);
+        QCOMPARE(day["systemBands"].toMap()["88"].toDouble(),0.075);
+        QVERIFY(History::legacySystemDays().isEmpty());
+    }
     void historyDatabase() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

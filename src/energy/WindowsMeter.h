@@ -12,6 +12,7 @@ class WindowsMeter {
     QNetworkAccessManager network;
     QTimer tick;
     QElapsedTimer elapsed;
+    QDateTime previousMachine;
     QPointer<QNetworkReply> pending;
     LocalBackend backend;
     Meter meter;
@@ -35,7 +36,10 @@ class WindowsMeter {
             double dt = elapsed.restart()/1000.;
             auto gpu = sensors.gpuWatts();
             if (gpu) *gpu *= dt;
-            meter.add({QDateTime::currentDateTime(),dt,sensors.jobCpuJoules(),gpu,load,machineWatts()});
+            const auto at = QDateTime::currentDateTime();
+            const bool gui = QFileInfo::exists(path("run/studio.lock"));
+            History::machine(at,gui ? std::nullopt : machineWatts(),previousMachine);
+            meter.add({at,dt,sensors.jobCpuJoules(),gpu,load,{}});
             History::save(meter.snapshot);
         });
     }

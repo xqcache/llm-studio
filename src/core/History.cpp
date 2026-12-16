@@ -1,4 +1,5 @@
 #include "History.h"
+#include "energy/Energy.h"
 #include <QtSql>
 #include <functional>
 
@@ -155,22 +156,67 @@ bool migrate(const QString &engine, bool usage) {
     for (auto &file : files) {
         const auto source=prefix+file;
         if (!run([&](DB db) {
-            if (sql(db,"SELECT 1 FROM imports WHERE source=?", {source}).next()) return;
+            const bool imported = sql(db,"SELECT 1 FROM imports WHERE source=?", {source}).next();
+            if (imported && usage) return;
+            if (imported) {
+                // Older helpers can keep replacing a JSON session after its first import.
+                auto prior = sql(db,"SELECT updated FROM inference_sessions WHERE id=?", {file.chopped(5)});
+                if (prior.next() && prior.value(0).toLongLong() >= QFileInfo(path(source)).lastModified().toMSecsSinceEpoch())
+                    return;
+            }
             auto m=read(source);
             if (usage) importUsage(db,engine,m);
             else {
                 if (m.value("id")!=file.chopped(5) || m.value("engine")!=engine)
                     throw QStringLiteral("Invalid legacy session ")+file;
-                if (!sql(db,"SELECT 1 FROM inference_sessions WHERE id=?", {m.value("id")}).next())
+                auto prior = sql(db,"SELECT updated FROM inference_sessions WHERE id=?", {m.value("id")});
+                if (!prior.next() || prior.value(0).toLongLong() < m.value("timeMs").toLongLong())
                     put(db,m,true);
             }
-            sql(db,"INSERT INTO imports VALUES(?)",{source});
+            sql(db,"INSERT OR IGNORE INTO imports VALUES(?)",{source});
         })) ok=false;
     }
     if (ok) checked.insert(key,stamp);
     return ok;
 }
 } // namespace
+
+// One independent, daily system series. Serialize with the background sampler
+// and clip overlapping intervals during a handoff between app and supervisor.
+bool machine(const QDateTime &at, std::optional<double> watts, QDateTime &previous) {
+    if (!watts || !qIsFinite(*watts) || *watts <= 0) {
+        previous = {};
+        return true;
+    }
+    auto start = std::exchange(previous,at);
+    if (!start.isValid() || start >= at || start.msecsTo(at) > 10000) return true;
+    return run([&](DB db) {
+        const auto id = "machine-" + at.date().toString(Qt::ISODate);
+        Map state{{"version",1},{"engine","machine"},{"model","machine"},{"id",id}};
+        auto prior = sql(db,"SELECT updated,meta FROM inference_sessions WHERE id=?",{id});
+        if (prior.next()) {
+            const auto ms = prior.value(0).toLongLong();
+            if (ms >= at.toMSecsSinceEpoch()) return;
+            if (ms > start.toMSecsSinceEpoch()) start = at.addMSecs(ms-at.toMSecsSinceEpoch());
+            state = unpack(db,prior.value(1));
+        }
+        prior.finish();
+        Energy::Meter sampler(state,{});
+        sampler.add({start,0,{},{},{},{}});
+        sampler.add({at,start.msecsTo(at)/1000.,{},{},{},watts});
+        put(db,sampler.snapshot,false);
+    });
+}
+
+// Before independent metering, only measured session intervals are available.
+List legacySystemDays() {
+    List rows;
+    run([&](DB db) {
+        auto q=sql(db,"SELECT day,metrics FROM energy_daily WHERE system_wh>0 AND session NOT LIKE 'machine-%'");
+        while (q.next()) rows << Map{{"model","machine"},{"days",Map{{q.value(0).toString(),decode(q.value(1))}}}};
+    },false);
+    return rows;
+}
 
 bool save(const Map &snapshot) {
     return run([&](DB db){ put(db,snapshot,false); });

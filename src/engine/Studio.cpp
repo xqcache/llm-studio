@@ -294,7 +294,7 @@ void Studio::splashControl(QProcess *job, const QString &action) {
     job->setWorkingDirectory(path("splash"));
     job->start(path(engine->python), {"-I","-B","-c",
         "import sys,os; __file__=os.path.abspath('splash-control.py'); sys.path.insert(0,os.getcwd())\n"
-        + QString::fromUtf8(script.readAll()),action});
+        + QString::fromUtf8(script.readAll()),action,QCoreApplication::applicationDirPath()+"/llm-energy"});
 }
 #endif
 

@@ -24,8 +24,7 @@ RowLayout {
             LabelText {
                 font.pixelSize: 11
                 color: "#63758e"
-                text: "今日 · " + strip.today((index ? strip.dataSet.reports : strip.partial ?
-                      strip.dataSet.devices : strip.dataSet.systems)?.[strip.key]?.today)
+                text: "今日 · " + strip.today(index ? strip.dataSet.reports?.[strip.key]?.today : strip.dataSet.machine?.today)
             }
         }
     }
