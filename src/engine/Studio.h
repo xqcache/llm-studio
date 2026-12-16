@@ -3,6 +3,8 @@
 #include "Registry.h"
 #ifdef Q_OS_WIN
 #include "LocalInference.h"
+#else
+#include "ChatSession.h"
 #endif
 
 class Studio : public QObject {
@@ -47,11 +49,11 @@ class Studio : public QObject {
     Q_INVOKABLE void launch(QVariantMap draft);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void choose(QString id);
-#ifdef Q_OS_WIN
     Q_PROPERTY(QVariantMap profiles READ profiles NOTIFY changed)
     QVariantMap profiles() const;
     Q_INVOKABLE void chooseTool(QString tool);
-#endif
+    Q_PROPERTY(QVariantMap capabilities READ capabilities NOTIFY changed)
+    QVariantMap capabilities() const;
     Q_INVOKABLE bool save(QVariantMap draft);
     Q_INVOKABLE void preferences(QString models, QString cache, bool reduced);
     Q_INVOKABLE void setViewOption(const QString &name, QVariant value);
@@ -104,7 +106,12 @@ class Studio : public QObject {
     void collectLocalMetrics();
     void selectLocal(const QString &id);
     int profileIndex(const QString &tool) const;
+#else
+    ChatSession session;
+    void syncChat();
 #endif
+    void readCounters();
+    void llamaMetrics(const QByteArray &body);
     void updateMetrics(QVariantMap data);
     const ToolSpec *engine = nullptr;
     Library *library;

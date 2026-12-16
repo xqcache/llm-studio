@@ -96,8 +96,11 @@ class StudioUi : public QObject {
         QVERIFY(window);
         QVERIFY(QTest::qWaitForWindowExposed(window));
         // Reproduce the macOS title bar inset even on the offscreen platform.
-        if (QGuiApplication::platformName() == "offscreen")
+        if (QGuiApplication::platformName() == "offscreen") {
+            if (window->metaObject()->indexOfProperty("topPadding") < 0)
+                QSKIP("This Qt version has no ApplicationWindow safe-area padding");
             QVERIFY(window->setProperty("topPadding", 28));
+        }
         QTest::qWait(120);
         const int inset = window->property("topPadding").toInt();
         qInfo() << QGuiApplication::platformName() << "title bar inset" << inset;
@@ -438,7 +441,42 @@ class StudioUi : public QObject {
         QVERIFY(QFile::remove(path("config/profiles/sample.json")));
     }
 
+    void splashQuickCache() {
+        TestWindow view;
+        auto *root = view.window();
+        QVERIFY(root);
+        auto field = [&] { return findVisual(root->contentItem(), "quick_sparseKvMemory"); };
+        view.studio.setProperty("current", Map{});
+        QTRY_VERIFY(field() && field()->isVisible() && !field()->isEnabled());
+        auto config = view.studio.property("profile").toMap();
+        config["sparseKvMemory"] = "768M";
+        view.studio.setProperty("profile", config);
+        view.studio.setProperty("current", Map{{"id", "test"}, {"family", "Qwen4-35B-A3B"}});
+        QTRY_VERIFY(field() && field()->isVisible() && field()->isEnabled());
+        QTRY_COMPARE(field()->property("value").toString(), QString("768M"));
+        view.studio.setProperty("current", Map{{"id", "other"}, {"family", "Flint"}});
+        QTRY_VERIFY(field() && field()->isVisible() && !field()->isEnabled());
+    }
+    void crossPlatformNavigation() {
+        TestWindow view;
+        auto *root = view.window();
+        QVERIFY(root);
+        QCOMPARE(root->property("pageCount").toInt(),10);
+        root->setProperty("page",9);
+        QTRY_VERIFY(root->findChild<QObject *>("localChat"));
+        QVERIFY(view.studio.chat());
+        root->setProperty("page",1);
+        root->setProperty("parameterTab","llama");
+        QTRY_COMPARE(root->property("editorId").toString(),QString("llama"));
+        QTRY_COMPARE(root->property("draft").toMap().value("engine").toString(),QString("llama"));
+        QCOMPARE(root->property("engineId").toString(),QString("splash"));
+        root->setProperty("page",0);
+        QTRY_COMPARE(root->property("editorId").toString(),QString("splash"));
+    }
     void stoppedCachePanel() {
+#ifndef Q_OS_MACOS
+        QSKIP("Splash cache ownership verification requires Darwin libproc and lsof");
+#endif
         const auto original = settings();
         auto restore = qScopeGuard([&] { write("config/settings.json", original); });
         auto local = original;

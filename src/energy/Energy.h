@@ -16,6 +16,7 @@ struct Reading {
     double elapsed = 0;
     std::optional<double> cpuJ, gpuJ;
     std::optional<Load> load;
+    std::optional<double> systemW;
 };
 class Meter {
   public:

@@ -14,11 +14,12 @@ cmake --install "$root/build/llm-studio" --prefix "$stage"
 bundle="$stage/$app/Contents"
 set -- "-executable=$bundle/MacOS/llm-energy"
 for module in QML QtQml QtQml/Models QtQml/WorkerScript QtQuick QtQuick/Window \
-              QtQuick/Layouts QtQuick/Templates QtQuick/Controls QtQuick/Controls/impl \
+              QtQuick/Dialogs QtQuick/Dialogs/quickimpl QtQuick/Layouts QtQuick/Templates QtQuick/Controls QtQuick/Controls/impl \
               QtQuick/Controls/Basic QtQuick/Controls/Basic/impl; do
     dest="$bundle/Resources/qml/$module"
     mkdir -p "$dest"
     cp "$qt/qml/$module/qmldir" "$dest/"
+    if [ -d "$qt/qml/$module/qml" ]; then cp -R "$qt/qml/$module/qml" "$dest/"; fi
     for file in "$qt/qml/$module/"*.qml "$qt/qml/$module/"*.dylib; do
         [ -f "$file" ] || continue
         cp "$file" "$dest/"
@@ -38,7 +39,7 @@ find "$bundle/Resources/qml" -name '*.dylib' -exec /usr/bin/codesign --force --s
 find "$bundle/Resources/qml" -name '*.dylib' -exec /usr/bin/codesign --verify --strict {} +
 /usr/bin/codesign --force --sign - "$bundle/MacOS/llm-energy"
 /usr/bin/codesign --force --deep --sign - "$stage/$app"
-./scripts/smoke.sh "$stage/$app" "$stage/smoke"
+sh ./scripts/smoke.sh "$stage/$app" "$stage/smoke"
 mkdir -p "$root/bin"
 if [ -e "$root/bin/$app" ]; then
     mv "$root/bin/$app" "$stage/Previous.app"

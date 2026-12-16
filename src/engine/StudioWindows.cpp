@@ -1,4 +1,5 @@
 #include "Studio.h"
+#include "monitor/Counters.h"
 #include <QNetworkReply>
 #include <qt_windows.h>
 
@@ -48,7 +49,7 @@ class VideoMemory {
 Studio::Studio(Library *lib) : library(lib) {
     local.setProxy(QNetworkProxy::NoProxy);
     viewSettings = read("config/interface.json");
-    energy = {{"notice", "当前后端未接入按模型的能耗计量"}};
+
     connect(lib, &Library::changed, this, [this] {
         if (inference.canSelect())
             inference.reload();
@@ -57,6 +58,7 @@ Studio::Studio(Library *lib) : library(lib) {
     connect(lib, &Library::message, this, &Studio::message);
     prefs = settings();
     selectLocal(prefs.value("active").toString());
+    connect(&inference, &ChatSession::responseChanged, this, &Studio::stateChanged);
     connect(&inference, &LocalInference::changed, this, &Studio::syncLocal);
     connect(&inference, &LocalInference::launchFailed, this, &Studio::launchFailed);
     connect(&timer, &QTimer::timeout, this, &Studio::poll);
@@ -252,6 +254,7 @@ bool Studio::saveProfile(Map draft, bool launching) {
         auto &parameters = inference.backends[inference.selected].parameters;
         parameters["temperature"] = draft.value("temperature");
         parameters["replyLimit"] = draft.value("replyLimit");
+        inference.chatParameters = parameters;
         refresh();
     } else if (inference.managed)
         reconfigure = true;
@@ -327,7 +330,7 @@ void Studio::syncLocal() {
     const auto next = inference.stopping ? "stopping" : inference.ready ? "running" :
                       inference.starting || inference.requested ? "starting" : inference.managed ? "unavailable" : "off";
     report(next, inference.detail);
-    if (newlyReady && !probe && inference.backend().tool != "llama")
+    if (newlyReady && !probe)
         collectLocalMetrics();
     if (!inference.managed && !changing && (restart || reconfigure || !nextModel.isEmpty())) {
         QTimer::singleShot(0, this, [this] {
@@ -360,7 +363,10 @@ void Studio::poll() {
     if (!engine)
         return;
     readLog();
-    if (inference.ready && !probe && inference.backend().tool != "llama")
+    readCounters();
+    auto record = inference.managed ? read("run/studio-windows/" + engine->id + ".json") : Map{};
+    refreshEnergy(record);
+    if (inference.ready && !probe)
         collectLocalMetrics();
 }
 
@@ -375,7 +381,18 @@ void Studio::collectLocalMetrics() {
         probe.clear();
         if (index != inference.selected || !inference.ready)
             return;
-        const auto data = QJsonDocument::fromJson(reply->isOpen() ? reply->readAll() : QByteArray()).object();
+        const auto body = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+        const bool llama = inference.backend().tool == "llama";
+        if (!inference.managed) {
+            Counters::record(inference.backend().tool,"external-" + inference.backend().id,
+                             llama ? Counters::llama(body) : Counters::control(body), false);
+        }
+        if (llama) {
+            metrics["context"] = inference.backend().context;
+            llamaMetrics(body);
+            return;
+        }
+        const auto data = QJsonDocument::fromJson(body).object();
         const auto engine = data.value("engine").toObject();
         if (engine.value("model").toString().isEmpty() || reply->error() != QNetworkReply::NoError) {
             metrics.clear();

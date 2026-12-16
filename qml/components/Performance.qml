@@ -88,7 +88,7 @@ Card {
                 objectName: "sessionAverage"
                 Layout.leftMargin: 6
                 Layout.fillWidth: true
-                text: (win.options?.hostResources && plot.prefill ? "近期平均  " : "本次平均  ") +
+                text: (win.options?.hostResources && win.engineId !== "llama" && plot.prefill ? "近期平均  " : "本次平均  ") +
                       (plot.mean != null ? Number(plot.mean).toFixed(plot.prefill ? 0 : 1) + " tok/s" : "—")
                 font.pixelSize: 13
                 font.weight: Font.Medium
@@ -98,7 +98,7 @@ Card {
                     anchors.fill: parent
                     hoverEnabled: true
                     ToolTip.visible: containsMouse
-                    ToolTip.text: plot.prefill ? (win.options?.hostResources ? "近期请求实际读入 Token ÷ 预填充时间" : "本次服务累计预填充 Token ÷ 预填充时间") : "本次服务累计生成 Token ÷ 解码时间，不计空闲时间"
+                    ToolTip.text: plot.prefill ? (win.options?.hostResources && win.engineId !== "llama" ? "近期请求实际读入 Token ÷ 预填充时间" : "本次服务累计预填充 Token ÷ 预填充时间") : "本次服务累计生成 Token ÷ 解码时间，不计空闲时间"
                 }
             }
             LabelText {
@@ -214,7 +214,7 @@ Card {
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: !win.options?.hostResources
+            visible: true
             Layout.preferredHeight: win.compact ? 42 : 48
             Layout.maximumHeight: Layout.preferredHeight
             spacing: 6
@@ -274,7 +274,7 @@ Card {
         }
         LabelText {
             Layout.fillWidth: true
-            visible: !!win.options?.hostResources
+            visible: false
             color: "#637793"
             font.pixelSize: 12
             text: "本次服务 · 输入 " + (studio.metrics.promptTokens ?? "—") +

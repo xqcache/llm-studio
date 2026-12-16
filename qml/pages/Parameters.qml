@@ -57,7 +57,7 @@ ColumnLayout {
                                 objectName: "input_" + modelData
                                 text: win.draft[modelData] === "" ? "" : parseInt(win.draft[modelData] || 0)
                                 validator: IntValidator {
-                                    bottom: modelData === "port" ? 1024 : modelData === "maxMemory" ? 8 : 1
+                                    bottom: modelData === "port" ? 1024 : modelData === "maxMemory" ? 8 : (win.options?.minContextK || 1)
                                     top: modelData === "port" ? 65535 : modelData === "maxMemory" ? 28 : (win.options?.maxContextK || 1024)
                                 }
                                 color: acceptableInput ? "#192333" : "#cc453f"

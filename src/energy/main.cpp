@@ -1,4 +1,6 @@
 #include "Energy.h"
+#include "Power.h"
+#include "monitor/Counters.h"
 #include "MacSensors.h"
 #include "engine/Registry.h"
 #include <QNetworkReply>
@@ -7,10 +9,11 @@
 using namespace Data;
 using namespace Energy;
 
-static std::optional<Load> readLoad(QNetworkAccessManager &net, int port, int pid) {
+static std::optional<Load> readLoad(QNetworkAccessManager &net, int port, int pid, bool llama, const QString &id) {
     QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1/status").arg(port)));
+    if (llama) req.setUrl(QUrl(QString("http://127.0.0.1:%1/metrics").arg(port)));
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    if (qEnvironmentVariableIsSet("SPLASH_API_KEY"))
+    if (!llama && qEnvironmentVariableIsSet("SPLASH_API_KEY"))
         req.setRawHeader("Authorization", "Bearer " + qgetenv("SPLASH_API_KEY"));
     QEventLoop loop;
     QNetworkReply *reply = net.get(req);
@@ -20,8 +23,15 @@ static std::optional<Load> readLoad(QNetworkAccessManager &net, int port, int pi
         loop.exec();
     std::optional<Load> result;
     if (reply->error() == QNetworkReply::NoError &&
-        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200)
-        result = Load::fromStatus(QJsonDocument::fromJson(reply->readAll()).object().toVariantMap(), pid);
+        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200) {
+        const auto body = reply->readAll();
+        if (llama) {
+            const auto c = Counters::llama(body);
+            Counters::record("llama",id,c,true);
+            if (!c.isEmpty()) result = Load{c.value("prefill_input_tokens").toLongLong(),
+                c.value("decode_output_tokens").toLongLong(),0,0,c.value("busy").toBool()};
+        } else result = Load::fromStatus(QJsonDocument::fromJson(body).object().toVariantMap(),pid);
+    }
     delete reply;
     return result;
 }
@@ -86,7 +96,7 @@ int main(int argc, char **argv) {
             app.quit();
             return;
         }
-        auto load = readLoad(net, port, pid);
+        auto load = readLoad(net, port, pid, tool->id == "llama", id);
         if (!running()) {
             app.quit();
             return;
@@ -96,7 +106,7 @@ int main(int argc, char **argv) {
         const double dt = ticks.restart() / 1000.;
         if (gpu && (*gpu > dt * 1000.))
             gpu.reset(); // invalid/reset energy counter
-        meter.add({QDateTime::currentDateTime(), dt, cpu, gpu, load});
+        meter.add({QDateTime::currentDateTime(), dt, cpu, gpu, load, machineWatts()});
         const auto live = meter.snapshot.value("live").toMap();
         if (probe) {
             if (count > 0)
@@ -106,8 +116,7 @@ int main(int argc, char **argv) {
             return;
         }
         const int interval = !QFileInfo::exists(path("run/studio.lock")) ? 30000
-                             : live.value("active").toBool()             ? 1900
-                                                                         : 5900;
+                             : 1900;
         if (!saved.isValid() || saved.elapsed() >= interval || count == 1) {
             if (write(file, meter.snapshot))
                 saved.start();

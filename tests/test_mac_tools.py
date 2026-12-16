@@ -1,0 +1,87 @@
+"""Offline tests. Never launch a real model or use the installed tools."""
+import hashlib
+import importlib.util
+import io
+import json
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+def module(name):
+    file = Path(__file__).resolve().parents[1] / "scripts" / (name + ".py")
+    spec = importlib.util.spec_from_file_location(name, file)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
+installer = module("update-tool")
+llama = module("mac-llama")
+
+
+class MacTools(unittest.TestCase):
+    def test_arguments(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            model = {"files": []}
+            for role in ["weight", "vision"]:
+                (root / role).write_bytes(b"x")
+                model["files"].append(dict(path=role, size=1, role=role))
+            cfg = dict(modelId="local/test", port=9931, maxContext="128K", gpuLayers="auto",
+                       flash="auto", batch="512", kvType="f16", threads="auto", vision=True)
+            args = llama.command(model, cfg, root)
+            self.assertIn("--metrics", args)
+            self.assertIn("--mmproj", args)
+            self.assertIn("131072", args)
+            (root / "vision").unlink()
+            with self.assertRaises(ValueError):
+                llama.command(model, cfg, root)
+            cfg["vision"] = False
+            self.assertIn("--no-mmproj", llama.command(model, cfg, root))
+
+    def test_transactions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "run").mkdir()
+            archive = root / "tool.tar.gz"
+            binary = root / "llama/llama-server"
+
+            def exchange(a, b):
+                temp = root / "swapping"
+                a.rename(temp)
+                b.rename(a)
+                temp.rename(b)
+
+            def install(version, corrupt=False):
+                payload = version.encode()
+                with tarfile.open(archive, "w:gz") as tar:
+                    item = tarfile.TarInfo("build/llama-server")
+                    item.size = len(payload)
+                    tar.addfile(item, io.BytesIO(payload))
+                sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+                installer.update("llama", archive, version, "" if corrupt else sha)
+
+            with patch.object(installer, "BASE", root), patch.object(installer, "exchange", exchange), \
+                    patch.object(installer.subprocess, "run") as check:
+                install("b1")
+                with self.assertRaises(ValueError):
+                    install("b2", True)
+                self.assertEqual(binary.read_bytes(), b"b1")
+                install("b2")
+                self.assertEqual(binary.read_bytes(), b"b2")
+                installer.update("llama", "", "rollback", "")
+                self.assertEqual(binary.read_bytes(), b"b1")
+                check.side_effect = RuntimeError("invalid binary")
+                with self.assertRaises(RuntimeError):
+                    install("b3")
+                self.assertEqual(binary.read_bytes(), b"b1")
+                (root / "run/llama.pid").touch()
+                with self.assertRaises(RuntimeError):
+                    install("b4")
+
+
+if __name__ == "__main__":
+    unittest.main()

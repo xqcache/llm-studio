@@ -3,9 +3,85 @@
 #include <QClipboard>
 #include <QDesktopServices>
 using namespace Data;
+QVariantMap Studio::capabilities() const {
+#ifdef Q_OS_WIN
+    return {{"platform","windows"},{"unifiedMemory",false},{"diskCache",false}};
+#else
+    return {{"platform","macos"},{"unifiedMemory",true},{"diskCache",engine && engine->id == "splash"}};
+#endif
+}
 #ifndef Q_OS_WIN
+static QString llamaFile(const Map &model) {
+    return "config/profiles/llama/" + idOf(model) + ".json";
+}
+Map Studio::profiles() const {
+    auto splash = profile(current);
+    bool vision = false;
+    for (auto file : current.value("files").toList())
+        vision |= file.toMap().value("role") == "vision";
+    Map llama{{"engine","llama"},{"port",9931},{"modelId",current.value("alias",idOf(current))},
+              {"maxContext","128K"},{"gpuLayers","auto"},{"kvType","f16"},{"flash","auto"},
+              {"threads","auto"},{"batch","512"},{"vision",vision},{"replyLimit","4096"},{"temperature","auto"}};
+    if (!current.isEmpty() && safe(idOf(current)) && !idOf(current).contains('/'))
+        llama.insert(read(llamaFile(current)));
+    llama["localWorker"] = true;
+    llama["mutablePort"] = true;
+    llama["engine"] = "llama";
+    return {{"llama", llama}, {"splash", splash}};
+}
+void Studio::chooseTool(QString id) {
+    if (!Registry::find(id) || changing || state != "off" || session.generating()) {
+        emit message("请先停止当前服务");
+        return;
+    }
+    Guard guard;
+    auto next = prefs;
+    next["defaultEngine"] = id;
+    if (!guard.locked || QFileInfo::exists(path("run/splash.pid")) || QFileInfo::exists(path("run/llama.pid"))
+        || !write("config/settings.json", next)) {
+        emit message("请检查运行记录或配置目录权限");
+        return;
+    }
+    usageDate = {};
+    usageSignature.clear();
+    usageError.clear();
+    lastLogSize = -1;
+    log.clear();
+    emit logChanged();
+    refresh();
+    poll();
+}
+void Studio::syncChat() {
+    const auto model = config.value("modelId",current.value("alias")).toString();
+    QNetworkRequest req{QUrl(apiAddress() + "/chat/completions")};
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    if (engine && engine->id == "splash" && qEnvironmentVariableIsSet("SPLASH_API_KEY"))
+        req.setRawHeader("Authorization","Bearer " + qgetenv("SPLASH_API_KEY"));
+    if (session.property("activeId").toString() != idOf(current) || session.chatModel != model || session.chatRequest.url() != req.url() ||
+        session.chatParameters.value("engine") != config.value("engine") ||
+        session.chatParameters.value("vision") != config.value("vision")) {
+        session.setProperty("activeId",idOf(current));
+        session.cancel();
+        session.clear();
+        session.visionRejected = session.visionVerified = false;
+    }
+    session.chatRequest = req;
+    session.chatModel = model;
+    session.chatParameters = config;
+    if (!config.contains("temperature")) session.chatParameters["temperature"] = "auto";
+    if (!config.contains("replyLimit")) session.chatParameters["replyLimit"] = "4096";
+    session.ready = state == "running" && !changing && !model.isEmpty();
+    session.images = session.ready && config.value("vision").toBool() && !session.visionRejected;
+    session.detail = detail;
+    session.capability = model + " · " + config.value("maxContext").toString();
+    emit session.changed();
+}
 Studio::Studio(Library *lib) : library(lib) {
     local.setProxy(QNetworkProxy::NoProxy);
+    session.network.setProxy(QNetworkProxy::NoProxy);
+    connect(&session,&ChatSession::responseChanged,this,&Studio::stateChanged,Qt::QueuedConnection);
+    connect(this,&Studio::changed,this,&Studio::syncChat);
+    connect(this,&Studio::stateChanged,this,&Studio::syncChat);
     viewSettings = read("config/interface.json");
     connect(lib, &Library::changed, this, &Studio::refresh);
     connect(lib, &Library::message, this, &Studio::message);
@@ -17,16 +93,17 @@ Studio::Studio(Library *lib) : library(lib) {
 void Studio::refresh() {
     prefs = settings();
     current = library->find(prefs["active"].toString());
-    config = profile(current);
-    engine = Registry::find(config.value("engine", prefs.value("defaultEngine")).toString());
+    engine = Registry::find(prefs.value("defaultEngine").toString());
+    if (!engine) engine = &Registry::defaultTool();
+    config = profiles().value(engine->id).toMap();
     emit changed();
 }
-QObject *Studio::chat() { return nullptr; }
+QObject *Studio::chat() { return &session; }
 QString Studio::apiAddress() const { return "http://127.0.0.1:" + config.value("port").toString() + "/v1"; }
 QString Studio::visionStatus() const { return config.value("vision").toBool() ? "视觉已启用" : "纯文本"; }
 bool Studio::canPower() const { return !changing; }
 bool Studio::canRestart() const { return !changing && state == "running"; }
-bool Studio::canEditProfile() const { return true; }
+bool Studio::canEditProfile() const { return !changing && !session.generating(); }
 #endif
 void Studio::copy(QString s) {
     QGuiApplication::clipboard()->setText(s);
@@ -91,28 +168,32 @@ void Studio::preferences(QString models, QString cache, bool reduced) {
 #ifndef Q_OS_WIN
 bool Studio::save(Map draft) {
     Guard guard;
-    if (!guard.locked || changing || current.isEmpty() || library->transfer.modelId() == idOf(current)) {
+    if (!guard.locked || changing || current.isEmpty() || !safe(idOf(current)) || idOf(current).contains('/') || library->transfer.modelId() == idOf(current)) {
         emit message("服务正在切换或模型正在更新");
         return false;
     }
-    if (!engine || draft.value("engine").toString() != engine->id) {
-        emit message("当前推理工具未接入");
+    const auto target = draft.value("engine").toString();
+    const bool llama = target == "llama";
+    const int ctx = draft.value("maxContext").toString().chopped(1).toInt();
+    const int port = draft.value("port").toInt();
+    if (!Registry::find(target) || !canEditProfile() ||
+        (llama ? (ctx < 2 || ctx > 512 || port < 1024 || port > 65535 ||
+                  draft.value("modelId").toString().trimmed().isEmpty() ||
+                  (draft.value("flash") == "off" && draft.value("kvType") != "f16")) : !validProfile(draft))) {
+        emit message("参数无效，请核对模型、KV 精度、上下文与端口");
         return false;
     }
-    if (!validProfile(draft)) {
-        emit message("参数无效，请核对内存、上下文与端口");
-        return false;
-    }
-    if (!write("config/profiles/" + idOf(current) + ".json", draft)) {
+    if (llama && !QDir().mkpath(path("config/profiles/llama"))) return false;
+    if (!write(llama ? llamaFile(current) : "config/profiles/" + idOf(current) + ".json", draft)) {
         emit message("无法保存启动配置");
         return false;
     }
-    config = draft;
+    if (engine && engine->id == target) config = draft;
     emit changed();
     return true;
 }
 void Studio::launch(Map draft) {
-    if (!save(draft))
+    if (!engine || draft.value("engine") != engine->id || !save(draft))
         return;
     if (state == "off")
         execute("launch");
@@ -132,7 +213,7 @@ void Studio::choose(QString id) {
             Guard g;
             auto next = prefs;
             next["active"] = id;
-            if (!g.locked || QFileInfo::exists(path(Registry::defaultTool().record())) ||
+            if (!g.locked || QFileInfo::exists(path(engine->record())) ||
                 library->find(id).isEmpty() || !write("config/settings.json", next)) {
                 emit message("无法切换模型，请检查服务状态");
                 return;
@@ -140,7 +221,7 @@ void Studio::choose(QString id) {
         }
         refresh();
         if (restart)
-            execute("launch");
+            launch(config);
         else
             emit message("已切换模型");
     };
@@ -154,6 +235,7 @@ void Studio::execute(QString action, std::function<void()> after) {
         emit message("未找到推理工具");
         return;
     }
+    session.cancel();
     changing = true;
     if (probe) {
         probe->disconnect(this);
@@ -191,6 +273,15 @@ void Studio::execute(QString action, std::function<void()> after) {
         if (after)
             after();
     });
+    if (engine->id == "llama") {
+        QFile script(":/scripts/mac-llama.py");
+        script.open(QIODevice::ReadOnly);
+        p->setWorkingDirectory(home());
+        p->start(QFileInfo(path("splash/python/bin/python3")).isExecutable() ?
+                     path("splash/python/bin/python3") : "/usr/bin/python3",
+                 {"-I","-B","-c",QString::fromUtf8(script.readAll()),action});
+        return;
+    }
     p->start(path(engine->python), {"-B", "-s", path(engine->controller), action});
 }
 #endif

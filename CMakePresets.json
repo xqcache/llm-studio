@@ -1,77 +1,141 @@
 {
-    "version": 5,
-    "configurePresets": [
-        {
-            "name": "ninja-debug",
-            "binaryDir": "${sourceDir}/build/debug",
-            "hidden": true,
-            "generator": "Ninja",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/install-dbg"
-            }
-        },
-        {
-            "name": "ninja-release",
-            "hidden": true,
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build/release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/../bin"
-            }
-        },
-        {
-            "name": "macos-dbg",
-            "inherits": [
-                "ninja-debug"
-            ],
-            "cacheVariables": {
-                "CMAKE_PREFIX_PATH": "/opt/Qt/6.12.0/macos",
-                "CMAKE_CXX_COMPILER": "/usr/bin/clang++"
-            },
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Darwin"
-            }
-        },
-        {
-            "name": "macos-rel",
-            "inherits": [
-                "ninja-release"
-            ],
-            "cacheVariables": {
-                "CMAKE_PREFIX_PATH": "/opt/Qt/6.12.0/macos",
-                "CMAKE_CXX_COMPILER": "/usr/bin/clang++"
-            },
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Darwin"
-            }
-        },
-        {
-            "name": "window-dbg",
-            "inherits": [
-                "ninja-debug"
-            ],
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            }
-        },
-        {
-            "name": "window-rel",
-            "inherits": [
-                "ninja-release"
-            ],
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            }
-        }
-    ]
+  "version": 5,
+  "configurePresets": [
+    {
+      "name": "ninja-debug",
+      "binaryDir": "${sourceDir}/build/debug",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install-dbg"
+      }
+    },
+    {
+      "name": "ninja-release",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/../bin"
+      }
+    },
+    {
+      "name": "macos-dbg",
+      "inherits": [
+        "ninja-debug"
+      ],
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "/opt/Qt/6.12.0/macos",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "macos-rel",
+      "inherits": [
+        "ninja-release"
+      ],
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "/opt/Qt/6.12.0/macos",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "window-dbg",
+      "inherits": [
+        "ninja-debug"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "window-rel",
+      "inherits": [
+        "ninja-release"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "macos",
+      "inherits": "macos-rel",
+      "binaryDir": "${sourceDir}/../build/llm-studio"
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "macos",
+      "configurePreset": "macos"
+    },
+    {
+      "name": "macos-rel",
+      "configurePreset": "macos-rel"
+    },
+    {
+      "name": "macos-dbg",
+      "configurePreset": "macos-dbg"
+    },
+    {
+      "name": "window-rel",
+      "configurePreset": "window-rel"
+    },
+    {
+      "name": "window-dbg",
+      "configurePreset": "window-dbg"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "macos",
+      "configurePreset": "macos",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-rel",
+      "configurePreset": "macos-rel",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-dbg",
+      "configurePreset": "macos-dbg",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "window-rel",
+      "configurePreset": "window-rel",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "window-dbg",
+      "configurePreset": "window-dbg",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
 }

@@ -28,10 +28,10 @@ class Tools : public QObject {
 #ifdef Q_OS_WIN
     void windowsTool(int row, const QString &action);
     QMap<QString, int> variants;
-    int activeRow = -1;
     QPointer<QProcess> installer;
     std::unique_ptr<QTemporaryDir> workspace;
 #endif
+    int activeRow = -1;
     QNetworkAccessManager net;
     bool busy = false;
     qint64 bytes = 0, total = 0;

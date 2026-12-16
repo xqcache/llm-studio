@@ -2,6 +2,7 @@ import QtQml
 
 QtObject {
     readonly property bool hostResources: true
+    readonly property int minContextK: atomic ? 8 : 2
     readonly property bool diskCache: false
     readonly property bool memoryBudget: false
     readonly property int maxContextK: 512
@@ -14,7 +15,10 @@ QtObject {
         strata ? ["vramReserve", "strataKv"] :
         (cpuOnly ? [] : ["gpuLayers"]).concat(["kvType", "flash", "threads", "batch"])
     readonly property var serviceFields: ["vision", "replyLimit", "temperature"]
-    readonly property var quickFields: local ? [atomic || strata ? "vramReserve" : cpuOnly ? "threads" : "gpuLayers", "vision"] : ["replyLimit", "vision"]
+    readonly property var quickFields: !local ? ["replyLimit", "temperature", "vision"] :
+        atomic ? ["vision", "vramReserve", "expertRam", "threads", "draftMode"] :
+        strata ? ["vision", "vramReserve", "strataKv"] :
+        ["vision", cpuOnly ? "threads" : "gpuLayers", "kvType", "flash"]
     readonly property string memoryHint: !local ? "外部服务控制模型加载和资源分配。上下文和图片输入用于检查连接能力，设置不会改变外部进程。" :
         strata ? "首次启动会在 cache/strata 准备 GGUF 缓存，后续启动复用。原始模型保持不变。" :
         atomic ? "显存预留给桌面和其他程序。未放入显存的专家权重可缓存在系统内存中。" :

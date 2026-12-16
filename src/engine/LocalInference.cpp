@@ -4,18 +4,6 @@
 #include <QNetworkProxy>
 #include <QNetworkReply>
 
-namespace {
-QString replyError(QNetworkReply *reply, const QJsonObject &body = {}) {
-    const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const auto error = body.value("error").toObject().value("message").toString();
-    if (code == 401 || code == 403)
-        return QString("API 认证失败（HTTP %1）").arg(code);
-    if (code >= 300)
-        return QString("HTTP %1 · %2").arg(code).arg(error.isEmpty() ? reply->errorString() : error);
-    return error.isEmpty() ? reply->errorString() : error;
-}
-}
-
 LocalInference::LocalInference() {
     network.setProxy(QNetworkProxy::NoProxy);
     connect(&timer, &QTimer::timeout, this, &LocalInference::poll);
@@ -109,6 +97,9 @@ bool LocalInference::stop() {
 
 void LocalInference::status(QString reason, bool available, int context, bool vision) {
     ready = available;
+    chatRequest = backend().request(backend().endpoint("chat/completions"), 0);
+    chatModel = backend().model;
+    chatParameters = backend().parameters;
     images = available && vision && backend().vision && !visionRejected;
     detail = std::move(reason);
     const auto &b = backend();
@@ -240,165 +231,4 @@ void LocalInference::poll() {
             unavailable("服务未公布模型 " + b.model);
         });
     });
-}
-
-bool LocalInference::send(QString prompt, QUrl attachment) {
-    if (generating() || (prompt.trimmed().isEmpty() && attachment.isEmpty()))
-        return false;
-    const auto reject = [this](QString reason) {
-        result = std::move(reason);
-        emit responseChanged();
-        return false;
-    };
-    if (!ready)
-        return reject(detail);
-    QJsonValue content = prompt;
-    QString imageName;
-    if (!attachment.isEmpty()) {
-        if (!images)
-            return reject("当前模型未确认支持图片输入");
-        QFile file(attachment.toLocalFile());
-        if (!attachment.isLocalFile() || !file.open(QIODevice::ReadOnly) || file.size() > 16 * 1024 * 1024)
-            return reject("无法读取图片，请选择不超过 16 MiB 的本机 PNG 或 JPEG");
-        QImageReader reader(&file);
-        const auto format = reader.format();
-        if (!reader.canRead() || (format != "png" && format != "jpeg"))
-            return reject("请选择有效的 PNG 或 JPEG 图片");
-        file.seek(0);
-        const auto url = "data:image/" + format + ";base64," + file.readAll().toBase64();
-        imageName = QFileInfo(file).fileName();
-        content = QJsonArray{QJsonObject{{"type", "text"}, {"text", prompt}},
-                             QJsonObject{{"type", "image_url"}, {"image_url", QJsonObject{{"url", QString::fromLatin1(url)}}}}};
-    }
-    turn = {{"role", "user"}, {"content", content}};
-    auto messages = conversation;
-    messages.append(turn);
-    if (completed)
-        transcript += "你\n" + question + "\n\n回答\n" + answer + "\n\n";
-    completed = false;
-    question = prompt.size() > 4000 ? prompt.left(4000) + "\n…（仅缩略显示输入）" : prompt;
-    imageTurn = !imageName.isEmpty();
-    if (imageTurn)
-        question += "\n[" + imageName + "]";
-    answer.clear();
-    reasoning.clear();
-    result = "等待模型输出";
-    pending.clear();
-    done = false;
-    const auto &b = backend();
-    auto request = b.request(b.endpoint("chat/completions"), 0);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("Accept", "text/event-stream");
-    QJsonObject payload{{"model", b.model}, {"messages", messages}, {"stream", true}, {"max_tokens", b.parameters.value("replyLimit").toInt()},
-                              {"stream_options", QJsonObject{{"include_usage", true}}}};
-    if (b.parameters.value("temperature") != "auto")
-        payload["temperature"] = b.parameters.value("temperature").toDouble();
-    auto *reply = network.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
-    stream = reply;
-    connect(reply, &QNetworkReply::readyRead, this, [this, reply] { consume(reply); });
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        consume(reply);
-        if (reply->error() != QNetworkReply::NoError ||
-            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
-            const auto body = reply->isOpen() ? reply->readAll() : QByteArray();
-            const auto error = replyError(reply, QJsonDocument::fromJson(body).object());
-            result = "生成失败 · " + error;
-            visionResult(error);
-        } else if (!done && !result.startsWith("生成失败")) {
-            result = "生成中断 · 服务未发送结束事件";
-        } else if (done && !result.startsWith("生成失败")) {
-            conversation.append(turn);
-            conversation.append(QJsonObject{{"role", "assistant"}, {"content", answer}});
-            completed = true;
-            if (result == "正在生成" || result == "等待模型输出")
-                result = "生成完成";
-            if (imageTurn && !answer.isEmpty()) {
-                visionVerified = true;
-                emit changed();
-            }
-        }
-        stream = nullptr;
-        turn = {};
-        reply->deleteLater();
-        emit responseChanged();
-    });
-    emit responseChanged();
-    return true;
-}
-
-void LocalInference::consume(QNetworkReply *reply) {
-    if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
-        return;
-    pending += reply->readAll();
-    qsizetype offset = 0, end;
-    while ((end = pending.indexOf('\n', offset)) >= 0) {
-        const auto line = pending.mid(offset, end - offset).trimmed();
-        offset = end + 1;
-        if (!line.startsWith("data:"))
-            continue;
-        const auto data = line.mid(5).trimmed();
-        if (data == "[DONE]") {
-            done = true;
-            continue;
-        }
-        const auto event = QJsonDocument::fromJson(data).object();
-        if (event.contains("error")) {
-            const auto error = event.value("error").toObject().value("message").toString();
-            result = "生成失败 · " + error;
-            visionResult(error);
-            continue;
-        }
-        const auto choices = event.value("choices").toArray();
-        if (!choices.isEmpty()) {
-            const auto choice = choices.first().toObject();
-            const auto delta = choice.value("delta").toObject();
-            answer += delta.value("content").toString();
-            reasoning += delta.value("reasoning_content").toString();
-            if (!result.startsWith("生成失败")) {
-                result = choice.value("finish_reason") == "length" ? "已达到输出上限" : "正在生成";
-            }
-        }
-        const int promptTokens = event.value("usage").toObject().value("prompt_tokens").toInt();
-        if (promptTokens > 0 && !result.startsWith("生成失败"))
-            result = (result == "已达到输出上限" ? result : QString("生成完成")) +
-                     QString(" · 输入 %1 token").arg(promptTokens);
-    }
-    pending.remove(0, offset);
-    if (offset > 0)
-        emit responseChanged();
-}
-
-void LocalInference::visionResult(QString error) {
-    if (imageTurn && error.contains("does not read pictures", Qt::CaseInsensitive)) {
-        visionRejected = true;
-        visionVerified = false;
-        images = false;
-        emit changed();
-    }
-}
-
-void LocalInference::cancel() {
-    if (!stream)
-        return;
-    auto *reply = std::exchange(stream, nullptr);
-    reply->disconnect(this);
-    reply->abort();
-    reply->deleteLater();
-    turn = {};
-    pending.clear();
-    result = "已取消生成";
-    emit responseChanged();
-}
-
-void LocalInference::clear() {
-    if (generating())
-        return;
-    conversation = {};
-    transcript.clear();
-    completed = false;
-    question.clear();
-    answer.clear();
-    reasoning.clear();
-    result.clear();
-    emit responseChanged();
 }

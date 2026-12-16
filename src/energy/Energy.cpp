@@ -63,7 +63,9 @@ void Meter::add(const Reading &s) {
                        (before->busy && s.load->busy));
     const bool gpuOk = s.gpuJ && *s.gpuJ >= 0 && qIsFinite(*s.gpuJ);
     const bool cpuOk = s.cpuJ && *s.cpuJ >= 0 && qIsFinite(*s.cpuJ);
-    if (!cpuOk && !(gpuOk && comparable))
+    const bool system = s.systemW && *s.systemW > 0 && qIsFinite(*s.systemW);
+    const bool inferred = cpuOk || (gpuOk && comparable);
+    if (!system && !gpuOk && !inferred)
         return;
     if (!snapshot.contains("firstMs"))
         snapshot["firstMs"] = start.toMSecsSinceEpoch();
@@ -89,6 +91,20 @@ void Meter::add(const Reading &s) {
     auto record = [&](QDate date, double share) {
         const auto key = date.toString(Qt::ISODate);
         auto day = days.value(key).toMap();
+        if (system || gpuOk) {
+            const QString prefix = system ? "system" : "device";
+            const double power = system ? *s.systemW : watts;
+            increment(day,prefix+"Wh",power*dt*share/3600.);
+            increment(day,prefix+"Seconds",dt*share);
+            day[prefix+"Peak"] = qMax(day.value(prefix+"Peak").toDouble(),power);
+            if (comparable && date == s.at.date())
+                increment(day,prefix+"Tokens",s.load->input-before->input+s.load->output-before->output);
+        }
+        if (!inferred) {
+            days[key] = day;
+            return;
+        }
+        day["peakW"] = qMax(day["peakW"].toDouble(),gpuW + s.cpuJ.value_or(0.)/dt);
         increment(day, "seconds", dt * share);
         if (cpuOk)
             increment(day, "cpuWh", *s.cpuJ * share / 3600.);
@@ -117,6 +133,8 @@ void Meter::add(const Reading &s) {
     }
     record(s.at.date(), 1. - first);
     Map live{{"active", active}, {"valid", comparable}, {"watts", gpuW + (cpuOk ? *s.cpuJ / dt : 0.)}};
+    if (!inferred) live.remove("watts");
+    if (system) live["systemW"] = *s.systemW;
     if (cpuOk)
         live["cpuW"] = *s.cpuJ / dt;
     if (gpuOk)
@@ -129,9 +147,11 @@ void Meter::add(const Reading &s) {
     snapshot["days"] = days;
 }
 struct Total {
+    double peakW = 0;
     double cpu = 0, gpu = 0, pending = 0, seconds = 0, active = 0, partial = 0;
     qint64 input = 0, output = 0;
     void add(const Map &day) {
+        peakW = qMax(peakW,day.value("peakW").toDouble());
         cpu += day.value("cpuWh").toDouble();
         gpu += day.value("gpuWh").toDouble();
         pending += day.value("pendingWh").toDouble();
@@ -146,6 +166,8 @@ struct Total {
         Map m{{"wh", wh},         {"cpuWh", cpu},       {"gpuWh", gpu + pending}, {"seconds", seconds},
               {"active", active}, {"partial", partial}, {"pending", pending > 0}, {"input", input},
               {"output", output}};
+        if (seconds > 0) m["averageW"] = wh * 3600 / seconds;
+        if (peakW > 0) m["peakW"] = peakW;
         if (input + output > 0)
             m["perMillion"] = 1000000. * wh / (input + output);
         return m;
@@ -153,7 +175,7 @@ struct Total {
 };
 Map report(const List &sessions, const QString &model, const QString &session, QDate today) {
     const auto monday = today.addDays(1 - today.dayOfWeek());
-    Total latest, day, week, year, all;
+    Total latest, day, week, month, year, all;
     QMap<QDate, Total> daily;
     qint64 first = 0;
     for (const auto &v : sessions) {
@@ -176,6 +198,7 @@ Map report(const List &sessions, const QString &model, const QString &session, Q
                 day.add(row);
             if (date >= monday)
                 week.add(row);
+            if (date.year() == today.year() && date.month() == today.month()) month.add(row);
             if (date.year() == today.year())
                 year.add(row);
             daily[date].add(row);
@@ -194,6 +217,7 @@ Map report(const List &sessions, const QString &model, const QString &session, Q
         {"session", latest.result()},
         {"today", day.result()},
         {"week", week.result()},
+        {"month", month.result()},
         {"year", year.result()},
         {"all", all.result()},
         {"bars", bars},

@@ -1,8 +1,11 @@
 #include "engine/Studio.h"
 #include "Usage.h"
+#include "Counters.h"
 #ifndef Q_OS_WIN
+#ifdef Q_OS_MACOS
 #include <libproc.h>
 #include <sys/sysctl.h>
+#endif
 #include <unistd.h>
 #include <signal.h>
 #include <cerrno>
@@ -15,12 +18,17 @@ bool isManaged(const Map &record) {
     int p = record.value("pid").toInt();
     if (id.size() != 3 || p <= 1)
         return false;
+#ifdef Q_OS_MACOS
     struct proc_bsdinfo b{};
     return proc_pidinfo(p, PROC_PIDTBSDINFO, 0, &b, sizeof b) == sizeof b && b.pbi_pid == unsigned(p) &&
            b.pbi_uid == getuid() && b.pbi_uid == id[0].toUInt() && b.pbi_status != 5 &&
            b.pbi_start_tvsec == id[1].toULongLong() && b.pbi_start_tvusec == id[2].toULongLong();
+#else
+    return false;
+#endif
 }
 } // namespace
+#ifdef Q_OS_MACOS
 QString Studio::chip() const {
     char brand[128] = {};
     size_t length = sizeof(brand);
@@ -35,6 +43,10 @@ QString Studio::memory() const {
         return "—";
     return QString::number(bytes / (1024ULL * 1024 * 1024)) + " GiB";
 }
+#else
+QString Studio::chip() const { return QSysInfo::currentCpuArchitecture(); }
+QString Studio::memory() const { return "—"; }
+#endif
 #endif
 void Studio::readLog() {
 #ifdef Q_OS_WIN
@@ -83,7 +95,8 @@ void Studio::poll() {
         report("off", "未找到推理工具");
         return;
     }
-    refreshUsage();
+    if (engine->id == "splash") refreshUsage();
+    else readCounters();
     readLog();
     if (changing)
         return;
@@ -126,9 +139,11 @@ void Studio::poll() {
     if (port < 1024 || port > 65535)
         return;
     QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/status").arg(port)));
+    const bool llama = engine->id == "llama";
+    if (llama) request.setUrl(QUrl(QString("http://127.0.0.1:%1/props").arg(port)));
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(2500);
-    if (qEnvironmentVariableIsSet("SPLASH_API_KEY"))
+    if (!llama && qEnvironmentVariableIsSet("SPLASH_API_KEY"))
         request.setRawHeader("Authorization", "Bearer " + qgetenv("SPLASH_API_KEY"));
     auto *r = local.get(request);
     probe = r;
@@ -140,6 +155,32 @@ void Studio::poll() {
         auto d = QJsonDocument::fromJson(r->readAll()).object().toVariantMap();
         if (r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401) {
             report("error", "API 密钥不匹配");
+            return;
+        }
+        if (engine->id == "llama") {
+            const auto ctx = d.value("default_generation_settings").toMap().value("n_ctx").toInt();
+            if (ctx <= 0) {
+                report("starting","等待 llama-server 就绪");
+                return;
+            }
+            if (config.value("vision").toBool() && !d.value("modalities").toMap().value("vision").toBool()) {
+                report("error","服务未报告视觉能力");
+                return;
+            }
+            report("running","llama.cpp 已就绪");
+            auto req = r->request();
+            auto url = req.url();
+            url.setPath("/metrics");
+            req.setUrl(url);
+            auto *next = local.get(req);
+            probe = next;
+            connect(next, &QNetworkReply::finished, this, [this,next,target,ctx] {
+                next->deleteLater();
+                probe.clear();
+                if (target != pid || changing) return;
+                metrics["context"] = ctx;
+                llamaMetrics(next->readAll());
+            });
             return;
         }
         if (!d.isEmpty() && d["instance"].toMap()["pid"].toInt() != target) {
@@ -260,6 +301,7 @@ void Studio::refreshUsage() {
     auto finish = [this, job, store, stamp](bool success) {
         job->deleteLater();
         collecting = false;
+        if (!engine || engine->id != "splash") return;
         if (!success) {
             retryAt = QDateTime::currentSecsSinceEpoch() + 30;
             usageError = "用量同步失败，暂时显示上次记录";
@@ -284,3 +326,33 @@ void Studio::refreshUsage() {
     job->start(path(engine->python), {"-B", "-s", path(engine->controller), "usage"});
 }
 #endif
+
+void Studio::readCounters() {
+    auto next = read("run/usage/" + engine->id + ".json").value("hours").toMap();
+    const auto today = QDate::currentDate();
+    if (next != hours || today != usageDate || usageError.isEmpty()) {
+        hours = next;
+        usageDate = today;
+        usageError = "按服务累计指标增量统计，未提供的请求数和缓存量不计入";
+        emit usageChanged();
+    }
+}
+
+void Studio::llamaMetrics(const QByteArray &body) {
+    auto c = Counters::llama(body);
+    if (c.isEmpty()) {
+        metrics.clear();
+        emit sample();
+        return;
+    }
+    auto speed = Usage::realtime(c,previous,false), prefill = Usage::realtime(c,previous,true);
+    points.append({speed.toDouble(),prefill.toDouble()});
+    if (points.size() > 2401) points.removeFirst();
+    previous = c;
+    metrics = {{"speed",speed},{"prefill",prefill},{"decoding",speed.toDouble()>0},
+               {"prefilling",prefill.toDouble()>0},{"average",Usage::average(c,false)},
+               {"averagePrefill",Usage::average(c,true)},{"context",metrics.value("context")},
+               {"promptTokens",c["prefill_input_tokens"]},{"outputTokens",c["decode_output_tokens"]},
+               {"requests",c.value("requests")}};
+    emit sample();
+}

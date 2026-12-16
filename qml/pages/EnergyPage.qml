@@ -10,7 +10,12 @@ ColumnLayout {
     readonly property var meter: studio.energy || ({})
     readonly property var ids: meter.ids || []
     readonly property string key: ids.indexOf(chosen) >= 0 ? chosen : (ids[0] || "")
-    readonly property var stats: (meter.reports || {})[key] || ({})
+    property int scope: 0
+    readonly property bool deviceOnly: meter.live?.systemW == null && (meter.live?.systemGpuW != null ||
+        (!meter.systems?.[key]?.all?.seconds && !!meter.devices?.[key]?.all?.seconds))
+    readonly property var systemStats: (deviceOnly ? meter.devices : meter.systems)?.[key] || ({})
+    readonly property var stats: scope === 1 ? systemStats : (meter.reports || {})[key] || ({})
+    readonly property string systemLabel: deviceOnly ? "仅 GPU" : "整机"
     readonly property var session: stats.session || ({})
     readonly property bool current: meter.running === key && !!meter.sessionId
     readonly property var live: current ? meter.live || ({}) : ({})
@@ -80,13 +85,19 @@ ColumnLayout {
             values: energyPage.ids
             titles: energyPage.meter.labels || []
             value: energyPage.key
-            boxWidth: Math.min(420, energyPage.width * 0.45)
+            boxWidth: Math.min(310, energyPage.width * 0.28)
             onEdited: function (selection) {
                 energyPage.chosen = selection;
             }
         }
         Item {
             Layout.fillWidth: true
+        }
+        Segment {
+            Layout.preferredWidth: 215
+            labels: ["全部", energyPage.systemLabel, "推理进程"]
+            selected: energyPage.scope
+            onPick: index => energyPage.scope = index
         }
         Caption {
             text: "电价"
@@ -135,7 +146,7 @@ ColumnLayout {
                 spacing: 5
                 RowLayout {
                     PanelTitle {
-                        text: "实时功率 · 估算"
+                        text: "实时功率"
                     }
                     Item {
                         Layout.fillWidth: true
@@ -146,13 +157,30 @@ ColumnLayout {
                         color: energyPage.live.active ? "#e3f8f2" : "#eff3f8"
                     }
                 }
-                Metric {
-                    objectName: "modelWatts"
+                RowLayout {
                     Layout.fillHeight: true
-                    text: energyPage.watts(energyPage.live.watts)
-                    color: "#058c7d"
+                    ColumnLayout {
+                        visible: energyPage.scope !== 2
+                        Caption { text: energyPage.systemLabel }
+                        Metric {
+                            color: energyPage.cpuColor
+                            font.pixelSize: win.compact ? 21 : 25
+                            text: energyPage.watts(energyPage.meter.live?.systemW ?? energyPage.meter.live?.systemGpuW)
+                        }
+                    }
+                    ColumnLayout {
+                        visible: energyPage.scope !== 1
+                        Caption { text: "推理进程 · 估算" }
+                        Metric {
+                            objectName: "modelWatts"
+                            font.pixelSize: win.compact ? 21 : 25
+                            text: energyPage.watts(energyPage.live.watts)
+                            color: "#058c7d"
+                        }
+                    }
                 }
                 RowLayout {
+                    visible: energyPage.scope !== 1
                     spacing: 18
                     Series {
                         ink: energyPage.cpuColor
@@ -179,7 +207,7 @@ ColumnLayout {
                 spacing: 5
                 RowLayout {
                     PanelTitle {
-                        text: energyPage.current || !energyPage.session.seconds ? "本次用电" : "上次用电"
+                        text: (energyPage.scope === 1 ? energyPage.systemLabel : "推理") + (energyPage.current || !energyPage.session.seconds ? " · 本次用电" : " · 上次用电")
                     }
                     Item {
                         Layout.fillWidth: true
@@ -206,7 +234,7 @@ ColumnLayout {
                 }
                 Caption {
                     Layout.fillWidth: true
-                    text: energyPage.session.seconds ? "推理 " + energyPage.duration(energyPage.session.active) + "    ·    处理 " + win.shortCount((energyPage.session.input || 0) + (energyPage.session.output || 0)) + " Token" : "从首次成功采样开始统计"
+                    text: "平均 " + energyPage.watts(energyPage.session.averageW) + "    ·    峰值 " + energyPage.watts(energyPage.session.peakW)
                 }
             }
         }
@@ -217,7 +245,7 @@ ColumnLayout {
         Layout.preferredHeight: win.compact ? 94 : 110
         spacing: win.gap
         Repeater {
-            model: ["today", "week", "year"]
+            model: ["today", "week", "month", "year"]
             delegate: Card {
                 id: period
                 required property string modelData
@@ -232,7 +260,7 @@ ColumnLayout {
                     spacing: 2
                     RowLayout {
                         Caption {
-                            text: ["今日用电", "本周用电", "今年用电"][period.index]
+                            text: ["今日", "本周", "本月", "今年"][period.index] + " · " + (energyPage.scope === 1 ? energyPage.systemLabel : "推理")
                         }
                         Item {
                             Layout.fillWidth: true
@@ -250,7 +278,7 @@ ColumnLayout {
                         text: energyPage.amount(period.totals)
                     }
                     Caption {
-                        text: !period.totals.seconds ? "暂无采样" : energyPage.units(period.totals.wh) + (energyPage.price == null ? "" : "    ·    约 " + energyPage.cost(period.totals))
+                        text: energyPage.scope === 0 ? energyPage.systemLabel + " " + energyPage.amount(energyPage.systemStats[period.modelData]) + (energyPage.price == null ? "" : " · " + energyPage.cost(energyPage.systemStats[period.modelData])) : !period.totals.seconds ? "暂无采样" : energyPage.units(period.totals.wh) + (energyPage.price == null ? "" : "    ·    约 " + energyPage.cost(period.totals))
                     }
                 }
             }
@@ -269,14 +297,15 @@ ColumnLayout {
             RowLayout {
                 spacing: 17
                 PanelTitle {
-                    text: "近 7 天用电"
+                    text: (energyPage.scope === 1 ? energyPage.systemLabel : "推理") + " · 近 7 天用电"
                 }
                 Series {
                     ink: energyPage.cpuColor
-                    name: "CPU"
+                    name: energyPage.scope === 1 ? energyPage.systemLabel : "CPU"
                 }
                 Series {
                     ink: energyPage.gpuColor
+                    visible: energyPage.scope !== 1
                     name: "GPU"
                 }
                 Item {
@@ -354,7 +383,7 @@ ColumnLayout {
                             }
                             ToolTip.visible: pointer.hovered && day.modelData.seconds > 0
                             ToolTip.delay: 200
-                            ToolTip.text: "CPU   " + win.electricity(day.modelData.cpuWh) + "\nGPU   " + win.electricity(day.modelData.gpuWh) + (energyPage.price != null ? "\n预计电费   " + energyPage.cost(day.modelData) : "")
+                            ToolTip.text: energyPage.scope === 1 ? energyPage.systemLabel + " " + energyPage.amount(day.modelData) : "CPU   " + win.electricity(day.modelData.cpuWh) + "\nGPU   " + win.electricity(day.modelData.gpuWh) + (energyPage.price != null ? "\n预计电费   " + energyPage.cost(day.modelData) : "")
                         }
                     }
                 }

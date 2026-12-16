@@ -104,7 +104,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     font.pixelSize: 13
                     color: "#5c7087"
-                    text: win.has ? dash.m.repo.split("/")[0] + "　·　" + (win.engine.name || "未接入的工具") + "　·　" + studio.visionStatus : "请先选择或添加模型"
+                    text: win.has ? (dash.m.repo || "").split("/")[0] + "　·　" + (win.engine.name || "未接入的工具") + "　·　" + studio.visionStatus : "请先选择或添加模型"
                 }
                 RowLayout {
                     visible: win.has
@@ -146,6 +146,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: win.gap
+            PowerStrip { Layout.fillWidth: true }
             Performance {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -170,16 +171,6 @@ ColumnLayout {
                         PanelTitle {
                             text: "资源使用"
                             Layout.fillWidth: true
-                        }
-                        Btn {
-                            objectName: "powerSummary"
-                            property var stats: studio.energy.reports?.[studio.energy.running || studio.energy.model]?.today
-                            property var livePower: studio.energy.live || ({})
-                            text: (livePower.watts != null ? (livePower.gpuW == null || livePower.cpuW == null ? "部分 " : "约 ") + Number(livePower.watts).toFixed(livePower.watts < 1 ? 2 : 1) + " W  ·  " : "") + (stats?.seconds ? "今日约 " + win.electricity(stats.wh) : "能耗统计")
-                            glyph: "energy"
-                            kind: "link"
-                            tip: "查看模型能耗估算"
-                            onClicked: win.page = 8
                         }
                         Btn {
                             text: "查看详情"
@@ -226,7 +217,7 @@ ColumnLayout {
                         text: "全部设置"
                         kind: "link"
                         glyph: "right"
-                        onClicked: win.page = 1
+                        onClicked: { win.parameterTab = win.engineId; win.page = 1 }
                     }
                 }
                 ColumnLayout {
@@ -303,6 +294,7 @@ ColumnLayout {
                     model: win.options ? win.options.quickFields : []
                     OptionField {
                         required property string modelData
+                        objectName: "quick_" + modelData
                         key: modelData
                     }
                 }
@@ -407,10 +399,10 @@ ColumnLayout {
             Field {
                 id: customValue
                 Layout.fillWidth: true
-                placeholderText: "1 – 1024"
+                placeholderText: validator.bottom + " – " + validator.top
                 validator: IntValidator {
-                    bottom: 1
-                    top: 1024
+                    bottom: win.options?.minContextK || 1
+                    top: win.options?.maxContextK || 1024
                 }
             }
             Btn {

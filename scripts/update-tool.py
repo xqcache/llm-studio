@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-BASE = Path(__file__).resolve().parent.parent
+BASE = Path(__file__).resolve().parent.parent if "__file__" in globals() else Path.cwd()
 
 
 def exchange(a, b):
@@ -22,22 +22,38 @@ def exchange(a, b):
 
 
 def update(name, archive, version, expected):
-    if name != "splash":
+    if name not in ("splash", "llama"):
         raise ValueError("未知引擎")
     program = BASE / name
     backup = BASE / "run/backups" / name
     backup.parent.mkdir(exist_ok=True)
     with (BASE / "run/splash.lock").open("a+b") as lock, tempfile.TemporaryDirectory(dir=BASE) as scratch:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if (BASE / "run/splash.pid").exists():
+        if program.is_symlink() or backup.is_symlink():
+            raise ValueError("拒绝修改链接目录")
+        if program.exists() and (not (program / "release.json").is_file()
+                or (name == "llama" and json.loads((program / "release.json").read_text()).get("tool") != name)
+                or (name == "splash" and not (program / "splash-control.py").is_file())):
+            raise ValueError("保留手动安装目录")
+        if (BASE / "run" / (name + ".pid")).exists():
             raise RuntimeError("请先停止服务")
         src = backup
         if version != "rollback":
             with open(archive, "rb") as f:
-                if hashlib.file_digest(f, "sha256").hexdigest() != expected:
+                digest = hashlib.sha256()
+                for block in iter(lambda: f.read(1024 * 1024), b""):
+                    digest.update(block)
+                if digest.hexdigest() != expected:
                     raise ValueError("安装包 SHA-256 不匹配")
             with tarfile.open(archive, "r:gz") as tf:
                 tf.extractall(scratch, filter="data")
+            if name == "llama":
+                binaries = list(Path(scratch).rglob("llama-server"))
+                if len(binaries) != 1 or binaries[0].is_symlink():
+                    raise ValueError("缺少唯一的 llama-server")
+                marker = binaries[0].parent / "release.json"
+                with marker.open("x") as out:
+                    json.dump({"version": version, "tool": name}, out)
             candidates = list(Path(scratch).glob("*/release.json")) + list(Path(scratch).glob("release.json"))
             if len(candidates) != 1:
                 raise ValueError("安装包布局不匹配")
@@ -47,34 +63,50 @@ def update(name, archive, version, expected):
         release = json.loads((src / "release.json").read_text())
         if version != "rollback" and release["version"] != version:
             raise ValueError("版本标记不匹配")
-        for rel in ("engine/splash", "python/bin/python3", "install/launcher.py", "server/server.py"):
+        if name == "llama" and release.get("tool") != name:
+            raise ValueError("不是受管的 llama.cpp 安装包")
+        required = ("llama-server",) if name == "llama" else (
+            "engine/splash", "python/bin/python3", "install/launcher.py", "server/server.py")
+        for rel in required:
             if not (src / rel).is_file() or not (src / rel).resolve().is_relative_to(src.resolve()):
                 raise ValueError("缺少工具文件 " + rel)
-        for file in ("splash-control.py", "start.sh", "stop.sh", "splash"):
+        for file in (() if name == "llama" else ("splash-control.py", "start.sh", "stop.sh", "splash")):
             dest=src/file
             if dest.is_symlink():
                 raise ValueError("意外的软链接")
             if (program/file).exists():
                 shutil.copy2(program/file, dest)
+        if name == "splash" and not (src / "splash-control.py").exists():
+            (src / "splash-control.py").write_text(sys.stdin.read())
         # Validate from a sibling of splash, preserving the controller's relative root.
         stage = BASE / (".candidate-" + Path(scratch).name)
         src.rename(stage)
         try:
             args = [stage/"python/bin/python3", "-B", "-s", stage/"splash-control.py"]
-            if json.loads((BASE/"config/settings.json").read_text())["active"]:
+            if name == "llama":
+                args = [stage / "llama-server", "--version"]
+            elif (BASE/"config/settings.json").is_file() and json.loads((BASE/"config/settings.json").read_text()).get("active"):
                 args += ["check"]
             else:
                 args = [args[0], "-B", "-s", stage/"install/launcher.py", "serve", "--help"]
             subprocess.run(args, check=True, timeout=45, stdout=subprocess.DEVNULL)
+            if not program.exists():
+                stage.rename(program)
+                return
             exchange(program, stage)
         except BaseException:
             stage.rename(src)
             raise
-        if backup.exists():
-            exchange(stage, backup)
-            shutil.rmtree(stage)
-        else:
-            stage.rename(backup)
+        try:
+            if backup.exists():
+                exchange(stage, backup)
+            else:
+                stage.rename(backup)
+        except BaseException:
+            exchange(program, stage)
+            raise
+        if stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)
 
 
 if __name__ == "__main__":

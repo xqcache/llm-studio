@@ -7,9 +7,9 @@ QtObject {
     readonly property bool experts: !["Qwen3.8-27B", "Flint"].includes(studio.current.family)
     readonly property bool vision: (studio.current.files || []).some(f => f.role === "vision")
     readonly property string hint: "仅监听 127.0.0.1。" + (studio.current.draft ? "DFlash2 使用当前模型对应的草稿权重。" : "")
-    readonly property var quickFields: ["kvFormat", "expertMemory", "sparseKvMemory", "idleRelease"].filter(supported)
-    readonly property var memoryFields: ["kvFormat", "sparseKvMemory", "expertMemory", "pleMemory", "persistentCache"].filter(supported)
-    readonly property var serviceFields: ["maxConcurrentRequests", "verifyRows", "vision", "idleRelease", "offline"].filter(supported)
+    readonly property var quickFields: ["vision", "kvFormat", "expertMemory", "sparseKvMemory", "idleRelease"].filter(k => k === "sparseKvMemory" || supported(k))
+    readonly property var memoryFields: ["kvFormat", "sparseKvMemory", "expertMemory", "pleMemory", "persistentCache"].filter(k => k === "sparseKvMemory" || supported(k))
+    readonly property var serviceFields: ["maxConcurrentRequests", "verifyRows", "vision", "idleRelease", "offline", "replyLimit", "temperature"].filter(k => k === "sparseKvMemory" || supported(k))
     function supported(key) {
         if (key === "sparseKvMemory" || key === "pleMemory")
             return sparse;
@@ -30,7 +30,9 @@ QtObject {
             maxConcurrentRequests: ["并发请求", [1, 2, 3, 4, 5, 6, 7, 8]],
             verifyRows: ["草稿验证", ["auto", "all"], ["自动", "全部验证"]],
             persistentCache: ["持久化缓存"],
-            vision: ["视觉输入"],
+            replyLimit: ["回复上限 (token)", ["512","1024","2048","4096","8192","16384"]],
+            temperature: ["采样温度", ["auto","0","0.2","0.5","0.7","1.0"], ["引擎默认","0","0.2","0.5","0.7","1.0"]],
+            vision: ["多模态输入"],
             offline: ["离线加载"]
         })
 }

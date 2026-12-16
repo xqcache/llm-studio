@@ -20,14 +20,15 @@ ApplicationWindow {
     readonly property var options: engineOptions.item
     Loader {
         id: engineOptions
-        source: win.engine.options || ""
+        source: win.editorTool.options || ""
     }
     readonly property int pageCount: pages.length
     readonly property bool localChat: !!studio.chat
     readonly property var pages: ["运行总览", "启动参数", "运行日志", "本地模型", "发现模型", "下载管理", "偏好设置", "推理工具", "能耗统计"].concat(localChat ? ["对话"] : [])
     readonly property var glyphs: ["pulse", "tune", "log", "cube", "search", "download", "cog", "folder", "energy"].concat(localChat ? ["log"] : [])
     readonly property var sources: ["Dashboard", "Parameters", "Logs", "LibraryPage", "Discover", "Downloads", "Preferences", "ToolsPage", "EnergyPage"].concat(localChat ? ["Chat"] : [])
-    readonly property string memoryLabel: localChat ? "系统内存" : "统一内存"
+    readonly property bool windows: studio.capabilities.platform === "windows"
+    readonly property string memoryLabel: windows ? "系统内存" : "统一内存"
     // Parameter tabs edit independent drafts. Only ToolsPage changes the service target.
     property string parameterTab: ""
     readonly property string editorId: page === 1 && parameterTab ? parameterTab : engineId
@@ -274,7 +275,7 @@ ApplicationWindow {
                     side: 41
                 }
                 Column {
-                    Layout.fillWidth: win.localChat
+                    Layout.fillWidth: win.windows
                     spacing: 1
                     LabelText {
                         text: "LLM Studio"
@@ -283,8 +284,8 @@ ApplicationWindow {
                     }
                     LabelText {
                         text: (win.engine.name || "推理工具") +
-                              (win.localChat && win.engine.name?.endsWith(win.engine.current || "—") ? "" : "   " + (win.engine.current || "—"))
-                        width: win.localChat ? parent.width : implicitWidth
+                              (win.windows && win.engine.name?.endsWith(win.engine.current || "—") ? "" : "   " + (win.engine.current || "—"))
+                        width: win.windows ? parent.width : implicitWidth
                         color: "#6e7d93"
                         font.pixelSize: 12
                     }
@@ -365,7 +366,7 @@ ApplicationWindow {
                 Layout.bottomMargin: 6
                 spacing: 10
                 Glyph {
-                    glyph: win.localChat ? "cube" : "mac"
+                    glyph: win.windows ? "cube" : "mac"
                     side: 23
                 }
                 Column {
@@ -462,7 +463,7 @@ ApplicationWindow {
                         text: win.off ? "启动服务" : studio.state === "starting" || studio.state === "waiting" ? "取消启动" : "停止"
                         kind: win.off ? "major" : "danger"
                         glyph: win.off ? "play" : "stop"
-                        enabled: studio.canPower && ((win.off && win.localChat) ||
+                        enabled: studio.canPower && ((win.off && win.windows) ||
                                   (!win.currentToolBusy && !!win.options && (win.has || !win.off)))
                         onClicked: {
                             if (!win.off)

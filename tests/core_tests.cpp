@@ -1,11 +1,49 @@
 #include <QtTest>
 #include "core/Data.h"
 #include "monitor/Usage.h"
+#include "monitor/Counters.h"
 #include "energy/Energy.h"
 using namespace Data;
 class Checks : public QObject {
     Q_OBJECT
   private slots:
+    void dualPower() {
+        using namespace Energy;
+        Meter meter({},List{2.,2.,2.,2.,2.});
+        auto t=QDateTime(QDate(2026,2,28),QTime(23,59,59));
+        meter.add({t,0,{},{},Load{},50.});
+        meter.add({t.addSecs(2),2,4.,20.,Load{1,10},50.});
+        auto snapshot=meter.snapshot;
+        auto live=snapshot["live"].toMap();
+        QCOMPARE(live["watts"].toDouble(),10.);
+        QCOMPARE(live["systemW"].toDouble(),50.);
+        auto days=snapshot["days"].toMap();
+        QCOMPARE(days.size(),2);
+        for (auto v:days) {
+            QCOMPARE(v.toMap()["systemWh"].toDouble(),50./3600);
+            QCOMPARE(v.toMap()["peakW"].toDouble(),10.);
+        }
+        snapshot["model"]="m";
+        auto result=report({snapshot},"m","",t.addSecs(2).date());
+        QCOMPARE(result["month"].toMap()["seconds"].toDouble(),1.);
+        meter.add({t.addSecs(4),2,{},18.,{},{}});
+        live=meter.snapshot["live"].toMap();
+        QVERIFY(!live.contains("systemW") && !live.contains("watts"));
+        QCOMPARE(live["systemGpuW"].toDouble(),9.);
+        meter.add({t.addSecs(6),2,{},{},{},45.});
+        QVERIFY(!meter.snapshot["live"].toMap().contains("watts"));
+    }
+
+    void llamaPrometheus() {
+        auto data = Counters::llama("# HELP ignored\nllamacpp:prompt_tokens_total 100\n"
+            "llamacpp:tokens_predicted_total 25\nllamacpp:tokens_predicted_seconds_total 0.5\n"
+            "llamacpp:prompt_seconds_total 0.1\nllamacpp:requests_processing 1\n");
+        QCOMPARE(Usage::average(data,false).toDouble(),50.);
+        QCOMPARE(Usage::average(data,true).toDouble(),1000.);
+        QVERIFY(data["busy"].toBool());
+        QVERIFY(Counters::llama("llamacpp:prompt_tokens_total NaN").isEmpty());
+    }
+
     void energyMeter() {
         using namespace Energy;
         Meter meter({}, List{1., 1., 1., 1., 1.});

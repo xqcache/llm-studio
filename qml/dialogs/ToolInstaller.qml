@@ -53,7 +53,7 @@ Popup {
         }
         LabelText {
             Layout.fillWidth: true
-            text: toolsManager.busy ? toolsManager.status : box.item.custom ? box.item.hint :
+            text: toolsManager.busy ? toolsManager.status : box.item.custom ? (box.item.hint || "自定义路径由本机管理。") :
                   box.item.packages ? box.item.packages.map(p => p.name).join("\n") : toolsManager.status
             wrapMode: Text.WrapAnywhere
             color: "#52637b"

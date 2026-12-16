@@ -17,7 +17,7 @@ test "$rc" -eq 2
 if grep -Ei 'qrc:/qml/|QQmlApplicationEngine failed|Cannot load library|is not installed' "$fixture/render.log"; then
     exit 1
 fi
-for i in 0 1 2 3 4 5 6 7 8; do
+for i in 0 1 2 3 4 5 6 7 8 9; do
     test -s "$fixture/shots/$i.png"
 done
-echo "Rendered all nine pages with the bundled Qt runtime."
+echo "Rendered all ten pages with the bundled Qt runtime."

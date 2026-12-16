@@ -59,9 +59,19 @@ List Tools::engines() const {
         }
 #else
         auto current = installedVersion(spec.id);
+        const bool llama = spec.id == "llama";
+        m["choices"] = QStringList{llama ? "Metal / CPU · ARM64" : "Apple Silicon"};
+        m["choice"] = 0;
+        m["active"] = activeRow == l.size();
+        m["custom"] = QFileInfo::exists(path(spec.id)) && (current.isEmpty() ||
+                      (llama && read("llama/release.json").value("tool") != "llama"));
+        if (!current.isEmpty()) m["modelEntry"] = QVariantMap{{"id",spec.id}};
+        if (m.contains("url"))
+            m["packages"] = QVariantList{QVariantMap{{"name",QUrl(m["url"].toString()).fileName() +
+                " · " + QString::number(m["size"].toDouble()/1048576.,'f',1) + " MiB"}}};
         m["current"] = current;
         m["backup"] = installedVersion("run/backups/" + spec.id);
-        m["available"] =
+        m["available"] = llama ? m.value("version").toString().mid(1).toInt() > current.mid(1).toInt() :
             QVersionNumber::fromString(m["version"].toString()) > QVersionNumber::fromString(current);
 #endif
         l << m;
@@ -86,8 +96,8 @@ void Tools::interruptForExit() {
 }
 
 void Tools::finish(QString msg) {
-#ifdef Q_OS_WIN
     activeRow = -1;
+#ifdef Q_OS_WIN
     installer.clear();
     if (workspace) {
         if (QFileInfo::exists(workspace->filePath("prior")) || QFileInfo::exists(workspace->filePath("current")))
@@ -118,6 +128,7 @@ void Tools::check(int row) {
 #endif
     if (spec.endpoint.isEmpty())
         return;
+    activeRow = row;
     releases.remove(spec.id);
     if (!configureNetwork(net, Source::Tools, QUrl(spec.endpoint))) {
         finish("GitHub 未检测到系统代理，请检查网络设置");
@@ -135,14 +146,38 @@ void Tools::check(int row) {
         r->deleteLater();
         const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (http == 403 || http == 429 || http >= 500) {
-            fromReleasePage(spec);
+            if (spec.id == "llama") finish("GitHub 暂时无法提供发布清单");
+            else fromReleasePage(spec);
             return;
         }
         if (r->error() != QNetworkReply::NoError) {
             finish(r->errorString());
             return;
         }
-        const auto d = QJsonDocument::fromJson(r->readAll()).object();
+        const auto document = QJsonDocument::fromJson(r->readAll());
+        if (spec.id == "llama") {
+            for (auto release : document.array()) {
+                const auto d = release.toObject();
+                const auto tag = d["tag_name"].toString();
+                if (d["draft"].toBool() || d["prerelease"].toBool() ||
+                    !QRegularExpression("^b[0-9]+$").match(tag).hasMatch()) continue;
+                const auto name = "llama-" + tag + "-bin-" + spec.pkg;
+                for (auto asset : d["assets"].toArray()) {
+                    const auto a = asset.toObject();
+                    const auto url = spec.release + "download/" + tag + "/" + name;
+                    const auto hash = a["digest"].toString();
+                    if (a["name"] != name || a["browser_download_url"] != url ||
+                        !QRegularExpression("^sha256:[0-9a-f]{64}$").match(hash).hasMatch()) continue;
+                    releases[spec.id] = {{"version",tag},{"tag",tag},{"sha256",hash.mid(7)},
+                                         {"size",a["size"].toInteger()},{"url",url}};
+                    finish("已核对 macOS ARM64 发布包 " + tag);
+                    return;
+                }
+            }
+            finish("未找到可验证的 macOS ARM64 发布包");
+            return;
+        }
+        const auto d = document.object();
         auto tag = d["tag_name"].toString();
         auto ver = tag.startsWith('v') ? tag.mid(1) : tag;
         if (d["prerelease"].toBool() || d["draft"].toBool() ||
@@ -185,7 +220,7 @@ void Tools::install(int row, bool rollback) {
     if (spec.pkg.isEmpty())
         return;
     auto meta = engines()[row].toMap();
-    if (!rollback && !meta["available"].toBool())
+    if (meta["custom"].toBool() || (!rollback && !meta["available"].toBool()))
         return;
 #ifdef Q_OS_WIN
     if (!meta.value("custom").toBool() && (!rollback || !meta.value("backup").toString().isEmpty()))
@@ -193,6 +228,7 @@ void Tools::install(int row, bool rollback) {
     return;
 #endif
     busy = true;
+    activeRow = row;
     status = rollback ? "正在检查备份…" : "正在下载官方安装包…";
     emit changed();
     if (rollback) {
@@ -261,9 +297,16 @@ void Tools::stage(ToolSpec spec, QString archive, bool rollback) {
         finish("工具版本已切换，启动参数和模型均保留");
     });
     p->setWorkingDirectory(home());
-    p->start(path(spec.python), {"-I", "-B", path("config/update-tool.py"), spec.id, archive,
+    QFile helper(":/scripts/update-tool.py");
+    helper.open(QIODevice::ReadOnly);
+    const auto python = path("splash/python/bin/python3");
+    p->start(QFileInfo(python).isExecutable() ? python : "/usr/bin/python3",
+             {"-I", "-B", "-c", QString::fromUtf8(helper.readAll()), spec.id, archive,
                                  rollback ? "rollback" : releases[spec.id]["version"].toString(),
                                  releases[spec.id]["sha256"].toString()});
+    QFile controller(":/scripts/splash-control.py");
+    if (controller.open(QIODevice::ReadOnly)) p->write(controller.readAll());
+    p->closeWriteChannel();
 }
 void Tools::fromReleasePage(ToolSpec spec) {
     // GitHub API anonymous rate limits do not affect the official release page.

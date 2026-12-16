@@ -63,12 +63,10 @@ bool under(const QString &dir, const QString &part) {
 }
 Map settings() {
     auto prefs = read("config/settings.json");
-#ifdef Q_OS_WIN
     if (!prefs.contains("models"))
         prefs["models"] = path("models");
     if (!prefs.contains("cache"))
         prefs["cache"] = path("cache");
-#endif
     auto migrate = [&](QString key, QString old, bool fallback) {
         if (!prefs.contains(key))
             prefs[key] = prefs.value(old, fallback).toBool();
@@ -86,6 +84,8 @@ Map profile(const Map &m) {
         return {};
     auto p = read("config/profiles/" + id + ".json");
     if (!p.isEmpty()) {
+        if (!p.contains("replyLimit")) p["replyLimit"] = "4096";
+        if (!p.contains("temperature")) p["temperature"] = "auto";
         if (!p.contains("maxCacheDisk"))
             p["maxCacheDisk"] = "auto";
         if (!p.contains("maxCacheDiskWrites"))
@@ -95,7 +95,7 @@ Map profile(const Map &m) {
     bool q4 = m.value("family") == "Qwen4-35B-A3B", vision = false;
     for (auto v : m.value("files").toList())
         vision |= v.toMap().value("role") == "vision";
-    return {{"engine", Registry::defaultTool().id},
+    return {{"engine", Registry::defaultTool().id},{"replyLimit","4096"},{"temperature","auto"},
             {"maxContext", q4 ? "512K" : "128K"},
             {"maxMemory", "27G"},
             {"expertMemory", "auto"},

@@ -1,4 +1,5 @@
 #include "LocalBackend.h"
+#include "energy/WindowsMeter.h"
 #include "core/Data.h"
 #include "Registry.h"
 #include <QtCore>
@@ -190,7 +191,7 @@ QStringList LocalBackend::workerArguments(const QString &first, const QString &p
     QStringList args{"--model", first};
     if (tool == "llama") {
         args << "--host" << "127.0.0.1" << "--port" << QString::number(api.port()) << "--alias" << model
-             << "--ctx-size" << QString::number(context) << "--parallel" << "1"
+             << "--ctx-size" << QString::number(context) << "--parallel" << "1" << "--metrics"
              << "--gpu-layers" << value("gpuLayers") << "--flash-attn" << value("flash")
              << "--batch-size" << value("batch") << "--cache-type-k" << value("kvType")
              << "--cache-type-v" << value("kvType");
@@ -496,7 +497,10 @@ int LocalBackend::supervise(const QString &id) {
         });
         // Queue startup so a synchronous FailedToStart can exit the event loop too.
         QTimer::singleShot(0, &worker, [&] { worker.start(); });
-        QCoreApplication::exec();
+        {
+            Energy::WindowsMeter meter(backend,job);
+            QCoreApplication::exec();
+        }
         control.close();
         lock.unlock();
         CloseHandle(job);

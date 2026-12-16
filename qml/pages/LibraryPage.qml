@@ -194,7 +194,7 @@ ColumnLayout {
                             }
                             LabelText {
                                 Layout.fillWidth: true
-                                text: part.modelData.path.split("/").pop()
+                                text: (part.modelData.path || "").split("/").pop()
                                 elide: Text.ElideMiddle
                                 color: "#63758f"
                                 font.pixelSize: 12

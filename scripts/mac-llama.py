@@ -1,0 +1,107 @@
+"""Invoked from the signed Qt resource with cwd set to LLM_STUDIO_HOME."""
+import ctypes
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+import tempfile
+
+ROOT = Path.cwd()
+SERVER = ROOT / "llama/llama-server"
+RECORD = ROOT / "run/llama.pid"
+
+
+def identity(pid):
+    proc = ctypes.CDLL("/usr/lib/libproc.dylib")
+    info = ctypes.create_string_buffer(136)
+    executable = ctypes.create_string_buffer(4096)
+    if pid <= 1 or proc.proc_pidinfo(pid, 3, 0, info, len(info)) != len(info):
+        return None
+    if not proc.proc_pidpath(pid, executable, len(executable)):
+        return None
+    if Path(os.fsdecode(executable.value)).resolve() != SERVER.resolve():
+        return None
+    uid = struct.unpack_from("=I", info.raw, 20)[0]
+    if uid != os.getuid():
+        return None
+    return [uid, *struct.unpack_from("=QQ", info.raw, 120)]
+
+
+def command(model, cfg, root):
+    weights, projector = [], None
+    for entry in model["files"]:
+        role = entry["role"]
+        if role != "weight" and not (role == "vision" and cfg["vision"]):
+            continue
+        file = (root / entry["path"]).resolve()
+        if not file.is_relative_to(root) or not file.is_file() or file.stat().st_size != entry["size"]:
+            raise ValueError("模型文件不完整")
+        if role == "weight":
+            weights.append(file)
+        else:
+            projector = file
+    if not weights or (cfg["vision"] and not projector):
+        raise ValueError("缺少模型权重或视觉投影文件")
+    args = [str(SERVER), "--model", str(sorted(weights)[0]), "--alias", cfg["modelId"],
+            "--host", "127.0.0.1", "--port", str(cfg["port"]), "--parallel", "1", "--metrics",
+            "--ctx-size", str(int(cfg["maxContext"][:-1]) * 1024), "--gpu-layers", cfg["gpuLayers"],
+            "--flash-attn", cfg["flash"], "--batch-size", cfg["batch"],
+            "--cache-type-k", cfg["kvType"], "--cache-type-v", cfg["kvType"]]
+    if cfg["threads"] != "auto":
+        args.extend(["--threads", cfg["threads"]])
+    return args + (["--mmproj", str(projector)] if projector else ["--no-mmproj"])
+
+
+def run(action):
+    if RECORD.exists():
+        old = json.loads(RECORD.read_text())
+        pid = old["pid"]
+        if identity(pid) != old["identity"] or not old["identity"]:
+            raise RuntimeError("无法核实进程身份，未执行操作")
+        if action != "stop":
+            raise RuntimeError("llama.cpp 已运行")
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(140):
+            if identity(pid) != old["identity"]:
+                RECORD.unlink()
+                return
+            time.sleep(.25)
+        raise RuntimeError("服务仍在停止中")
+    if action == "stop":
+        return
+    prefs = json.loads(Path("config/settings.json").read_text())
+    key = prefs["active"]
+    if not key or Path(key).name != key or prefs.get("defaultEngine") != "llama":
+        raise ValueError("工具或模型已切换")
+    model = next(m for m in json.loads(Path("config/models.json").read_text())["models"] if m["id"] == key)
+    cfg = json.loads(Path("config/profiles/llama", key + ".json").read_text())
+    args = command(model, cfg, Path(prefs["models"]).expanduser().resolve())
+    with socket.socket() as check:
+        check.bind(("127.0.0.1", cfg["port"]))
+    with Path("run/logs/llama.log").open("wb") as log:
+        worker = subprocess.Popen(args, start_new_session=True, stdin=subprocess.DEVNULL,
+                                  stdout=log, stderr=subprocess.STDOUT)
+    try:
+        born = identity(worker.pid)
+        if not born:
+            raise RuntimeError("无法核实 llama-server 身份")
+        with tempfile.NamedTemporaryFile(mode="w", dir=RECORD.parent, delete=False) as out:
+            temp = Path(out.name)
+            json.dump(dict(pid=worker.pid, identity=born, key=key, model=cfg["modelId"], port=cfg["port"]), out)
+        temp.replace(RECORD)
+    except BaseException:
+        worker.terminate()
+        raise
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    with Path("run/splash.lock").open("a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run(sys.argv[1])
