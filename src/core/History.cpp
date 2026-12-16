@@ -1,6 +1,7 @@
 #include "History.h"
 #include "energy/Energy.h"
 #include <QtSql>
+#include <algorithm>
 #include <functional>
 
 namespace History {
@@ -183,7 +184,7 @@ bool migrate(const QString &engine, bool usage) {
 
 // One independent, daily system series. Serialize with the background sampler
 // and clip overlapping intervals during a handoff between app and supervisor.
-bool machine(const QDateTime &at, std::optional<double> watts, QDateTime &previous) {
+bool machine(const QDateTime &at, std::optional<double> watts, QDateTime &previous, bool idle) {
     if (!watts || !qIsFinite(*watts) || *watts <= 0) {
         previous = {};
         return true;
@@ -201,11 +202,44 @@ bool machine(const QDateTime &at, std::optional<double> watts, QDateTime &previo
             state = unpack(db,prior.value(1));
         }
         prior.finish();
+        if (idle) {
+            const auto now = at.toMSecsSinceEpoch();
+            auto samples = state.value("idleSystem").toList();
+            while (!samples.isEmpty() && samples.first().toList().value(0).toLongLong() < now-60000)
+                samples.removeFirst();
+            samples.append(QVariant(List{now,*watts}));
+            state["idleSystem"] = samples;
+        }
         Energy::Meter sampler(state,{});
         sampler.add({start,0,{},{},{},{}});
         sampler.add({at,start.msecsTo(at)/1000.,{},{},{},watts});
         put(db,sampler.snapshot,false);
     });
+}
+
+// Freeze only pre-launch, service-off readings. A restarted helper reuses its session.
+void lockBaseline(Map &state, qint64 startedMs) {
+    if (state.contains("systemBaselineW")) return;
+    QList<double> samples;
+    const auto key = [](qint64 ms) {
+        return "machine-" + QDateTime::fromMSecsSinceEpoch(ms).date().toString(Qt::ISODate);
+    };
+    if (!run([&](DB db) {
+        auto q = sql(db,"SELECT meta FROM inference_sessions WHERE id IN (?,?)",
+                     {key(startedMs-60000),key(startedMs)});
+        while (q.next()) {
+            const auto rows = decode(q.value(0)).value("idleSystem").toList();
+            for (const auto &row : rows) {
+                const auto pair = row.toList();
+                const auto age = startedMs-pair.value(0).toLongLong();
+                const double w = pair.value(1).toDouble();
+                if (age > 0 && age <= 60000 && w > 0 && qIsFinite(w)) samples.append(w);
+            }
+        }
+    },false) || samples.isEmpty()) return;
+    std::sort(samples.begin(),samples.end());
+    const auto n = samples.size();
+    state["systemBaselineW"] = (samples[(n-1)/2]+samples[n/2])/2.;
 }
 
 // Before independent metering, only measured session intervals are available.

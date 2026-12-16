@@ -70,7 +70,9 @@ void Meter::add(const Reading &s) {
     const bool gpuOk = s.gpuJ && *s.gpuJ >= 0 && qIsFinite(*s.gpuJ);
     const bool cpuOk = s.cpuJ && *s.cpuJ >= 0 && qIsFinite(*s.cpuJ);
     const bool system = s.systemW && *s.systemW > 0 && qIsFinite(*s.systemW);
-    const bool inferred = cpuOk || (gpuOk && comparable);
+    const double base = snapshot.value("systemBaselineW").toDouble();
+    const bool delta = base > 0 && s.serviceSystemW && *s.serviceSystemW > 0 && qIsFinite(*s.serviceSystemW);
+    const bool inferred = delta || cpuOk || (gpuOk && comparable);
     if (!system && !gpuOk && !inferred)
         return;
     if (!snapshot.contains("firstMs"))
@@ -98,6 +100,7 @@ void Meter::add(const Reading &s) {
         snapshot.remove("pending");
     }
     const double gpuW = active && gpuOk ? qMax(0., watts - floor.value_or(0.)) : 0.;
+    const double estimate = delta ? qMax(0.,*s.serviceSystemW-base) : gpuW + (cpuOk ? *s.cpuJ/dt : 0.);
     auto record = [&](const QDateTime &at, double share, bool final) {
         const auto date = at.date();
         const auto band = QString::number(at.time().msecsSinceStartOfDay() / 900000);
@@ -117,16 +120,20 @@ void Meter::add(const Reading &s) {
             days[key] = day;
             return;
         }
-        day["peakW"] = qMax(day["peakW"].toDouble(),gpuW + s.cpuJ.value_or(0.)/dt);
+        day["peakW"] = qMax(day["peakW"].toDouble(),estimate);
         increment(day, "seconds", dt * share);
-        if (cpuOk) {
+        if (delta) {
+            const double wh = estimate * dt * share / 3600.;
+            increment(day, "incrementalWh", wh);
+            addBand(day, "bands", band, wh);
+        } else if (cpuOk) {
             increment(day, "cpuWh", *s.cpuJ * share / 3600.);
             addBand(day, "bands", band, *s.cpuJ * share / 3600.);
         }
-        if (!cpuOk || !gpuOk || !comparable)
+        if (!delta && (!cpuOk || !gpuOk || !comparable))
             increment(day, "partialSec", dt * share);
-        if (active) {
-            increment(day, "activeSec", dt * share);
+        if (active) increment(day, "activeSec", dt * share);
+        if (active && !delta) {
             if (gpuOk && !floor) {
                 increment(day, "pendingWh", gpuW * dt * share / 3600.);
                 increment(day, "pendingSec", dt * share);
@@ -152,7 +159,8 @@ void Meter::add(const Reading &s) {
     } else {
         record(start, 1., true);
     }
-    Map live{{"active", active}, {"valid", comparable}, {"watts", gpuW + (cpuOk ? *s.cpuJ / dt : 0.)}};
+    Map live{{"active", active}, {"valid", comparable}, {"watts", estimate}};
+    if (delta) live["systemBaselineW"] = base;
     if (!inferred) live.remove("watts");
     if (system) live["systemW"] = *s.systemW;
     if (cpuOk)
@@ -168,7 +176,7 @@ void Meter::add(const Reading &s) {
 }
 struct Total {
     double peakW = 0;
-    double cpu = 0, gpu = 0, pending = 0, seconds = 0, active = 0, partial = 0;
+    double incremental = 0, cpu = 0, gpu = 0, pending = 0, seconds = 0, active = 0, partial = 0;
     qint64 input = 0, output = 0;
     Map bands;
     void add(const Map &day) {
@@ -178,6 +186,7 @@ struct Total {
                 increment(bands, i.key(), i.value().toDouble());
         }
         peakW = qMax(peakW,day.value("peakW").toDouble());
+        incremental += day.value("incrementalWh").toDouble();
         cpu += day.value("cpuWh").toDouble();
         gpu += day.value("gpuWh").toDouble();
         pending += day.value("pendingWh").toDouble();
@@ -188,7 +197,7 @@ struct Total {
         output += day.value("output").toLongLong();
     }
     Map result() const {
-        const double wh = cpu + gpu + pending;
+        const double wh = incremental + cpu + gpu + pending;
         Map m{{"bands", bands}, {"wh", wh},         {"cpuWh", cpu},       {"gpuWh", gpu + pending}, {"seconds", seconds},
               {"active", active}, {"partial", partial}, {"pending", pending > 0}, {"input", input},
               {"output", output}};

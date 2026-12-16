@@ -17,6 +17,8 @@ struct Reading {
     std::optional<double> cpuJ, gpuJ;
     std::optional<Load> load;
     std::optional<double> systemW;
+    // Used only for attribution. The independent machine series owns systemWh.
+    std::optional<double> serviceSystemW = {};
 };
 class Meter {
   public:

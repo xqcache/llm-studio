@@ -84,6 +84,8 @@ int main(int argc, char **argv) {
     const auto age = QDateTime::currentSecsSinceEpoch() - calibration.value("time").toLongLong();
     if (age >= 0 && age < 86400)
         idle = calibration.value("watts").toList();
+    const auto identity = record.value("identity").toList();
+    if (!probe) History::lockBaseline(state,identity[1].toLongLong()*1000 + identity[2].toLongLong()/1000);
     Meter meter(state, idle);
     Sensors sensors;
     QNetworkAccessManager net;
@@ -110,8 +112,9 @@ int main(int argc, char **argv) {
             gpu.reset(); // invalid/reset energy counter
         const auto at = QDateTime::currentDateTime();
         const bool gui = QFileInfo::exists(path("run/studio.lock"));
-        if (!probe) History::machine(at,gui ? std::nullopt : machineWatts(),previousMachine);
-        meter.add({at, dt, cpu, gpu, load, probe ? machineWatts() : std::nullopt});
+        const auto system = machineWatts();
+        if (!probe) History::machine(at,gui ? std::nullopt : system,previousMachine);
+        meter.add({at, dt, cpu, gpu, load, probe ? system : std::nullopt, system});
         const auto live = meter.snapshot.value("live").toMap();
         if (probe) {
             if (count > 0)

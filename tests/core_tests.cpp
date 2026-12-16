@@ -25,6 +25,48 @@ class Checks : public QObject {
         QCOMPARE(hours.size(),17521);
         QCOMPARE(Usage::report(hours,QDate(2020,1,1),2,0)["total"].toLongLong(),366*24*12);
     }
+    void incrementalPower() {
+        using namespace Energy;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
+        const QDateTime t(QDate(2026,6,12),QTime(21,59,59));
+        auto prev = t.addSecs(-70);
+        QVERIFY(History::machine(t.addSecs(-65),150.,prev,true));
+        prev = t.addSecs(-9);
+        QVERIFY(History::machine(t.addSecs(-8),19.,prev,true));
+        QVERIFY(History::machine(t.addSecs(-6),21.,prev,true));
+        QVERIFY(History::machine(t.addSecs(-4),100.,prev,false));
+        QVERIFY(History::machine(t.addSecs(1),200.,prev,true));
+        Map state{{"id","splash-1"},{"engine","splash"},{"model","m"},{"version",1}};
+        History::lockBaseline(state,t.toMSecsSinceEpoch());
+        History::lockBaseline(state,t.addSecs(2).toMSecsSinceEpoch());
+        QCOMPARE(state.value("systemBaselineW").toDouble(),20.);
+        Meter meter(state,{});
+        meter.add({t,0,{},{},Load{}});
+        meter.add({t.addSecs(2),2,1.,68.,Load{12,10},{},110.8});
+        QCOMPARE(meter.snapshot["live"].toMap()["watts"].toDouble(),90.8);
+        meter.add({t.addSecs(4),2,{},{},{},{},30.});
+        QCOMPARE(meter.snapshot["live"].toMap()["watts"].toDouble(),10.);
+        meter.add({t.addSecs(6),2,1.,68.,{},{},16.});
+        QCOMPARE(meter.snapshot["live"].toMap()["watts"].toDouble(),0.);
+        meter.add({t.addSecs(8),2,4.,{},{},{}});
+        QCOMPARE(meter.snapshot["live"].toMap()["watts"].toDouble(),2.);
+        QVERIFY(History::save(meter.snapshot));
+        Map saved;
+        QVERIFY(History::restore("splash-1",saved));
+        QCOMPARE(saved["systemBaselineW"].toDouble(),20.);
+        const auto total=report({saved},"m","splash-1",t.date())["today"].toMap();
+        QCOMPARE(total["wh"].toDouble(),205.6/3600.);
+        QCOMPARE(total["peakW"].toDouble(),90.8);
+        QCOMPARE(total["bands"].toMap()["87"].toDouble(),90.8/3600.);
+        QCOMPARE(total["bands"].toMap()["88"].toDouble(),114.8/3600.);
+        QVERIFY(History::legacySystemDays().isEmpty());
+        Map empty;
+        History::lockBaseline(empty,t.addSecs(70).toMSecsSinceEpoch());
+        QVERIFY(empty.isEmpty());
+    }
+
     void independentPower() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

@@ -32,7 +32,16 @@ void Studio::refreshEnergy(const Map &record) {
     // Machine readings must not depend on model choice, readiness or helper health.
     const auto at = QDateTime::fromMSecsSinceEpoch(now);
     const auto watts = Energy::machineWatts();
-    if (watts) live["systemW"] = *watts;
+    const double baseline = currentSession.value("systemBaselineW").toDouble();
+    if (watts) {
+        live["systemW"] = *watts;
+        if (fresh && baseline > 0) {
+            live["systemBaselineW"] = baseline;
+            live["watts"] = qMax(0.,*watts-baseline);
+        }
+    } else {
+        live.remove("systemBaselineW");
+    }
 #ifdef Q_OS_WIN
     if (!watts && !live.contains("systemGpuW")) {
         static Energy::WindowsSensors sensors;
@@ -40,7 +49,7 @@ void Studio::refreshEnergy(const Map &record) {
     }
 #endif
     List machineUpdates;
-    const bool stored = History::machine(at,watts,previousMachine);
+    const bool stored = History::machine(at,watts,previousMachine,session.isEmpty() && !changing && state=="off");
     const bool loaded = History::changes("machine",machineRevision,machineUpdates);
     for (const auto &v : std::as_const(machineUpdates)) {
         const auto item = v.toMap();

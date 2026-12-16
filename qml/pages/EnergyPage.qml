@@ -27,7 +27,8 @@ ColumnLayout {
     readonly property var price: studio.viewSettings.pricePerKWh
     readonly property color gpuColor: "#0bac98"
     readonly property color cpuColor: "#3289ed"
-    readonly property bool incomplete: live.cpuW == null || live.gpuW == null
+    readonly property bool incremental: live.systemBaselineW != null
+    readonly property bool incomplete: !incremental && (live.cpuW == null || live.gpuW == null)
     property int currentBand: localBand()
     readonly property bool valleyNow: timed && isValley(currentBand)
     function localBand() {
@@ -131,7 +132,7 @@ ColumnLayout {
         }
         Segment {
             Layout.preferredWidth: energyPage.width < 900 ? 180 : 215
-            labels: ["全部", energyPage.systemLabel, "推理进程"]
+            labels: ["全部", energyPage.systemLabel, "推理工具"]
             selected: energyPage.scope
             onPick: index => energyPage.scope = index
         }
@@ -224,7 +225,7 @@ ColumnLayout {
                     }
                     ColumnLayout {
                         visible: energyPage.scope !== 1
-                        Caption { text: "推理进程 · 估算" }
+                        Caption { text: "推理工具 · 估算" }
                         Metric {
                             objectName: "modelWatts"
                             font.pixelSize: win.compact ? 21 : 25
@@ -242,12 +243,15 @@ ColumnLayout {
                     }
                     Series {
                         ink: energyPage.gpuColor
-                        name: "GPU   " + energyPage.watts(energyPage.live.gpuW)
+                        name: (energyPage.incremental ? "整机 GPU   " : "GPU   ") + energyPage.watts(energyPage.incremental ? energyPage.live.systemGpuW : energyPage.live.gpuW)
                     }
                 }
                 Caption {
                     Layout.fillWidth: true
-                    text: energyPage.meter.live?.systemW == null ? "无整机传感器读数，不估算整机电费" : !energyPage.current || energyPage.scope === 1 ? "整机用电不受模型启停影响" : energyPage.live.systemGpuW == null ? "暂未收到 GPU 功率数据" : "整机 GPU  " + energyPage.watts(energyPage.live.systemGpuW) + "    ·    " + (energyPage.live.baselineW == null ? "空闲基线校准中" : "空闲基线  " + energyPage.watts(energyPage.live.baselineW))
+                    text: energyPage.meter.live?.systemW == null ? "整机读数不可用，推理按可用分项估算"
+                        : !energyPage.current || energyPage.scope === 1 ? "整机用电不受模型启停影响"
+                        : energyPage.incremental ? "整机空闲基线  " + energyPage.watts(energyPage.live.systemBaselineW) + "    ·    按整机增量估算"
+                        : "无可用启动前基线，按 CPU 和 GPU 估算"
                 }
             }
         }
@@ -372,15 +376,6 @@ ColumnLayout {
                 PanelTitle {
                     text: (energyPage.scope === 1 ? energyPage.systemLabel : "推理") + " · 近 7 天用电"
                 }
-                Series {
-                    ink: energyPage.cpuColor
-                    name: energyPage.scope === 1 ? energyPage.systemLabel : "CPU"
-                }
-                Series {
-                    ink: energyPage.gpuColor
-                    visible: energyPage.scope !== 1
-                    name: "GPU"
-                }
                 Item {
                     Layout.fillWidth: true
                 }
@@ -420,7 +415,7 @@ ColumnLayout {
                                 anchors.bottomMargin: 25
                                 width: Math.min(day.width * 0.40, 55)
                                 height: day.modelData.wh > 0 ? Math.max(2, day.modelData.wh * day.scaleWh) : 0
-                                color: energyPage.gpuColor
+                                color: energyPage.scope === 1 ? energyPage.cpuColor : energyPage.gpuColor
                                 radius: 5
                                 opacity: pointer.hovered ? 0.8 : 1
                                 Behavior on height {
@@ -429,13 +424,7 @@ ColumnLayout {
                                         easing.type: Easing.OutCubic
                                     }
                                 }
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    width: parent.width
-                                    height: day.modelData.wh ? parent.height * day.modelData.cpuWh / day.modelData.wh : 0
-                                    color: energyPage.cpuColor
-                                    radius: Math.min(4, height / 2)
-                                }
+
                             }
                             Caption {
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -456,7 +445,8 @@ ColumnLayout {
                             }
                             ToolTip.visible: pointer.hovered && day.modelData.seconds > 0
                             ToolTip.delay: 200
-                            ToolTip.text: energyPage.scope === 1 ? energyPage.systemLabel + " " + energyPage.amount(day.modelData) + (energyPage.priced ? "\n预计电费   " + energyPage.cost(day.modelData) : "") : "CPU   " + win.electricity(day.modelData.cpuWh) + "\nGPU   " + win.electricity(day.modelData.gpuWh) + (energyPage.priced ? "\n预计电费   " + energyPage.cost(day.modelData) : "")
+                            ToolTip.text: (energyPage.scope === 1 ? "整机 " : "推理工具 ") + energyPage.amount(day.modelData)
+                                + (energyPage.priced ? "\n预计电费   " + energyPage.cost(day.modelData) : "")
                         }
                     }
                 }
@@ -466,6 +456,6 @@ ColumnLayout {
     Caption {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: (energyPage.session.pending ? "校准前暂计推理时的整机 GPU 用电。" : "") + "估算包含服务进程的 CPU 用电和推理时超出空闲基线的 GPU 用电。其他应用同时使用 GPU 可能使结果偏高。\n整机电费已含推理用电，两项不可相加。推理工具电费按所选模型估算。* 仅计算有分时数据的电量。"
+        text: "推理工具用电优先按整机功率减去启动前 60 秒内的空闲功率中位数估算，其他应用也会影响结果。缺少读数时按 CPU 和 GPU 估算。\n整机电费已含推理用电，两项不可相加。推理工具电费按所选模型估算。* 仅计算有分时数据的电量。"
     }
 }

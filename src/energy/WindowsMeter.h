@@ -38,8 +38,9 @@ class WindowsMeter {
             if (gpu) *gpu *= dt;
             const auto at = QDateTime::currentDateTime();
             const bool gui = QFileInfo::exists(path("run/studio.lock"));
-            History::machine(at,gui ? std::nullopt : machineWatts(),previousMachine);
-            meter.add({at,dt,sensors.jobCpuJoules(),gpu,load,{}});
+            const auto system = machineWatts();
+            History::machine(at,gui ? std::nullopt : system,previousMachine);
+            meter.add({at,dt,sensors.jobCpuJoules(),gpu,load,{},system});
             History::save(meter.snapshot);
         });
     }
@@ -54,6 +55,7 @@ class WindowsMeter {
         marker = "run/studio-windows/" + b.tool + ".json";
         write(marker,record);
         meter.snapshot = {{"id",id},{"engine",b.tool},{"model",model},{"version",1},{"label",b.model}};
+        History::lockBaseline(meter.snapshot,now);
         network.setProxy(QNetworkProxy::NoProxy);
         elapsed.start();
         QObject::connect(&tick,&QTimer::timeout,&tick,[this]{ sample(); });
