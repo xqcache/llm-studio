@@ -357,6 +357,71 @@ class StudioUi : public QObject {
         QCOMPARE(reopened.studio.property("viewSettings").toMap()["pricePerKWh"].toDouble(), 0.6);
     }
 
+    void priceAndChatDialogs() {
+        TestWindow view;
+        auto *w=view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        auto item=[&](QString name){ return findVisual(w->contentItem(),name); };
+        auto press=[&](QString name){
+            auto *b=item(name);
+            QVERIFY2(b && b->isEnabled() && b->isVisible(),qPrintable(name));
+            QTest::mouseClick(w,Qt::LeftButton,Qt::NoModifier,b->mapToScene(b->boundingRect().center()).toPoint());
+        };
+        auto shot=[&](QString name) {
+            auto dir=qEnvironmentVariable("LLM_STUDIO_DIALOG_SHOTS");
+            if (!dir.isEmpty()) QVERIFY(w->grabWindow().save(dir+"/"+name+".png"));
+        };
+        w->setProperty("page",8);
+        QTest::qWait(250);
+        press("editTariff");
+        QTest::qWait(250);
+        QVERIFY(item("peakPrice") && item("valleyPrice"));
+        QVERIFY(!item("saveTariff")->isEnabled());
+        item("peakPrice")->setProperty("text","0.8");
+        item("valleyPrice")->setProperty("text","0.3");
+        QTest::qWait(80);
+        shot("rates");
+        press("saveTariff");
+        QTRY_VERIFY(read("config/interface.json")["timeTariff"].toMap()["enabled"].toBool());
+        auto *page=item("energyPage");
+        QVERIFY(page);
+        QVariant cost;
+        auto calculate=[&](Map bands){
+            QVariant input=Map{{"seconds",60},{"wh",2000.},{"bands",bands}};
+            QVERIFY(QMetaObject::invokeMethod(page,"cost",Q_RETURN_ARG(QVariant,cost),Q_ARG(QVariant,input)));
+        };
+        calculate({{"87",500},{"88",500},{"0",500},{"32",500}});
+        QCOMPARE(cost.toString(),QString("¥1.10"));
+        calculate({});
+        QCOMPARE(cost.toString(),QString("缺少分时数据"));
+        QVERIFY(!view.studio.setTimeTariff(true,1.,.5,4,4));
+        TestWindow reopened;
+        QCOMPARE(reopened.studio.property("viewSettings").toMap()["timeTariff"].toMap()["start"].toInt(),88);
+        QVERIFY(view.studio.setTimeTariff(true,1.,0.,32,88));
+        calculate({{"32",1500},{"88",500}});
+        QCOMPARE(cost.toString(),QString("¥0.50"));
+        QVERIFY(view.studio.setTimeTariff(false,0,0,0,0));
+        view.studio.setViewOption("pricePerKWh",0.6);
+        calculate({});
+        QCOMPARE(cost.toString(),QString("¥1.20"));
+        w->setProperty("page",9);
+        QTest::qWait(250);
+        auto *chat=view.studio.chat();
+        chat->setProperty("activeChat","test-chat");
+        chat->setProperty("archives",List{Map{{"id","test-chat"},{"title","测试对话"}}});
+        press("deleteChat");
+        QTest::qWait(250);
+        QVERIFY(item("confirmAccept"));
+        QCOMPARE(item("confirmAccept")->property("text").toString(),QString("删除对话"));
+        shot("delete");
+        press("confirmCancel");
+        QCOMPARE(chat->property("activeChat").toString(),QString("test-chat"));
+        press("deleteChat");
+        QTest::qWait(200);
+        press("confirmAccept");
+        QTRY_VERIFY(chat->property("activeChat").toString().isEmpty());
+    }
+
     void cachePanel() {
         auto original = settings();
         auto local = original;

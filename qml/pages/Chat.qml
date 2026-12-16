@@ -18,14 +18,6 @@ ColumnLayout {
         }
     }
 
-    Dialog {
-        id: confirmDelete
-        anchors.centerIn: parent
-        modal: true
-        title: "删除当前对话及其本机记录？"
-        standardButtons: Dialog.Yes | Dialog.No
-        onAccepted: inference.clear()
-    }
     FileDialog {
         id: imagePicker
         title: "选择图片"
@@ -51,18 +43,28 @@ ColumnLayout {
                     text: inference.result || "完成的问答仅保存在本机"
                     elide: Text.ElideRight
                 }
-                ComboBox {
+                ChoiceBox {
+                    objectName: "chatHistory"
+                    Layout.preferredHeight: 34
                     Layout.preferredWidth: 225
                     enabled: count > 0 && !inference.generating
-                    model: inference.archives
-                    textRole: "title"
+                    model: inference.archives.map(item => item.title)
+                    currentIndex: inference.archives.findIndex(item => item.id === inference.activeChat)
                     displayText: "本机对话历史 (" + count + ")"
                     onActivated: index => inference.openChat(index)
                 }
                 Btn {
                     text: "删除"
                     enabled: !!inference.activeChat && !inference.generating
-                    onClicked: confirmDelete.open()
+                    objectName: "deleteChat"
+                    kind: "danger"
+                    onClicked: {
+                        const id = inference.activeChat;
+                        win.ask("删除当前对话？", "这段对话的所有消息都将从本机删除，删除后无法恢复。", "删除对话", function () {
+                            if (id && id === inference.activeChat && !inference.generating)
+                                inference.clear();
+                        });
+                    }
                 }
                 Btn {
                     text: "新对话"

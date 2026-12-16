@@ -313,6 +313,27 @@ QString Studio::proxyInfo() const {
     }
     return addresses.join("\n");
 }
+bool Studio::setTimeTariff(bool enabled, double peak, double valley, int start, int end) {
+    auto rates = viewSettings.value("timeTariff").toMap();
+    if (enabled) {
+        if (!qIsFinite(peak) || !qIsFinite(valley) || peak < 0 || valley < 0 || peak > 10000 ||
+            valley > 10000 || start < 0 || start >= 96 || end < 0 || end >= 96 || start == end)
+            return false;
+        rates = {{"peak", peak}, {"valley", valley}, {"start", start}, {"end", end}};
+    }
+    rates["enabled"] = enabled;
+    auto next = viewSettings;
+    next["timeTariff"] = rates;
+    if (!write("config/interface.json", next)) {
+        emit message("无法保存电价设置");
+        return false;
+    }
+    viewSettings = next;
+    emit viewSettingsChanged();
+    emit message(enabled ? "已启用峰谷电价" : "已切换至统一电价");
+    return true;
+}
+
 void Studio::setViewOption(const QString &name, QVariant value) {
     if (name == "pricePerKWh") {
         bool ok = false;

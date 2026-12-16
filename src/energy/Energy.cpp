@@ -40,6 +40,12 @@ std::optional<double> Meter::baseline() const {
     return sorted.at(sorted.size() / 5).toDouble();
 }
 static void increment(Map &m, QString field, double delta) { m[field] = m.value(field).toDouble() + delta; }
+// Local quarter-hour buckets let users change tariffs without rewriting history.
+static void addBand(Map &day, const QString &channel, const QString &band, double wh) {
+    auto values = day.value(channel).toMap();
+    increment(values, band, wh);
+    day[channel] = values;
+}
 void Meter::add(const Reading &s) {
     const auto before = previous;
     previous = s.load;
@@ -82,22 +88,29 @@ void Meter::add(const Reading &s) {
             auto day = it.value().toMap();
             auto provisional = day.take("pendingWh").toDouble();
             auto seconds = day.take("pendingSec").toDouble();
-            increment(day, "gpuWh", qMax(0., provisional - seconds * (*floor) / 3600.));
+            const auto corrected = qMax(0., provisional - seconds * (*floor) / 3600.);
+            increment(day, "gpuWh", corrected);
+            const auto bands = day.take("pendingBands").toMap();
+            for (auto b = bands.begin(); b != bands.end() && provisional > 0; ++b)
+                addBand(day, "bands", b.key(), b.value().toDouble() * corrected / provisional);
             it.value() = day;
         }
         snapshot.remove("pending");
     }
     const double gpuW = active && gpuOk ? qMax(0., watts - floor.value_or(0.)) : 0.;
-    auto record = [&](QDate date, double share) {
+    auto record = [&](const QDateTime &at, double share, bool final) {
+        const auto date = at.date();
+        const auto band = QString::number(at.time().msecsSinceStartOfDay() / 900000);
         const auto key = date.toString(Qt::ISODate);
         auto day = days.value(key).toMap();
         if (system || gpuOk) {
             const QString prefix = system ? "system" : "device";
             const double power = system ? *s.systemW : watts;
             increment(day,prefix+"Wh",power*dt*share/3600.);
+            addBand(day, prefix+"Bands", band, power*dt*share/3600.);
             increment(day,prefix+"Seconds",dt*share);
             day[prefix+"Peak"] = qMax(day.value(prefix+"Peak").toDouble(),power);
-            if (comparable && date == s.at.date())
+            if (comparable && final)
                 increment(day,prefix+"Tokens",s.load->input-before->input+s.load->output-before->output);
         }
         if (!inferred) {
@@ -106,8 +119,10 @@ void Meter::add(const Reading &s) {
         }
         day["peakW"] = qMax(day["peakW"].toDouble(),gpuW + s.cpuJ.value_or(0.)/dt);
         increment(day, "seconds", dt * share);
-        if (cpuOk)
+        if (cpuOk) {
             increment(day, "cpuWh", *s.cpuJ * share / 3600.);
+            addBand(day, "bands", band, *s.cpuJ * share / 3600.);
+        }
         if (!cpuOk || !gpuOk || !comparable)
             increment(day, "partialSec", dt * share);
         if (active) {
@@ -115,23 +130,28 @@ void Meter::add(const Reading &s) {
             if (gpuOk && !floor) {
                 increment(day, "pendingWh", gpuW * dt * share / 3600.);
                 increment(day, "pendingSec", dt * share);
+                addBand(day, "pendingBands", band, gpuW * dt * share / 3600.);
                 snapshot["pending"] = true;
-            } else if (gpuOk)
+            } else if (gpuOk) {
                 increment(day, "gpuWh", gpuW * dt * share / 3600.);
+                addBand(day, "bands", band, gpuW * dt * share / 3600.);
+            }
         }
-        if (comparable && date == s.at.date()) {
+        if (comparable && final) {
             increment(day, "input", s.load->input - before->input);
             increment(day, "output", s.load->output - before->output);
         }
         days[key] = day;
     };
-    double first = 0;
-    if (start.date() != s.at.date()) {
-        first = qBound(
-            0., double(start.msecsTo(s.at.date().startOfDay(s.at.timeZone()))) / start.msecsTo(s.at), 1.);
-        record(start.date(), first);
+    // Valid readings span at most 12 seconds, so can cross just one boundary.
+    const auto boundary = start.addMSecs(900000 - start.time().msecsSinceStartOfDay() % 900000);
+    if (boundary < s.at) {
+        const double share = double(start.msecsTo(boundary)) / start.msecsTo(s.at);
+        record(start, share, false);
+        record(boundary, 1. - share, true);
+    } else {
+        record(start, 1., true);
     }
-    record(s.at.date(), 1. - first);
     Map live{{"active", active}, {"valid", comparable}, {"watts", gpuW + (cpuOk ? *s.cpuJ / dt : 0.)}};
     if (!inferred) live.remove("watts");
     if (system) live["systemW"] = *s.systemW;
@@ -150,7 +170,13 @@ struct Total {
     double peakW = 0;
     double cpu = 0, gpu = 0, pending = 0, seconds = 0, active = 0, partial = 0;
     qint64 input = 0, output = 0;
+    Map bands;
     void add(const Map &day) {
+        for (const auto *field : {"bands", "pendingBands"}) {
+            const auto values = day.value(field).toMap();
+            for (auto i = values.begin(); i != values.end(); ++i)
+                increment(bands, i.key(), i.value().toDouble());
+        }
         peakW = qMax(peakW,day.value("peakW").toDouble());
         cpu += day.value("cpuWh").toDouble();
         gpu += day.value("gpuWh").toDouble();
@@ -163,7 +189,7 @@ struct Total {
     }
     Map result() const {
         const double wh = cpu + gpu + pending;
-        Map m{{"wh", wh},         {"cpuWh", cpu},       {"gpuWh", gpu + pending}, {"seconds", seconds},
+        Map m{{"bands", bands}, {"wh", wh},         {"cpuWh", cpu},       {"gpuWh", gpu + pending}, {"seconds", seconds},
               {"active", active}, {"partial", partial}, {"pending", pending > 0}, {"input", input},
               {"output", output}};
         if (seconds > 0) m["averageW"] = wh * 3600 / seconds;

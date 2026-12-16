@@ -92,7 +92,7 @@ void Studio::refreshEnergy(const Map &record) {
                 auto days = sample.value("days").toMap();
                 for (auto it=days.begin();it!=days.end();++it) {
                     auto d=it.value().toMap();
-                    it.value()=Map{{"seconds",d.value(prefix+"Seconds")},{"cpuWh",d.value(prefix+"Wh")},
+                    it.value()=Map{{"bands",d.value(prefix+"Bands")},{"seconds",d.value(prefix+"Seconds")},{"cpuWh",d.value(prefix+"Wh")},
                                    {"peakW",d.value(prefix+"Peak")},{"input",d.value(prefix+"Tokens")}};
                 }
                 sample["days"]=days;

@@ -2,9 +2,15 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../components"
+import "../dialogs"
 
 ColumnLayout {
     id: energyPage
+    objectName: "energyPage"
+    readonly property var rates: studio.viewSettings.timeTariff || ({})
+    readonly property bool timed: !!rates.enabled
+    readonly property bool priced: timed || price != null
+    TariffDialog { id: editor }
     spacing: win.gap
     property string chosen: ""
     readonly property var meter: studio.energy || ({})
@@ -24,9 +30,22 @@ ColumnLayout {
     readonly property color cpuColor: "#3289ed"
     readonly property bool incomplete: live.cpuW == null || live.gpuW == null
     function cost(row) {
-        if (!row || !row.seconds || price == null)
+        if (!row || !row.seconds || !priced)
             return "—";
-        const rmb = row.wh * price / 1000;
+        let rmb = row.wh * price / 1000;
+        if (timed) {
+            let total = 0, low = 0;
+            const bands = row.bands || {};
+            for (const key of Object.keys(bands)) {
+                const i = Number(key);
+                total += bands[key];
+                if (rates.start < rates.end ? i >= rates.start && i < rates.end : i >= rates.start || i < rates.end)
+                    low += bands[key];
+            }
+            if (Math.abs(total - row.wh) > Math.max(1e-9, row.wh * 1e-9))
+                return "缺少分时数据";
+            rmb = ((total - low) * rates.peak + low * rates.valley) / 1000;
+        }
         if (rmb > 0 && rmb < 0.0001)
             return "< ¥0.0001";
         return "¥" + rmb.toFixed(rmb < 0.1 ? 4 : 2);
@@ -99,11 +118,19 @@ ColumnLayout {
             selected: energyPage.scope
             onPick: index => energyPage.scope = index
         }
+        Btn {
+            objectName: "editTariff"
+            kind: "soft"
+            text: energyPage.timed ? "峰谷电价 · 设置" : "峰谷电价"
+            onClicked: editor.edit(energyPage.rates)
+        }
         Caption {
-            text: "电价"
+            visible: energyPage.timed
+            text: "峰 " + energyPage.rates.peak + "   谷 " + energyPage.rates.valley + " 元/度"
         }
         Field {
             id: tariff
+            visible: !energyPage.timed
             objectName: "energyPrice"
             Accessible.name: "每度电价（元）"
             Layout.preferredWidth: 94
@@ -120,10 +147,12 @@ ColumnLayout {
                 savePrice.clicked()
         }
         Caption {
+            visible: !energyPage.timed
             text: "元 / 度"
         }
         Btn {
             id: savePrice
+            visible: !energyPage.timed
             objectName: "saveEnergyPrice"
             text: "保存"
             kind: "soft"
@@ -226,7 +255,7 @@ ColumnLayout {
                     }
                     Caption {
                         visible: !!energyPage.session.seconds
-                        text: energyPage.price == null ? energyPage.units(energyPage.session.wh || 0) : "约 " + energyPage.cost(energyPage.session)
+                        text: !energyPage.priced ? energyPage.units(energyPage.session.wh || 0) : energyPage.cost(energyPage.session)
                     }
                 }
                 Caption {
@@ -278,7 +307,7 @@ ColumnLayout {
                         text: energyPage.amount(period.totals)
                     }
                     Caption {
-                        text: energyPage.scope === 0 ? energyPage.systemLabel + " " + energyPage.amount(energyPage.systemStats[period.modelData]) + (energyPage.price == null ? "" : " · " + energyPage.cost(energyPage.systemStats[period.modelData])) : !period.totals.seconds ? "暂无采样" : energyPage.units(period.totals.wh) + (energyPage.price == null ? "" : "    ·    约 " + energyPage.cost(period.totals))
+                        text: energyPage.scope === 0 ? energyPage.systemLabel + " " + energyPage.amount(energyPage.systemStats[period.modelData]) + (!energyPage.priced ? "" : " · " + energyPage.cost(energyPage.systemStats[period.modelData])) : !period.totals.seconds ? "暂无采样" : energyPage.units(period.totals.wh) + (!energyPage.priced ? "" : "    ·    " + energyPage.cost(period.totals))
                     }
                 }
             }
@@ -383,7 +412,7 @@ ColumnLayout {
                             }
                             ToolTip.visible: pointer.hovered && day.modelData.seconds > 0
                             ToolTip.delay: 200
-                            ToolTip.text: energyPage.scope === 1 ? energyPage.systemLabel + " " + energyPage.amount(day.modelData) : "CPU   " + win.electricity(day.modelData.cpuWh) + "\nGPU   " + win.electricity(day.modelData.gpuWh) + (energyPage.price != null ? "\n预计电费   " + energyPage.cost(day.modelData) : "")
+                            ToolTip.text: energyPage.scope === 1 ? energyPage.systemLabel + " " + energyPage.amount(day.modelData) + (energyPage.priced ? "\n预计电费   " + energyPage.cost(day.modelData) : "") : "CPU   " + win.electricity(day.modelData.cpuWh) + "\nGPU   " + win.electricity(day.modelData.gpuWh) + (energyPage.priced ? "\n预计电费   " + energyPage.cost(day.modelData) : "")
                         }
                     }
                 }

@@ -80,6 +80,20 @@ class Checks : public QObject {
         QCOMPARE(check.value(0).toString(),QString("ok"));
         db.close();
     }
+    void timeBands() {
+        using namespace Energy;
+        Meter meter({{"model","m"}}, List{1.,1.,1.,1.,1.});
+        const QDateTime t(QDate(2026,3,1), QTime(21,59,59));
+        meter.add({t,0,{},{},Load{},50.});
+        meter.add({t.addSecs(4),4,4.,40.,Load{5,8},50.});
+        auto day = meter.snapshot["days"].toMap().first().toMap();
+        QCOMPARE(day["systemBands"].toMap()["87"].toDouble(),50./3600.);
+        QCOMPARE(day["systemBands"].toMap()["88"].toDouble(),150./3600.);
+        QCOMPARE(day["input"].toLongLong(),5);
+        auto all = report({meter.snapshot},"m","",t.date())["all"].toMap();
+        QCOMPARE(all["bands"].toMap()["87"].toDouble(),10./3600.);
+        QCOMPARE(all["bands"].toMap()["88"].toDouble(),30./3600.);
+    }
     void dualPower() {
         using namespace Energy;
         Meter meter({},List{2.,2.,2.,2.,2.});
@@ -159,6 +173,8 @@ class Checks : public QObject {
         const auto report1 = report({meter.snapshot, second, another}, "m", "s1", QDate(2026, 1, 1));
         auto session = report1["session"].toMap();
         QCOMPARE(session["wh"].toDouble(), 22. / 3600.);
+        QCOMPARE(session["bands"].toMap()["95"].toDouble(),11./3600.);
+        QCOMPARE(session["bands"].toMap()["0"].toDouble(),11./3600.);
         QCOMPARE(session["perMillion"].toDouble(), 22. / 3600. * 10000);
         QCOMPARE(report1["today"].toMap()["wh"].toDouble(), 22. / 3600.);
         QCOMPARE(report1["week"].toMap()["wh"].toDouble(), 44. / 3600.);
