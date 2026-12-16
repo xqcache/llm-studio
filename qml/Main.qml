@@ -29,21 +29,18 @@ ApplicationWindow {
     readonly property var sources: ["Dashboard", "Parameters", "Logs", "LibraryPage", "Discover", "Downloads", "Preferences", "ToolsPage", "EnergyPage"].concat(localChat ? ["Chat"] : [])
     readonly property bool windows: studio.capabilities.platform === "windows"
     readonly property string memoryLabel: windows ? "系统内存" : "统一内存"
-    // Parameter tabs edit independent drafts. Only ToolsPage changes the service target.
-    property string parameterTab: ""
-    readonly property string editorId: page === 1 && parameterTab ? parameterTab : engineId
-    readonly property bool editingOther: editorId !== engineId
-    readonly property var editorTool: editingOther ? toolsManager.engines.find(e => e.id === editorId) || ({}) : engine
-    readonly property var editorProfile: editingOther ? studio.profiles[editorId] || ({}) : studio.profile
+    readonly property string editorId: engineId
+    readonly property var editorTool: engine
+    readonly property var editorProfile: studio.profile
     property var drafts: ({})
     readonly property var draft: drafts[editorId] || editorProfile
-    readonly property var launchDraft: drafts[engineId] || studio.profile
+    readonly property var launchDraft: draft
     readonly property bool dirty: !!drafts[editorId]
     readonly property bool anyDirty: Object.keys(drafts).length > 0
     property bool motion: !studio.settings.reduceMotion
     property bool ready: studio.state === "running"
     property bool off: studio.state === "off"
-    readonly property bool externalService: !editingOther && ready && !studio.canPower && !!studio.profile.apiBase
+    readonly property bool externalService: ready && !studio.canPower && !!studio.profile.apiBase
     property bool has: !!studio.current.id
     property bool compact: height < 760
     property bool canModify: !studio.changing && !toolsManager.busy
@@ -79,7 +76,6 @@ ApplicationWindow {
         if (selectedKey !== key || selectedTool !== tool) {
             selectedKey = key;
             selectedTool = tool;
-            parameterTab = "";
             drafts = ({});
         } else if (drafts[tool] && Object.keys(drafts[tool]).every(k => studio.profile[k] === drafts[tool][k])) {
             const pending = Object.assign({}, drafts);
@@ -125,7 +121,7 @@ ApplicationWindow {
             return;
         const select = function() { studio.chooseTool(id); };
         if (anyDirty)
-            ask("切换推理工具", "切换后会舍弃各页签未保存的修改。", "确认切换", select);
+            ask("切换推理工具", "切换后会舍弃当前工具未保存的参数修改。", "确认切换", select);
         else
             select();
     }
@@ -143,7 +139,7 @@ ApplicationWindow {
             select();
     }
     function apply() {
-        if (editingOther || off || externalService) {
+        if (off || externalService) {
             if (studio.save(draft)) {
                 reset();
                 msg("设置已保存");
@@ -422,12 +418,6 @@ ApplicationWindow {
                     visible: win.page < 3
                     spacing: 10
                     property color stateTint: win.ready ? "#10926b" : win.off ? "#8595aa" : studio.state === "waiting" ? "#ba780e" : "#0675e7"
-                    LabelText {
-                        visible: win.editingOther
-                        text: "当前工具 · " + (win.engine.name || "")
-                        color: "#607087"
-                        font.pixelSize: 13
-                    }
                     Equalizer {
                         ink: parent.stateTint
                     }

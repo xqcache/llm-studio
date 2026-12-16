@@ -217,7 +217,7 @@ ColumnLayout {
                         text: "全部设置"
                         kind: "link"
                         glyph: "right"
-                        onClicked: { win.parameterTab = win.engineId; win.page = 1 }
+                        onClicked: win.page = 1
                     }
                 }
                 ColumnLayout {

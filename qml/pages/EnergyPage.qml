@@ -29,6 +29,22 @@ ColumnLayout {
     readonly property color gpuColor: "#0bac98"
     readonly property color cpuColor: "#3289ed"
     readonly property bool incomplete: live.cpuW == null || live.gpuW == null
+    property int currentBand: localBand()
+    readonly property bool valleyNow: timed && isValley(currentBand)
+    function localBand() {
+        const d = new Date();
+        return d.getHours() * 4 + Math.floor(d.getMinutes() / 15);
+    }
+    function isValley(i) {
+        return rates.start < rates.end ? i >= rates.start && i < rates.end : i >= rates.start || i < rates.end;
+    }
+    Timer {
+        running: energyPage.visible && energyPage.timed
+        triggeredOnStart: true
+        interval: 1000
+        repeat: true
+        onTriggered: energyPage.currentBand = energyPage.localBand()
+    }
     function cost(row) {
         if (!row || !row.seconds || !priced)
             return "—";
@@ -39,7 +55,7 @@ ColumnLayout {
             for (const key of Object.keys(bands)) {
                 const i = Number(key);
                 total += bands[key];
-                if (rates.start < rates.end ? i >= rates.start && i < rates.end : i >= rates.start || i < rates.end)
+                if (isValley(i))
                     low += bands[key];
             }
             if (Math.abs(total - row.wh) > Math.max(1e-9, row.wh * 1e-9))
@@ -95,7 +111,7 @@ ColumnLayout {
         Layout.fillWidth: true
     }
     RowLayout {
-        spacing: 10
+        spacing: energyPage.width < 900 ? 6 : 10
         Option {
             objectName: "energyModel"
             Layout.preferredWidth: boxWidth + 72
@@ -104,7 +120,7 @@ ColumnLayout {
             values: energyPage.ids
             titles: energyPage.meter.labels || []
             value: energyPage.key
-            boxWidth: Math.min(310, energyPage.width * 0.28)
+            boxWidth: Math.max(100, Math.min(310, energyPage.width * 0.28, energyPage.width - (energyPage.timed ? 625 : 535) - ratesRow.implicitWidth))
             onEdited: function (selection) {
                 energyPage.chosen = selection;
             }
@@ -113,51 +129,58 @@ ColumnLayout {
             Layout.fillWidth: true
         }
         Segment {
-            Layout.preferredWidth: 215
+            Layout.preferredWidth: energyPage.width < 900 ? 180 : 215
             labels: ["全部", energyPage.systemLabel, "推理进程"]
             selected: energyPage.scope
             onPick: index => energyPage.scope = index
         }
+        Pill {
+            objectName: "rateMode"
+            text: energyPage.timed ? "峰谷电价" : "统一电价"
+            color: energyPage.timed ? "#e5f1ff" : "#e9edf4"
+            ink: energyPage.timed ? "#0879ee" : "#53637b"
+            implicitHeight: 28
+        }
+        RowLayout {
+            id: ratesRow
+            spacing: 5
+            Caption { visible: energyPage.timed; text: "峰" }
+            LabelText {
+                objectName: "rateValue"
+                font.weight: Font.DemiBold
+                text: energyPage.timed ? energyPage.rates.peak : (energyPage.price ?? "未设置")
+            }
+            Caption { visible: energyPage.timed; text: "  谷" }
+            LabelText {
+                visible: energyPage.timed
+                font.weight: Font.DemiBold
+                text: energyPage.rates.valley ?? ""
+            }
+            Caption { visible: energyPage.priced; text: "元/度" }
+        }
+        RowLayout {
+            visible: energyPage.timed
+            spacing: 5
+            Rectangle { width: 7; height: 7; radius: 4; color: bandLabel.color }
+            Caption {
+                id: bandLabel
+                objectName: "ratePeriod"
+                text: energyPage.valleyNow ? "当前谷时" : "当前峰时"
+                color: energyPage.valleyNow ? "#098454" : "#b05a09"
+                font.weight: Font.Medium
+            }
+        }
         Btn {
             objectName: "editTariff"
-            kind: "soft"
-            text: energyPage.timed ? "峰谷电价 · 设置" : "峰谷电价"
-            onClicked: editor.edit(energyPage.rates)
-        }
-        Caption {
-            visible: energyPage.timed
-            text: "峰 " + energyPage.rates.peak + "   谷 " + energyPage.rates.valley + " 元/度"
-        }
-        Field {
-            id: tariff
-            visible: !energyPage.timed
-            objectName: "energyPrice"
-            Accessible.name: "每度电价（元）"
-            Layout.preferredWidth: 94
-            placeholderText: "未设置"
-            text: energyPage.price != null ? String(energyPage.price) : ""
-            validator: DoubleValidator {
-                bottom: 0
-                top: 10000
-                decimals: 5
-                locale: "C"
-                notation: DoubleValidator.StandardNotation
+            kind: "outline"
+            glyph: "cog"
+            text: "电价设置"
+            background: Rectangle {
+                radius: 8
+                color: parent.hovered ? "#eaf3ff" : "white"
+                border.color: parent.visualFocus ? "#0879ee" : "#bed2ed"
             }
-            onAccepted: if (savePrice.enabled)
-                savePrice.clicked()
-        }
-        Caption {
-            visible: !energyPage.timed
-            text: "元 / 度"
-        }
-        Btn {
-            id: savePrice
-            visible: !energyPage.timed
-            objectName: "saveEnergyPrice"
-            text: "保存"
-            kind: "soft"
-            enabled: tariff.acceptableInput && Number.isFinite(Number(tariff.text)) && Number(tariff.text) !== energyPage.price
-            onClicked: studio.setViewOption("pricePerKWh", Number(tariff.text))
+            onClicked: editor.edit(energyPage.rates, energyPage.price)
         }
     }
     RowLayout {

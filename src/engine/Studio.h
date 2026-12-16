@@ -56,7 +56,7 @@ class Studio : public QObject {
     QVariantMap capabilities() const;
     Q_INVOKABLE bool save(QVariantMap draft);
     Q_INVOKABLE void preferences(QString models, QString cache, bool reduced);
-    Q_INVOKABLE bool setTimeTariff(bool enabled, double peak, double valley, int start, int end);
+    Q_INVOKABLE bool setTariff(bool enabled, double flat, double peak, double valley, int start, int end);
     Q_INVOKABLE void setViewOption(const QString &name, QVariant value);
     Q_INVOKABLE void setProxy(bool tools, bool enabled);
     Q_INVOKABLE QString proxyInfo() const;

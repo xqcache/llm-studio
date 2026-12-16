@@ -22,7 +22,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: 37
         objectName: "apply"
-        text: win.editingOther || win.off || win.externalService ? "保存设置" : "应用并重启"
+        text: win.off || win.externalService ? "保存设置" : "应用并重启"
         kind: win.dirty ? "major" : "soft"
         enabled: win.canModify && win.dirty && win.has && studio.canEditProfile
         onClicked: win.apply()

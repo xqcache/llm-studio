@@ -15,8 +15,9 @@ Popup {
     property bool timed
     readonly property var times: Array.from({ length: 96 }, (_, i) =>
         String(Math.floor(i / 4)).padStart(2, "0") + ":" + String(i % 4 * 15).padStart(2, "0"))
-    function edit(rates) {
-        timed = true;
+    function edit(rates, price) {
+        timed = !!rates.enabled;
+        flat.text = price == null ? "" : String(price);
         peak.text = rates.peak == null ? "" : String(rates.peak);
         valley.text = rates.valley == null ? "" : String(rates.valley);
         start.currentIndex = rates.start ?? 88;
@@ -49,6 +50,12 @@ Popup {
                 selected: box.timed ? 1 : 0
                 onPick: index => box.timed = index === 1
             }
+        }
+        RowLayout {
+            visible: !box.timed
+            LabelText { text: "统一电价" }
+            Rate { id: flat; objectName: "energyPrice"; Accessible.name: "每度电价（元）" }
+            LabelText { text: "元 / 度" }
         }
         GridLayout {
             visible: box.timed
@@ -84,21 +91,21 @@ Popup {
             lineHeight: 1.4
             color: box.timed && start.currentIndex === end.currentIndex ? "#cb4141" : "#52637b"
             font.pixelSize: 13
-            text: !box.timed ? "切换后按统一电价估算，可在能耗统计页修改单价。"
+            text: !box.timed ? "全天按同一单价估算电费，保存后用于所有统计时段。"
                   : start.currentIndex === end.currentIndex ? "谷时开始和结束时间不能相同。"
                   : "每天 " + start.currentText + " 至 " + (start.currentIndex > end.currentIndex ? "次日 " : "")
                     + end.currentText + " 按谷价，其余时段按峰价。按本机时间和当前设置估算，缺少分时记录时仅显示电量。"
         }
         RowLayout {
             Layout.alignment: Qt.AlignRight
-            Btn { text: "取消"; onClicked: box.close() }
+            Btn { objectName: "cancelTariff"; text: "取消"; onClicked: box.close() }
             Btn {
                 objectName: "saveTariff"
                 text: "保存"
                 kind: "major"
-                enabled: !box.timed || (peak.acceptableInput && valley.acceptableInput && start.currentIndex !== end.currentIndex)
+                enabled: !box.timed ? flat.acceptableInput : (peak.acceptableInput && valley.acceptableInput && start.currentIndex !== end.currentIndex)
                 onClicked: {
-                    if (studio.setTimeTariff(box.timed, Number(peak.text), Number(valley.text), start.currentIndex, end.currentIndex))
+                    if (studio.setTariff(box.timed, Number(flat.text), Number(peak.text), Number(valley.text), start.currentIndex, end.currentIndex))
                         box.close();
                 }
             }

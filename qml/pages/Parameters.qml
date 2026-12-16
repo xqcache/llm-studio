@@ -4,19 +4,10 @@ import "../components"
 
 ColumnLayout {
     spacing: win.gap
-    RowLayout {
-        PanelTitle {
-            Layout.fillWidth: true
-            text: win.has ? (win.editorTool.name || "未接入的工具") + "  ·  " + studio.current.family + "  ·  " + studio.current.quant : "尚未选择模型"
-        }
-        Segment {
-            objectName: "profileTool"
-            visible: toolsManager.engines.length > 1
-            Layout.preferredWidth: 335
-            labels: toolsManager.engines.map(e => e.name)
-            selected: Math.max(0, toolsManager.engines.findIndex(e => e.id === win.editorId))
-            onPick: index => win.parameterTab = toolsManager.engines[index].id
-        }
+    PanelTitle {
+        objectName: "currentEngineTitle"
+        Layout.fillWidth: true
+        text: (win.engine.name || win.engineId) + "  ·  " + (win.has ? studio.current.family + "  ·  " + studio.current.quant : "尚未选择模型")
     }
     RowLayout {
         Layout.fillWidth: true
@@ -133,7 +124,7 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 LabelText {
-                    text: win.externalService ? "已连接外部服务，可调整回复上限和温度" : win.editingOther ? "仅保存 " + win.editorTool.name + " 参数，不切换当前工具" : "按模型保存当前推理工具的启动配置"
+                    text: win.externalService ? "已连接外部服务，可调整回复上限和温度" : "按模型保存当前推理工具的启动配置"
                     font.weight: Font.Medium
                 }
                 Btn {

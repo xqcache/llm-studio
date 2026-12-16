@@ -311,10 +311,9 @@ class StudioUi : public QObject {
         QTest::qWait(250);
         auto *current = window->findChild<QQuickItem *>("modelWatts");
         auto *total = window->findChild<QQuickItem *>("sessionEnergy");
-        auto *price = window->findChild<QQuickItem *>("energyPrice");
-        auto *save = window->findChild<QQuickItem *>("saveEnergyPrice");
+        auto *edit = window->findChild<QQuickItem *>("editTariff");
         auto *trend = window->findChild<QQuickItem *>("energyTrend");
-        QVERIFY(current && total && price && save && trend && trend->height() >= 132);
+        QVERIFY(current && total && edit && trend && trend->height() >= 132);
         QCOMPARE(current->property("text").toString(), QString("—"));
         QCOMPARE(total->property("text").toString(), QString("28.40 Wh"));
         auto *choice = window->findChild<QQuickItem *>("energyModelChoice");
@@ -338,6 +337,11 @@ class StudioUi : public QObject {
         }
         click(selected);
         QTRY_VERIFY(!choice->property("down").toBool());
+        click(edit);
+        QTest::qWait(230);
+        auto *price = findVisual(window->contentItem(),"energyPrice");
+        auto *save = findVisual(window->contentItem(),"saveTariff");
+        QVERIFY(price && price->isVisible() && save);
         QVERIFY(price->setProperty("text", "0.6"));
         click(save);
         QTRY_COMPARE(read("config/interface.json")["pricePerKWh"].toDouble(), 0.6);
@@ -375,6 +379,18 @@ class StudioUi : public QObject {
         QTest::qWait(250);
         press("editTariff");
         QTest::qWait(250);
+        auto *dialog=w->findChild<QObject *>("tariffDialog");
+        QVERIFY(dialog && !dialog->property("timed").toBool());
+        QVERIFY(item("energyPrice")->isVisible());
+        item("energyPrice")->setProperty("text","0.27");
+        press("saveTariff");
+        QTest::qWait(150);
+        QCOMPARE(item("rateValue")->property("text").toString(),QString("0.27"));
+        shot("unified");
+        press("editTariff");
+        QTest::qWait(230);
+        QVERIFY(dialog->setProperty("timed",true));
+        QTest::qWait(80);
         QVERIFY(item("peakPrice") && item("valleyPrice"));
         QVERIFY(!item("saveTariff")->isEnabled());
         item("peakPrice")->setProperty("text","0.8");
@@ -385,6 +401,21 @@ class StudioUi : public QObject {
         QTRY_VERIFY(read("config/interface.json")["timeTariff"].toMap()["enabled"].toBool());
         auto *page=item("energyPage");
         QVERIFY(page);
+        w->resize(1060,710);
+        QTest::qWait(180);
+        shot("timed");
+        QCOMPARE(item("rateMode")->property("text").toString(),QString("峰谷电价"));
+        page->setProperty("currentBand",88);
+        QVERIFY(page->property("valleyNow").toBool());
+        page->setProperty("currentBand",32);
+        QVERIFY(!page->property("valleyNow").toBool());
+        press("editTariff");
+        QTest::qWait(230);
+        QVERIFY(dialog->property("timed").toBool());
+        dialog->setProperty("timed",false);
+        QCOMPARE(item("energyPrice")->property("text").toString(),QString("0.27"));
+        press("cancelTariff");
+        QVERIFY(page->property("timed").toBool());
         QVariant cost;
         auto calculate=[&](Map bands){
             QVariant input=Map{{"seconds",60},{"wh",2000.},{"bands",bands}};
@@ -394,13 +425,13 @@ class StudioUi : public QObject {
         QCOMPARE(cost.toString(),QString("¥1.10"));
         calculate({});
         QCOMPARE(cost.toString(),QString("缺少分时数据"));
-        QVERIFY(!view.studio.setTimeTariff(true,1.,.5,4,4));
+        QVERIFY(!view.studio.setTariff(true,0,1.,.5,4,4));
         TestWindow reopened;
         QCOMPARE(reopened.studio.property("viewSettings").toMap()["timeTariff"].toMap()["start"].toInt(),88);
-        QVERIFY(view.studio.setTimeTariff(true,1.,0.,32,88));
+        QVERIFY(view.studio.setTariff(true,0,1.,0.,32,88));
         calculate({{"32",1500},{"88",500}});
         QCOMPARE(cost.toString(),QString("¥0.50"));
-        QVERIFY(view.studio.setTimeTariff(false,0,0,0,0));
+        QVERIFY(view.studio.setTariff(false,0.6,0,0,0,0));
         view.studio.setViewOption("pricePerKWh",0.6);
         calculate({});
         QCOMPARE(cost.toString(),QString("¥1.20"));
@@ -531,12 +562,21 @@ class StudioUi : public QObject {
         QTRY_VERIFY(root->findChild<QObject *>("localChat"));
         QVERIFY(view.studio.chat());
         root->setProperty("page",1);
-        root->setProperty("parameterTab","llama");
-        QTRY_COMPARE(root->property("editorId").toString(),QString("llama"));
+        QTRY_VERIFY(root->findChild<QObject *>("currentEngineTitle"));
+        QVERIFY(!root->findChild<QObject *>("profileTool"));
+        QCOMPARE(root->property("editorId"),root->property("engineId"));
+        const auto original = settings();
+        auto restore = qScopeGuard([&] { write("config/settings.json",original); });
+        view.studio.chooseTool("llama");
+        QTRY_COMPARE(root->property("engineId").toString(),QString("llama"));
         QTRY_COMPARE(root->property("draft").toMap().value("engine").toString(),QString("llama"));
-        QCOMPARE(root->property("engineId").toString(),QString("splash"));
+        QVERIFY(!findVisual(root->contentItem(),"profile_sparseKvMemory"));
         root->setProperty("page",0);
+        view.studio.chooseTool("splash");
+        root->setProperty("page",1);
         QTRY_COMPARE(root->property("editorId").toString(),QString("splash"));
+        QTRY_VERIFY(findVisual(root->contentItem(),"profile_sparseKvMemory"));
+        QVERIFY(!root->findChild<QObject *>("profileTool"));
     }
     void stoppedCachePanel() {
 #ifndef Q_OS_MACOS

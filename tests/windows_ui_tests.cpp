@@ -62,12 +62,8 @@ class WindowsUiTest : public QObject {
         QCOMPARE(root->property("page").toInt(), 0);
         QCOMPARE(root->property("engineId").toString(), "strata");
         root->setProperty("page", 1);
-        auto *selector = root->findChild<QObject *>("profileTool");
-        QVERIFY(selector);
-        QVERIFY(QMetaObject::invokeMethod(selector, "pick", Q_ARG(int, 2)));
-        QCOMPARE(root->property("editorId").toString(), "llama");
-        QCOMPARE(root->property("engineId").toString(), "strata");
-        QVERIFY(QMetaObject::invokeMethod(root, "edit", Q_ARG(QVariant, QVariant("modelId")), Q_ARG(QVariant, QVariant(""))));
+        QVERIFY(!root->findChild<QObject *>("profileTool"));
+        QCOMPARE(root->property("editorId").toString(), "strata");
         auto *power = root->findChild<QObject *>("power");
         QVERIFY(power);
         QTRY_VERIFY_WITH_TIMEOUT(studio.property("detail").toString().contains("无法连接"), 15000);
@@ -82,8 +78,8 @@ class WindowsUiTest : public QObject {
         });
         QVERIFY(studio.canRestart());
         QCOMPARE(root->property("engineId").toString(), "strata");
-        QCOMPARE(root->property("editorId").toString(), "llama");
-        QVERIFY(root->property("dirty").toBool());
+        QCOMPARE(root->property("editorId").toString(), "strata");
+        QVERIFY(!root->property("dirty").toBool());
         root->setProperty("page", 7);
         for (const auto &spec : Registry::tools) {
             auto *install = toolButton(qobject_cast<QQuickWindow *>(root)->contentItem(), "installTool_" + spec.id);
@@ -276,7 +272,7 @@ class WindowsUiTest : public QObject {
         create("engines/atomic-engine/strata-poly.exe");
         expectError("仅支持文本");
         root->setProperty("page", 1);
-        auto *selector = root->findChild<QObject *>("profileTool");
+        QVERIFY(!root->findChild<QObject *>("profileTool"));
         for (const auto &key : {QString("modelId"), QString("port"), QString("maxContext")}) {
             QVERIFY(QMetaObject::invokeMethod(root, "edit", Q_ARG(QVariant, QVariant(key)), Q_ARG(QVariant, QVariant(""))));
             expectError(key == "port" ? "本地端口" : key == "maxContext" ? "上下文" : "模型 ID");
@@ -285,7 +281,6 @@ class WindowsUiTest : public QObject {
         QCOMPARE(failures.count(), 5);
         QVERIFY(!QFileInfo::exists(workspace.filePath("config/windows-inference.json")));
         QVERIFY(!QFileInfo::exists(Data::path("run/studio-windows/atomic.lock")));
-        QVERIFY(selector);
         auto draft = studio.property("profile").toMap();
         QCOMPARE(draft.value("vramReserve").toString(), "1024");
         draft["vramReserve"] = "2048";
@@ -297,7 +292,6 @@ class WindowsUiTest : public QObject {
         QVERIFY(args.contains("--no-draft"));
         QCOMPARE(args.value(args.indexOf("--threads") + 1), "8");
         QCOMPARE(args.value(args.indexOf("--vram-reserve-mib") + 1), "2048");
-        QVERIFY(QMetaObject::invokeMethod(selector, "pick", Q_ARG(int, 2)));
         QCOMPARE(root->property("engineId").toString(), "atomic");
         draft = studio.profiles().value("llama").toMap();
         QCOMPARE(draft.value("engine").toString(), "llama");
@@ -315,9 +309,8 @@ class WindowsUiTest : public QObject {
         QCOMPARE(server.value(server.indexOf("--ctx-size") + 1), "524288");
         QCOMPARE(server.value(server.indexOf("--mmproj") + 1), "mmproj");
         QVERIFY(!server.contains("--vram-reserve-mib"));
-        QVERIFY(QMetaObject::invokeMethod(selector, "pick", Q_ARG(int, 1)));
         QCOMPARE(root->property("engineId").toString(), "atomic");
-        QCOMPARE(root->property("editorId").toString(), "strata");
+        QCOMPARE(root->property("editorId").toString(), "atomic");
         draft = studio.profiles().value("strata").toMap();
         QCOMPARE(draft.value("engine").toString(), "strata");
         QVERIFY(!draft.contains("threads"));
@@ -344,29 +337,20 @@ class WindowsUiTest : public QObject {
         QCOMPARE(power->property("text").toString(), "启动服务");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         root->setProperty("page", 1);
-        selector = root->findChild<QObject *>("profileTool");
-        QVERIFY(selector);
+        QVERIFY(!root->findChild<QObject *>("profileTool"));
         draft["strataKv"] = "fp16";
         draft["modelId"] = "strata-service";
         draft["temperature"] = "0.2";
         QVERIFY(studio.save(draft));
         QCOMPARE(LocalBackend::configured().at(1).parameters.value("strataKv").toString(), "fp16");
-        for (int tab : {2, 1, 0}) {
-            QVERIFY(QMetaObject::invokeMethod(selector, "pick", Q_ARG(int, tab)));
-            QCOMPARE(root->property("editorId").toString(), Registry::tools[tab].id);
-            QCOMPARE(root->property("engineId").toString(), "strata");
-            QCOMPARE(Data::settings().value("activeTool").toString(), "strata");
-            QVERIFY(power->property("enabled").toBool());
-        }
-        QVERIFY(QMetaObject::invokeMethod(root, "edit", Q_ARG(QVariant, QVariant("threads")), Q_ARG(QVariant, QVariant("16"))));
+        QCOMPARE(root->property("editorId").toString(), "strata");
+        QCOMPARE(Data::settings().value("activeTool").toString(), "strata");
+        QVERIFY(QMetaObject::invokeMethod(root, "edit", Q_ARG(QVariant, QVariant("temperature")), Q_ARG(QVariant, QVariant("0.7"))));
         QVERIFY(root->property("dirty").toBool());
-        auto edited = root->property("draft").value<QJSValue>().toVariant().toMap();
-        QCOMPARE(edited.value("engine").toString(), "atomic");
-        QCOMPARE(edited.value("threads").toString(), "16");
         QVERIFY(QMetaObject::invokeMethod(root, "apply"));
         QVERIFY(!root->property("dirty").toBool());
-        QCOMPARE(studio.property("profile").toMap().value("modelId").toString(), "strata-service");
-        QCOMPARE(studio.profiles().value("atomic").toMap().value("threads").toString(), "16");
+        QCOMPARE(studio.property("profile").toMap().value("temperature").toString(), "0.7");
+        QCOMPARE(studio.profiles().value("atomic").toMap().value("threads").toString(), "8");
         root->setProperty("page", 0);
         QCOMPARE(root->property("editorId").toString(), "strata");
         QVERIFY(power->property("enabled").toBool());
@@ -386,7 +370,7 @@ class WindowsUiTest : public QObject {
         QCOMPARE(failures.count(), 6);
         QVERIFY(occupied.isListening());
         root->setProperty("page", 1);
-        QCOMPARE(root->property("editorId").toString(), "atomic");
+        QCOMPARE(root->property("editorId").toString(), "strata");
         draft = studio.profiles().value("atomic").toMap();
         QCOMPARE(draft.value("port").toInt(), 18761);
         QCOMPARE(draft.value("vramReserve").toString(), "2048");
@@ -469,13 +453,11 @@ class WindowsUiTest : public QObject {
         QVERIFY(!studio.canPower());
         QVERIFY(!studio.canRestart());
         root->setProperty("page", 1);
-        auto *tabs = root->findChild<QObject *>("profileTool");
-        QVERIFY(tabs);
-        QVERIFY(QMetaObject::invokeMethod(tabs, "pick", Q_ARG(int, 1)));
-        QCOMPARE(root->property("editorId").toString(), "strata");
+        QVERIFY(!root->findChild<QObject *>("profileTool"));
+        QCOMPARE(root->property("editorId").toString(), "atomic");
         QVERIFY(QMetaObject::invokeMethod(root, "edit", Q_ARG(QVariant, QVariant("temperature")), Q_ARG(QVariant, QVariant("0.7"))));
         QVERIFY(QMetaObject::invokeMethod(root, "apply"));
-        QCOMPARE(studio.profiles().value("strata").toMap().value("temperature").toString(), "0.7");
+        QCOMPARE(studio.property("profile").toMap().value("temperature").toString(), "0.7");
         QCOMPARE(root->property("engineId").toString(), "atomic");
         QVERIFY(studio.chat()->property("ready").toBool());
         QVERIFY(!studio.canPower());
@@ -523,7 +505,7 @@ class WindowsUiTest : public QObject {
         QCOMPARE(QJsonDocument::fromJson(requestBody).object().value("model").toString(), QString("test-atomic"));
         QVERIFY(requestBody.contains(QByteArray("你好")));
         QCOMPARE(QJsonDocument::fromJson(requestBody).object().value("max_tokens").toInt(), 2048);
-        QCOMPARE(QJsonDocument::fromJson(requestBody).object().value("temperature").toDouble(), .5);
+        QCOMPARE(QJsonDocument::fromJson(requestBody).object().value("temperature").toDouble(), .7);
         QVERIFY(QMetaObject::invokeMethod(studio.chat(), "cancel"));
         QTRY_VERIFY(disconnected);
         QCOMPARE(studio.chat()->property("result").toString(), QString("已取消生成"));
