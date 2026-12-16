@@ -28,35 +28,11 @@ RowLayout {
             }
         }
     }
-    Canvas {
-        id: chart
+    PowerCurve {
         Layout.fillWidth: true
         Layout.preferredHeight: 32
-        property var points: strip.dataSet.series || []
-        onPointsChanged: requestPaint()
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.reset()
-            const field = strip.partial ? "systemGpuW" : "systemW"
-            let max = 1
-            for (const p of points) max = Math.max(max, p[field] || 0, p.watts || 0)
-            for (const key of [field, "watts"]) {
-                ctx.beginPath()
-                ctx.strokeStyle = key === field ? "#3289ed" : "#0bac98"
-                ctx.lineWidth = 1.8
-                let move = true
-                for (let i=0; i<points.length; ++i) {
-                    const v = points[i][key]
-                    if (v == null) { move=true; continue }
-                    const x = i*width/Math.max(1,points.length-1)
-                    const y = height-2-v*(height-4)/max
-                    if (move) ctx.moveTo(x,y)
-                    else ctx.lineTo(x,y)
-                    move=false
-                }
-                ctx.stroke()
-            }
-        }
+        points: strip.dataSet.series || []
+        field: strip.partial ? "systemGpuW" : "systemW"
     }
     Btn {
         objectName: "powerSummary"

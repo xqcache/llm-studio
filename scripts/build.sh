@@ -7,8 +7,8 @@ cmake --preset macos -DCMAKE_PREFIX_PATH="$qt"
 cmake --build --preset macos --parallel 6
 ctest --preset macos
 app='LLM Studio.app'
-stage=$(mktemp -d "$root/build/package.XXXXXX")
-/usr/bin/ditto "$root/build/llm-studio/dist/$app" "$stage/$app"
+stage=$(mktemp -d "$root/build/.cmake/package.XXXXXX")
+/usr/bin/ditto "$root/build/release/$app" "$stage/$app"
 sh ./scripts/smoke.sh "$stage/$app" "$stage/smoke"
 mkdir -p "$root/bin"
 if [ -e "$root/bin/$app" ]; then

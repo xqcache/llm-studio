@@ -106,7 +106,7 @@ Splash 适配器使用本机日志中的 Done 和 Cancelled 行，按请求结�
 
 Windows 服务托管进程每两秒采样。CPU 采用 EMI 的 CPU 能耗与作业 CPU 时间占比估算，GPU 采用 NVIDIA GPU 0 的 NVML 板卡功率和推理活跃区间，其他负载和多卡配置会影响结果。无法读取的分项不补零。旧版记录仅用于推理统计。
 
-在「运行总览」点击闪电图标或直接打开「能耗统计」。选择模型可查看本次或上次服务、今日、本周、本月、今年的累计用电和近七天的用电趋势。电价按元/度填写并保存到 `config/interface.json`。默认按统一电价估算，未设置时只显示电量。工具栏显示已保存的计费方式、单价和峰谷模式下的当前时段。点击「电价设置」可修改统一单价，或选择「峰谷电价」并填写峰价、谷价和每日谷时段，时间按本机时钟以 15 分钟为单位选择，允许跨午夜，其他时间按峰价。初始谷时段示例为 22:00 至次日 08:00，请按当地电价调整。切换模式保留两套设置。分时电量随能耗记录写入 SQLite，按当前设置重算。无分时记录的电量不计入峰谷费用。1 度 = 1 kWh = 1000 Wh。
+在「运行总览」点击闪电图标或直接打开「能耗统计」。选择模型可查看本次或上次服务、今日、本周、本月、今年的累计用电和近七天的用电趋势。图表可在每日用电量和电费之间切换，电费按当前电价计算。周期卡片按整机电费、整机功耗、推理电费、推理功耗排列，功耗行显示累计用电量，悬停查看采样期间平均功率。蓝绿横条对比同一周期的整机和推理数据。电价按元/度填写并保存到 `config/interface.json`。默认按统一电价估算，未设置时只显示电量。工具栏显示已保存的计费方式、单价和峰谷模式下的当前时段。点击「电价设置」可修改统一单价，或选择「峰谷电价」并填写峰价、谷价和每日谷时段，时间按本机时钟以 15 分钟为单位选择，允许跨午夜，其他时间按峰价。初始谷时段示例为 22:00 至次日 08:00，请按当地电价调整。切换模式保留两套设置。分时电量随能耗记录写入 SQLite，按当前设置重算。无分时记录的电量不计入峰谷费用。1 度 = 1 kWh = 1000 Wh。
 
 macOS 应用内的 `llm-energy` 随受管服务运行，无需管理员权限。它每两秒核对进程身份，读取 CPU 进程树能量计数、整机 GPU 能量计数和本机服务的推理状态。关闭界面后继续采样，仅降低写盘频率，服务结束后退出。记录按模型和服务实例存储，保存每日累计、最新状态和写盘时的有效功率读数。以前未采样的时段和休眠间隔无法补计。
 
@@ -150,7 +150,7 @@ cd ~/LLM/llm-studio
 cmake --workflow --preset macos-app
 ```
 
-产物位于 `~/LLM/build/llm-studio-app/dist/LLM Studio.app`，包含 Qt 运行库、QML、SQLite 驱动和 llm-energy。工作流使用两个编译任务，完成本机临时签名和静态验签，不运行测试，不启动应用，也不替换 bin 中的版本。已配置的 macOS 构建目录也可用 `cmake --build <构建目录> --target macos_app` 在其 dist 下生成应用。
+产物位于 `~/LLM/build/release/LLM Studio.app`，包含 Qt 运行库、QML、SQLite 驱动和 llm-energy。工作流使用两个编译任务，完成本机临时签名和静态验签，不运行测试，不启动应用，也不替换 bin 中的版本。中间文件位于 `~/LLM/build/.cmake`，增量打包可用 `cmake --build ../build/.cmake --target macos_app`。
 
 以下为包含测试和安装到 bin 的完整流程。构建脚本负责 GUI、Qt 运行库、签名和测试，保留现有引擎、模型和配置。可用 `QT_ROOT` 指定其他兼容的 Qt 安装目录。
 
@@ -159,7 +159,7 @@ cd ~/LLM/llm-studio
 sh scripts/build.sh
 python3 -B tests/test_mac_tools.py -v
 python3 -B tests/test_controller.py -v
-../build/llm-studio/network_checks -v1
+../build/.cmake/network_checks -v1
 ../splash/python/bin/python3 -B -s ../splash/splash-control.py check
 ```
 

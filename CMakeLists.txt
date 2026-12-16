@@ -44,9 +44,14 @@ if(APPLE)
     set_target_properties(energy_meter PROPERTIES OUTPUT_NAME "llm-energy" MACOSX_BUNDLE FALSE)
     target_include_directories(energy_meter PRIVATE src)
     target_link_libraries(energy_meter PRIVATE Qt6::Core Qt6::Network "-framework CoreFoundation")
-    add_dependencies(studio energy_meter)
+    # The build-tree app can also be opened directly from Finder.
+    add_custom_target(studio_meter
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:studio>"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:energy_meter>" "$<TARGET_FILE_DIR:studio>/llm-energy"
+        DEPENDS energy_meter VERBATIM)
+    add_dependencies(studio studio_meter)
     # Deploy a fresh bundle separately from the linker output and installed app.
-    set(studio_dist "${CMAKE_CURRENT_BINARY_DIR}/dist")
+    set(studio_dist "${CMAKE_CURRENT_BINARY_DIR}/release" CACHE PATH "Packaged macOS application directory")
     set(studio_package "${studio_dist}/LLM Studio.app/Contents/MacOS/LLM Studio")
     set(package_script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/package-macos.sh")
     get_filename_component(studio_qt_root "${Qt6_DIR}/../../.." ABSOLUTE)

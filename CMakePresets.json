@@ -76,12 +76,15 @@
     {
       "name": "macos",
       "inherits": "macos-rel",
-      "binaryDir": "${sourceDir}/../build/llm-studio"
+      "binaryDir": "${sourceDir}/../build/.cmake",
+      "cacheVariables": {
+        "studio_dist": "${sourceDir}/../build/release",
+        "BUILD_TESTING": "ON"
+      }
     },
     {
       "name": "macos-app",
-      "inherits": "macos-rel",
-      "binaryDir": "${sourceDir}/../build/llm-studio-app",
+      "inherits": "macos",
       "cacheVariables": {
         "BUILD_TESTING": "OFF"
       }

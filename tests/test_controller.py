@@ -176,7 +176,7 @@ if __name__ == '__main__':
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
 
     def test_meter_lifecycle(self):
-        binary = Path(os.getenv("LLM_STUDIO_TEST_METER", SOURCE.parent / "build/llm-studio/llm-energy"))
+        binary = Path(os.getenv("LLM_STUDIO_TEST_METER", SOURCE.parent / "build/.cmake/llm-energy"))
         if not binary.is_file():
             self.skipTest("Build llm-energy first")
         # The meter rejects a process whose executable is outside this installation.

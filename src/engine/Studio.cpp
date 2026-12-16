@@ -353,7 +353,7 @@ void Studio::setViewOption(const QString &name, QVariant value) {
         if (minutes != 1 && minutes != 5 && minutes != 60)
             return;
         value = minutes;
-    } else if (name == "chartPrefill" || name == "logWarningsOnly" || name == "followLogs") {
+    } else if (name == "energyCostChart" || name == "chartPrefill" || name == "logWarningsOnly" || name == "followLogs") {
         value = value.toBool();
     } else
         return;

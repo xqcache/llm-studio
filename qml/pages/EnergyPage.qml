@@ -45,9 +45,21 @@ ColumnLayout {
         repeat: true
         onTriggered: energyPage.currentBand = energyPage.localBand()
     }
-    function cost(row) {
+    readonly property bool showCost: !!studio.viewSettings.energyCostChart
+    readonly property var channels: scope === 0 ? [0, 1] : [scope - 1]
+    function trendValue(row) {
+        return showCost ? bill(row).value : row?.wh;
+    }
+    readonly property real trendMax: {
+        let peak = 0;
+        for (const channel of channels)
+            for (const row of (channel ? toolStats : systemStats).bars || [])
+                peak = Math.max(peak, trendValue(row) || 0);
+        return peak;
+    }
+    function bill(row) {
         if (!row || !row.seconds || !priced)
-            return "—";
+            return { value: null, label: "—" };
         let partial = false;
         let rmb = row.wh * price / 1000;
         if (timed) {
@@ -61,13 +73,14 @@ ColumnLayout {
             }
             partial = Math.abs(total - row.wh) > Math.max(1e-9, row.wh * 1e-9);
             if (partial && !total)
-                return "缺少分时数据";
+                return { value: null, label: "缺少分时数据" };
             rmb = ((total - low) * rates.peak + low * rates.valley) / 1000;
         }
-        if (rmb > 0 && rmb < 0.0001)
-            return "< ¥0.0001" + (partial ? "*" : "");
-        return "¥" + rmb.toFixed(rmb < 0.1 ? 4 : 2) + (partial ? "*" : "");
+        const label = rmb > 0 && rmb < 0.0001 ? "< ¥0.0001" : "¥" + rmb.toFixed(rmb < 0.1 ? 4 : 2);
+        return { value: rmb, label: label + (partial ? "*" : "") };
     }
+    function cost(row) { return bill(row).label; }
+    function trendLabel(row) { return showCost ? cost(row) : amount(row); }
     function units(wh) {
         if (wh > 0 && wh < 0.01)
             return "< 0.00001 度";
@@ -80,6 +93,7 @@ ColumnLayout {
         return (sec >= 3600 ? Math.floor(sec / 3600) + " 小时 " : "") + Math.floor(sec % 3600 / 60) + " 分钟";
     }
     function watts(value) {
+        if (value > 0 && value < 0.01) return "< 0.01 W";
         return value == null ? "—" : Number(value).toFixed(value < 1 ? 2 : 1) + " W";
     }
     function amount(row) {
@@ -212,46 +226,40 @@ ColumnLayout {
                     }
                 }
                 RowLayout {
-                    Layout.fillHeight: true
-                    spacing: 32
-                    ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 18
+                    Series { visible: energyPage.scope !== 2; ink: energyPage.cpuColor; name: "整机" }
+                    Metric {
                         visible: energyPage.scope !== 2
-                        Caption { text: energyPage.systemLabel }
-                        Metric {
-                            color: energyPage.cpuColor
-                            font.pixelSize: win.compact ? 21 : 25
-                            text: energyPage.watts(energyPage.meter.live?.systemW)
-                        }
+                        color: energyPage.cpuColor
+                        font.pixelSize: win.compact ? 20 : 24
+                        text: energyPage.watts(energyPage.meter.live?.systemW)
                     }
-                    ColumnLayout {
+                    Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; name: "推理" }
+                    Metric {
                         visible: energyPage.scope !== 1
-                        Caption { text: "推理工具 · 估算" }
-                        Metric {
-                            objectName: "modelWatts"
-                            font.pixelSize: win.compact ? 21 : 25
-                            text: energyPage.watts(energyPage.live.watts)
-                            color: "#058c7d"
-                        }
+                        objectName: "modelWatts"
+                        font.pixelSize: win.compact ? 20 : 24
+                        text: energyPage.watts(energyPage.live.watts)
+                        color: "#058c7d"
                     }
                 }
-                RowLayout {
-                    visible: energyPage.scope !== 1
-                    spacing: 18
-                    Series {
-                        ink: energyPage.cpuColor
-                        name: "CPU   " + energyPage.watts(energyPage.live.cpuW)
-                    }
-                    Series {
-                        ink: energyPage.gpuColor
-                        name: (energyPage.incremental ? "整机 GPU   " : "GPU   ") + energyPage.watts(energyPage.incremental ? energyPage.live.systemGpuW : energyPage.live.gpuW)
-                    }
+                PowerCurve {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    points: energyPage.meter.series || []
+                    machine: energyPage.scope !== 2
+                    inference: energyPage.scope !== 1 && energyPage.current
+                    HoverHandler { id: curveHover }
+                    ToolTip.visible: curveHover.hovered
+                    ToolTip.text: "CPU  " + energyPage.watts(energyPage.live.cpuW) + "    整机 GPU  " + energyPage.watts(energyPage.live.systemGpuW)
+                        + "\n推理优先按整机功率减去启动前 60 秒的空闲中位数估算，其他应用也会影响结果。"
                 }
                 Caption {
-                    Layout.fillWidth: true
-                    text: energyPage.meter.live?.systemW == null ? "整机读数不可用，推理按可用分项估算"
-                        : !energyPage.current || energyPage.scope === 1 ? "整机用电不受模型启停影响"
-                        : energyPage.incremental ? "整机空闲基线  " + energyPage.watts(energyPage.live.systemBaselineW) + "    ·    按整机增量估算"
-                        : "无可用启动前基线，按 CPU 和 GPU 估算"
+                    visible: energyPage.current && energyPage.scope !== 1
+                    font.pixelSize: 12
+                    text: energyPage.incremental ? "空闲基线  " + energyPage.watts(energyPage.live.systemBaselineW)
+                        : energyPage.live.watts != null ? "CPU + GPU 估算" : "等待采样"
                 }
             }
         }
@@ -300,7 +308,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: false
-        Layout.preferredHeight: win.compact ? 108 : 123
+        Layout.preferredHeight: win.compact ? 138 : 158
         spacing: win.gap
         Repeater {
             model: ["today", "week", "month", "year"]
@@ -318,7 +326,7 @@ ColumnLayout {
                     spacing: 2
                     RowLayout {
                         Caption {
-                            text: ["今日", "本周", "本月", "今年"][period.index] + " · " + (energyPage.scope === 1 ? energyPage.systemLabel : "推理")
+                            text: ["今日", "本周", "本月", "今年"][period.index]
                         }
                         Item {
                             Layout.fillWidth: true
@@ -327,33 +335,58 @@ ColumnLayout {
                             visible: period.totals.pending || period.totals.partial > 0
                             font.pixelSize: 12
                             color: "#ae6d1d"
-                            text: period.totals.pending ? "含待校准数据" : "部分时段采样不全"
+                            text: period.totals.pending ? "待校准" : "采样不全"
                         }
                     }
-                    Metric {
-                        Layout.fillHeight: true
-                        font.pixelSize: win.compact ? 21 : 24
-                        text: energyPage.amount(period.totals)
-                    }
                     Repeater {
-                        model: energyPage.scope === 0 ? ["整机电费","推理工具电费"] :
-                               energyPage.scope === 1 ? ["整机电费"] : ["推理工具电费"]
+                        model: energyPage.scope === 0 ? [0, 1, 2, 3] : energyPage.scope === 1 ? [0, 1] : [2, 3]
                         RowLayout {
-                            id: costRow
-                            required property string modelData
-                            readonly property bool system: modelData === "整机电费"
+                            id: metricRow
+                            required property int modelData
+                            readonly property bool system: modelData < 2
+                            readonly property bool power: modelData % 2 === 1
                             readonly property var row: (system ? energyPage.systemStats : energyPage.toolStats)[period.modelData]
                             Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 6
                             Caption {
-                                text: costRow.modelData
-                                font.pixelSize: 12
-                                color: parent.system ? "#1673d8" : "#058c7d"
+                                text: ["整机电费", "整机功耗", "推理电费", "推理功耗"][metricRow.modelData]
+                                font.pixelSize: win.compact ? 12 : 13
+                                color: metricRow.system ? "#1673d8" : "#058c7d"
                             }
-                            Item { Layout.fillWidth: true }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 12
+                                implicitHeight: 6
+                                radius: 3
+                                color: "#edf2f7"
+                                readonly property real ratio: {
+                                    const metric = r => metricRow.power ? r?.wh : energyPage.bill(r).value;
+                                    const key = period.modelData;
+                                    const max = Math.max(metric(energyPage.systemStats[key]) || 0, metric(energyPage.toolStats[key]) || 0);
+                                    return max ? (metric(metricRow.row) || 0) / max : 0;
+                                }
+                                Rectangle {
+                                    width: parent.width * parent.ratio
+                                    height: parent.height
+                                    radius: 3
+                                    color: metricRow.system ? energyPage.cpuColor : energyPage.gpuColor
+                                }
+                            }
                             LabelText {
-                                font.pixelSize: 12
-                                font.weight: Font.Medium
-                                text: !energyPage.priced ? "未设电价" : energyPage.cost(parent.row)
+                                Layout.preferredWidth: win.compact ? 76 : 85
+                                horizontalAlignment: Text.AlignRight
+                                font.pixelSize: win.compact ? 12 : 13
+                                minimumPixelSize: 10
+                                fontSizeMode: Text.HorizontalFit
+                                font.weight: metricRow.power ? Font.Normal : Font.DemiBold
+                                text: metricRow.power ? (metricRow.row?.seconds
+                                    ? energyPage.amount(metricRow.row) : "—")
+                                    : !energyPage.priced ? "未设电价" : energyPage.cost(metricRow.row)
+                                HoverHandler { id: metricHover }
+                                ToolTip.visible: metricHover.hovered
+                                ToolTip.text: metricRow.power ? "平均功率  " + energyPage.watts(metricRow.row?.averageW)
+                                    : "整机已含推理电费，两项不可相加。* 仅计有分时记录的电量。"
                             }
                         }
                     }
@@ -374,88 +407,104 @@ ColumnLayout {
             RowLayout {
                 spacing: 17
                 PanelTitle {
-                    text: (energyPage.scope === 1 ? energyPage.systemLabel : "推理") + " · 近 7 天用电"
+                    text: "近 7 天"
+                }
+                Segment {
+                    objectName: "trendMode"
+                    Layout.preferredWidth: 132
+                    Layout.preferredHeight: 28
+                    labels: ["功耗", "电费"]
+                    selected: energyPage.showCost ? 1 : 0
+                    onPick: index => studio.setViewOption("energyCostChart", index === 1)
                 }
                 Item {
                     Layout.fillWidth: true
                 }
                 Caption {
-                    text: energyPage.stats.since ? "自 " + energyPage.stats.since + " 起累计   " + energyPage.amount(energyPage.stats.all) : "暂无记录"
+                    visible: energyPage.showCost && !energyPage.priced
+                    text: "请先设置电价"
                 }
+                Series { visible: energyPage.scope !== 2; ink: energyPage.cpuColor; name: "整机" }
+                Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; name: "推理" }
             }
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredHeight: 138
                 Repeater {
                     model: 3
                     Rectangle {
                         required property int index
                         width: parent.width
                         height: 1
-                        y: Math.round(24 + (parent.height - 50) * index / 2)
+                        y: 23 + (parent.height - 48) * index / 2
                         color: "#edf2f7"
                     }
                 }
                 Row {
                     anchors.fill: parent
                     Repeater {
-                        model: (energyPage.stats.bars || []).length
+                        model: 7
                         delegate: Item {
                             id: day
                             required property int index
-                            readonly property var modelData: (energyPage.stats.bars || [])[index] || ({})
                             width: parent.width / 7
                             height: parent.height
-                            readonly property real scaleWh: Math.max(0, height - 50) / Math.max(0.000001, energyPage.stats.peak || 0)
-                            Rectangle {
-                                id: bar
+                            Row {
                                 anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.top: parent.top
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 25
-                                width: Math.min(day.width * 0.40, 55)
-                                height: day.modelData.wh > 0 ? Math.max(2, day.modelData.wh * day.scaleWh) : 0
-                                color: energyPage.scope === 1 ? energyPage.cpuColor : energyPage.gpuColor
-                                radius: 5
-                                opacity: pointer.hovered ? 0.8 : 1
-                                Behavior on height {
-                                    NumberAnimation {
-                                        duration: win.motion ? 280 : 0
-                                        easing.type: Easing.OutCubic
+                                spacing: 2
+                                Repeater {
+                                    model: energyPage.channels
+                                    delegate: Item {
+                                        id: column
+                                        required property int modelData
+                                        readonly property var row: (modelData ? energyPage.toolStats : energyPage.systemStats).bars?.[day.index]
+                                        readonly property real value: energyPage.trendValue(row) || 0
+                                        width: (day.width - 4) / energyPage.channels.length
+                                        height: parent.height
+                                        Rectangle {
+                                            id: bar
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            anchors.bottom: parent.bottom
+                                            width: Math.min(column.width * 0.74, 49)
+                                            height: column.value && energyPage.trendMax ? Math.max(2, (column.height - 23) * column.value / energyPage.trendMax) : 0
+                                            color: column.modelData ? energyPage.gpuColor : energyPage.cpuColor
+                                            radius: 4
+                                            opacity: pointer.hovered ? 0.78 : 1
+                                            Behavior on height { NumberAnimation { duration: win.motion ? 230 : 0; easing.type: Easing.OutCubic } }
+                                        }
+                                        Caption {
+                                            objectName: (column.modelData ? "trendLabel" : "machineLabel") + day.index
+                                            anchors.bottom: bar.top
+                                            anchors.bottomMargin: 3
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
+                                            fontSizeMode: Text.HorizontalFit
+                                            minimumPixelSize: 9
+                                            font.pixelSize: 12
+                                            text: energyPage.trendLabel(column.row)
+                                            color: column.row?.seconds ? "#253c56" : "#a3b2c6"
+                                        }
+                                        HoverHandler { id: pointer }
+                                        ToolTip.visible: pointer.hovered && !!column.row?.seconds
+                                        ToolTip.text: (column.modelData ? "推理 " : "整机 ") + energyPage.amount(column.row)
+                                            + "  ·  平均 " + energyPage.watts(column.row?.averageW)
+                                            + (energyPage.priced ? "\n预计电费   " + energyPage.cost(column.row) : "")
                                     }
                                 }
-
-                            }
-                            Caption {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.bottom: bar.top
-                                anchors.bottomMargin: 4
-                                text: energyPage.amount(day.modelData)
-                                font.pixelSize: 12
-                                color: day.modelData.seconds ? "#253c56" : "#a3b2c6"
                             }
                             Caption {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                text: day.modelData.date
+                                text: energyPage.stats.bars?.[day.index]?.date || ""
                                 color: day.index === 6 ? "#0879ee" : "#63758e"
                             }
-                            HoverHandler {
-                                id: pointer
-                            }
-                            ToolTip.visible: pointer.hovered && day.modelData.seconds > 0
-                            ToolTip.delay: 200
-                            ToolTip.text: (energyPage.scope === 1 ? "整机 " : "推理工具 ") + energyPage.amount(day.modelData)
-                                + (energyPage.priced ? "\n预计电费   " + energyPage.cost(day.modelData) : "")
                         }
                     }
                 }
             }
         }
-    }
-    Caption {
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        text: "推理工具用电优先按整机功率减去启动前 60 秒内的空闲功率中位数估算，其他应用也会影响结果。缺少读数时按 CPU 和 GPU 估算。\n整机电费已含推理用电，两项不可相加。推理工具电费按所选模型估算。* 仅计算有分时数据的电量。"
     }
 }

@@ -284,7 +284,8 @@ class StudioUi : public QObject {
         Map days;
         for (int i = 0; i < 7; ++i)
             days[QDate::currentDate().addDays(-i).toString(Qt::ISODate)] =
-                Map{{"cpuWh", 0.2},     {"gpuWh", 3.0 + i % 3}, {"seconds", 348},
+                Map{{"systemWh", 8.0 + i % 4}, {"systemSeconds", 348},
+                    {"cpuWh", 0.2},     {"gpuWh", 3.0 + i % 3}, {"seconds", 348},
                     {"activeSec", 264}, {"input", 2000},        {"output", 9800}};
         QVERIFY(write("run/energy/" + id + ".json",
                       {{"version", 1},
@@ -316,6 +317,18 @@ class StudioUi : public QObject {
         QVERIFY(current && total && edit && trend && trend->height() >= 132);
         QCOMPARE(current->property("text").toString(), QString("—"));
         QCOMPARE(total->property("text").toString(), QString("28.40 Wh"));
+        auto *mode = window->findChild<QQuickItem *>("trendMode");
+        auto *today = findVisual(window->contentItem(),"trendLabel6");
+        QVERIFY(mode && today);
+        QCOMPARE(today->property("text").toString(),QString("3.200 Wh"));
+        auto toggle = [&](double x) {
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                              mode->mapToScene(QPointF(mode->width()*x,mode->height()/2)).toPoint());
+        };
+        toggle(.75);
+        QTRY_COMPARE(mode->property("selected").toInt(),1);
+        toggle(.25);
+        QTRY_COMPARE(today->property("text").toString(),QString("3.200 Wh"));
         auto *choice = window->findChild<QQuickItem *>("energyModelChoice");
         QVERIFY(choice);
         window->setProperty("motion", true);
@@ -345,6 +358,12 @@ class StudioUi : public QObject {
         QVERIFY(price->setProperty("text", "0.6"));
         click(save);
         QTRY_COMPARE(read("config/interface.json")["pricePerKWh"].toDouble(), 0.6);
+        toggle(.75);
+        QTRY_COMPARE(today->property("text").toString(),QString("¥0.0019"));
+        auto *machine = findVisual(window->contentItem(),"machineLabel6");
+        QVERIFY(machine);
+        QTRY_COMPARE(machine->property("text").toString(),QString("¥0.0048"));
+        toggle(.25);
         view.studio.setViewOption("pricePerKWh", -2.);
         QCOMPARE(read("config/interface.json")["pricePerKWh"].toDouble(), 0.6);
         if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
