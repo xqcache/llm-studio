@@ -437,6 +437,7 @@ void Studio::collectLocalMetrics() {
                    {"promptRead", live.value("prompt_read")}};
         if (latest.value("first_engine_token_s").isDouble())
             metrics["ttft"] = latest.value("first_engine_token_s").toDouble() * 1000;
+        History::sample(inference.backend().tool,idOf(inference.backend().entry),metrics);
         emit sample();
     });
 }

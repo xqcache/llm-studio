@@ -23,7 +23,7 @@ void LocalInference::select(int index) {
     }
     selected = index;
     visionRejected = visionVerified = false;
-    clear();
+    newChat();
     status("正在检查服务");
     poll();
 }
@@ -51,7 +51,7 @@ void LocalInference::reload() {
     }
     if (backend().id != id) {
         visionRejected = visionVerified = false;
-        clear();
+        newChat();
     }
     status("正在检查服务");
     poll();
@@ -98,6 +98,7 @@ bool LocalInference::stop() {
 void LocalInference::status(QString reason, bool available, int context, bool vision) {
     ready = available;
     chatRequest = backend().request(backend().endpoint("chat/completions"), 0);
+    setArchive(backend().tool,backend().id + "/" + backend().model);
     chatModel = backend().model;
     chatParameters = backend().parameters;
     images = available && vision && backend().vision && !visionRejected;

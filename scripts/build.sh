@@ -10,7 +10,7 @@ app='LLM Studio.app'
 stage=$(mktemp -d "$root/build/package.XXXXXX")
 cmake --install "$root/build/llm-studio" --prefix "$stage"
 # The UI imports the Basic style directly. Package only those modules and
-# the native macOS plugins we actually use (no SQL drivers or multimedia).
+# the native macOS plugins we actually use (SQLite only, no multimedia).
 bundle="$stage/$app/Contents"
 set -- "-executable=$bundle/MacOS/llm-energy"
 for module in QML QtQml QtQml/Models QtQml/WorkerScript QtQuick QtQuick/Window \
@@ -26,7 +26,7 @@ for module in QML QtQml QtQml/Models QtQml/WorkerScript QtQuick QtQuick/Window \
         case "$file" in *.dylib) set -- "$@" "-executable=$dest/${file##*/}" ;; esac
     done
 done
-for plugin in platforms/libqcocoa platforms/libqoffscreen imageformats/libqsvg \
+for plugin in sqldrivers/libqsqlite platforms/libqcocoa platforms/libqoffscreen imageformats/libqsvg \
               tls/libqsecuretransportbackend networkinformation/libqapplenetworkinformation; do
     mkdir -p "$bundle/PlugIns/${plugin%/*}"
     cp "$qt/plugins/$plugin.dylib" "$bundle/PlugIns/$plugin.dylib"

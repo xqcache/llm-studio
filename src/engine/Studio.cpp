@@ -62,9 +62,10 @@ void Studio::syncChat() {
         session.chatParameters.value("vision") != config.value("vision")) {
         session.setProperty("activeId",idOf(current));
         session.cancel();
-        session.clear();
+        session.newChat();
         session.visionRejected = session.visionVerified = false;
     }
+    session.setArchive(engine ? engine->id : QString(),idOf(current).isEmpty() ? QString() : idOf(current) + "/" + model);
     session.chatRequest = req;
     session.chatModel = model;
     session.chatParameters = config;
@@ -282,7 +283,18 @@ void Studio::execute(QString action, std::function<void()> after) {
                  {"-I","-B","-c",QString::fromUtf8(script.readAll()),action});
         return;
     }
-    p->start(path(engine->python), {"-B", "-s", path(engine->controller), action});
+    splashControl(p,action);
+}
+
+// Use the matching collector before log rotation, even for older installations.
+// Resolve launcher imports against the installed engine without replacing its files.
+void Studio::splashControl(QProcess *job, const QString &action) {
+    QFile script(":/scripts/splash-control.py");
+    script.open(QIODevice::ReadOnly);
+    job->setWorkingDirectory(path("splash"));
+    job->start(path(engine->python), {"-I","-B","-c",
+        "import sys,os; __file__=os.path.abspath('splash-control.py'); sys.path.insert(0,os.getcwd())\n"
+        + QString::fromUtf8(script.readAll()),action});
 }
 #endif
 

@@ -1,0 +1,284 @@
+#include "History.h"
+#include <QtSql>
+#include <functional>
+
+namespace History {
+namespace {
+using DB = QSqlDatabase;
+QSqlQuery sql(DB db, const QString &statement, const List &values = {}) {
+    QSqlQuery q(db);
+    if (!q.prepare(statement)) throw q.lastError().text();
+    for (const auto &v : values) q.addBindValue(v);
+    if (!q.exec()) throw q.lastError().text();
+    return q;
+}
+QString json(const Map &m) {
+    return QString::fromUtf8(QJsonDocument::fromVariant(m).toJson(QJsonDocument::Compact));
+}
+Map decode(const QVariant &v) {
+    if (v.isNull()) return {};
+    auto doc = QJsonDocument::fromJson(v.toByteArray());
+    if (!doc.isObject()) throw QStringLiteral("Invalid history record");
+    return doc.object().toVariantMap();
+}
+void schema(DB db) {
+    sql(db,"PRAGMA journal_mode=WAL");
+    sql(db,"PRAGMA foreign_keys=ON");
+    sql(db,"PRAGMA secure_delete=ON");
+    auto version = sql(db,"PRAGMA user_version");
+    version.next();
+    int v = version.value(0).toInt();
+    version.finish();
+    if (v > 1) throw QStringLiteral("History database requires a newer Studio");
+    if (v == 1) return;
+    sql(db,"BEGIN IMMEDIATE");
+    // The Splash collector can also create these first two tables before Studio starts.
+    sql(db,"CREATE TABLE IF NOT EXISTS token_usage(engine TEXT,hour TEXT,input INTEGER,output INTEGER,cached INTEGER,requests INTEGER,revision INTEGER,PRIMARY KEY(engine,hour))");
+    sql(db,"CREATE INDEX IF NOT EXISTS usage_changed ON token_usage(engine,revision)");
+    sql(db,"CREATE TABLE IF NOT EXISTS usage_state(engine TEXT PRIMARY KEY,session TEXT,cursor TEXT,revision INTEGER)");
+    sql(db,"CREATE TABLE IF NOT EXISTS inference_sessions(id TEXT PRIMARY KEY,engine TEXT,model TEXT,updated INTEGER,meta TEXT,revision INTEGER)");
+    sql(db,"CREATE INDEX IF NOT EXISTS sessions_changed ON inference_sessions(engine,revision)");
+    sql(db,"CREATE TABLE IF NOT EXISTS energy_daily(session TEXT REFERENCES inference_sessions(id),day TEXT,system_wh REAL,cpu_wh REAL,gpu_wh REAL,metrics TEXT,PRIMARY KEY(session,day))");
+    sql(db,"CREATE TABLE IF NOT EXISTS power_samples(session TEXT REFERENCES inference_sessions(id),ms INTEGER,system_w REAL,inference_w REAL,gpu_device_w REAL,PRIMARY KEY(session,ms))");
+    sql(db,"CREATE TABLE IF NOT EXISTS performance_samples(engine TEXT,model TEXT,ms INTEGER,decode REAL,prefill REAL,ttft_ms REAL,PRIMARY KEY(engine,model,ms))");
+    sql(db,"CREATE TABLE IF NOT EXISTS cache_stats(engine TEXT,model TEXT,ms INTEGER,kv_bytes INTEGER,disk_bytes INTEGER,hit_rate REAL,reused INTEGER,writes_hour INTEGER,writes_day INTEGER,metrics TEXT,PRIMARY KEY(engine,model,ms))");
+    sql(db,"CREATE TABLE IF NOT EXISTS chat_sessions(id TEXT PRIMARY KEY,engine TEXT,model TEXT,updated INTEGER,title TEXT)");
+    sql(db,"CREATE INDEX IF NOT EXISTS chats_by_model ON chat_sessions(engine,model,updated)");
+    sql(db,"CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY,session TEXT REFERENCES chat_sessions(id) ON DELETE CASCADE,role TEXT,content TEXT,image INTEGER)");
+    sql(db,"CREATE INDEX IF NOT EXISTS messages_by_session ON chat_messages(session,id)");
+    sql(db,"CREATE TABLE IF NOT EXISTS imports(source TEXT PRIMARY KEY)");
+    sql(db,"PRAGMA user_version=1");
+    sql(db,"COMMIT");
+}
+
+bool run(const std::function<void(DB)> &fn, bool write = true) {
+    static thread_local QString name, ready;
+    DB db;
+    try {
+        const auto file = path("data/studio.db");
+        if (name.isEmpty()) name = QUuid::createUuid().toString();
+        if (!DB::contains(name)) db = DB::addDatabase("QSQLITE",name);
+        else db = DB::database(name,false);
+        if (db.databaseName()!=file || !db.isOpen()) {
+            ready.clear();
+            db.close();
+            if (!QDir().mkpath(path("data"))) throw QStringLiteral("Cannot create data directory");
+            db.setDatabaseName(file);
+            db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=1500");
+            if (!db.open()) throw db.lastError().text();
+#ifdef Q_OS_UNIX
+            if (!QFile::setPermissions(file,QFile::ReadOwner|QFile::WriteOwner)) {
+                db.close();
+                throw QStringLiteral("Cannot secure history database");
+            }
+#endif
+        }
+        if (ready.isEmpty()) {
+            schema(db);
+            ready = file;
+        }
+        sql(db,write ? "BEGIN IMMEDIATE" : "BEGIN");
+        fn(db);
+        sql(db,"COMMIT");
+        return true;
+    } catch (const QString &error) {
+        if (db.isOpen()) db.rollback();
+        qWarning().noquote() << "Studio history:" << error;
+        return false;
+    }
+}
+
+void put(DB db, Map snapshot, bool legacy) {
+    const auto id = snapshot.value("id").toString();
+    const auto engine = snapshot.value("engine").toString();
+    const auto days = snapshot.take("days").toMap();
+    const auto ms = snapshot.value("timeMs");
+    const auto live = snapshot.value("live").toMap();
+    if (snapshot.value("version")!=1 || !id.startsWith(engine+"-") || snapshot.value("model").toString().isEmpty())
+        throw QStringLiteral("Invalid energy session: ") + id;
+    sql(db,"INSERT INTO inference_sessions VALUES(?,?,?,?,?,(SELECT coalesce(max(revision),0)+1 FROM inference_sessions WHERE engine=?)) "
+           "ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,meta=excluded.meta,revision=excluded.revision",
+        {id,engine,snapshot.value("model"),ms,json(snapshot),engine});
+    for (auto i=days.cbegin(); i!=days.cend(); ++i) {
+        auto d=i.value().toMap();
+        if (d.isEmpty() || !QDate::fromString(i.key(),Qt::ISODate).isValid())
+            throw QStringLiteral("Invalid energy day: ") + i.key();
+        sql(db,"INSERT INTO energy_daily VALUES(?,?,?,?,?,?) ON CONFLICT(session,day) DO UPDATE SET "
+               "system_wh=excluded.system_wh,cpu_wh=excluded.cpu_wh,gpu_wh=excluded.gpu_wh,metrics=excluded.metrics "
+               "WHERE metrics<>excluded.metrics",
+            {id,i.key(),d.value("systemWh"),d.value("cpuWh"),d.value("gpuWh"),json(d)});
+    }
+    if (!legacy && !live.isEmpty() && ms.isValid())
+        sql(db,"INSERT OR REPLACE INTO power_samples VALUES(?,?,?,?,?)",
+            {id,ms,live.value("systemW"),live.value("watts"),live.value("systemGpuW")});
+}
+Map unpack(DB db, const QVariant &meta) {
+    Map m=decode(meta), days;
+    auto q=sql(db,"SELECT day,metrics FROM energy_daily WHERE session=?", {m.value("id")});
+    while (q.next()) days[q.value(0).toString()]=decode(q.value(1));
+    m["days"]=days;
+    return m;
+}
+void importUsage(DB db, const QString &engine, const Map &m) {
+    if (sql(db,"SELECT 1 FROM usage_state WHERE engine=?", {engine}).next()) return;
+    if (!m.value("hours").canConvert<Map>() || m.value("version",1).toInt()!=1)
+        throw QStringLiteral("Unknown token history format");
+    auto hours=m.value("hours").toMap();
+    for (auto i=hours.cbegin(); i!=hours.cend(); ++i) {
+        auto key=i.key();
+        if (key.size()!=13 || !QDate::fromString(key.left(10),Qt::ISODate).isValid() ||
+            !QRegularExpression("^[T-]([01][0-9]|2[0-3])$").match(key.right(3)).hasMatch())
+            throw QStringLiteral("Invalid hour");
+        key[10]='T';
+        auto row=i.value().toList();
+        if (row.size()!=4) throw QStringLiteral("Invalid token counters");
+        for (auto &value : row) {
+            bool ok;
+            auto n=value.toLongLong(&ok);
+            if (!ok || n<0) throw QStringLiteral("Invalid token count");
+            value=n;
+        }
+        sql(db,"INSERT INTO token_usage VALUES(?,?,?,?,?,?,1)",List{engine,key}+row);
+    }
+    sql(db,"INSERT INTO usage_state VALUES(?,?,?,1)",
+        {engine,m.value("session"),json(m.value(engine=="splash"?"cursors":"cursor").toMap())});
+}
+// Import each file in its own transaction. Never mark a failed import as complete.
+bool migrate(const QString &engine, bool usage) {
+    static thread_local QHash<QString, QDateTime> checked;
+    const auto key=home()+"/"+engine+(usage?"/usage":"/energy");
+    const auto prefix=QString(usage?"run/usage/":"run/energy/");
+    auto stamp=QFileInfo(path(prefix)).lastModified();
+    if (checked.contains(key) && checked.value(key)==stamp) return true;
+    auto files=QDir(path(prefix)).entryList({engine+(usage?".json":"-*.json")},QDir::Files|QDir::NoSymLinks);
+    bool ok=true;
+    for (auto &file : files) {
+        const auto source=prefix+file;
+        if (!run([&](DB db) {
+            if (sql(db,"SELECT 1 FROM imports WHERE source=?", {source}).next()) return;
+            auto m=read(source);
+            if (usage) importUsage(db,engine,m);
+            else {
+                if (m.value("id")!=file.chopped(5) || m.value("engine")!=engine)
+                    throw QStringLiteral("Invalid legacy session ")+file;
+                if (!sql(db,"SELECT 1 FROM inference_sessions WHERE id=?", {m.value("id")}).next())
+                    put(db,m,true);
+            }
+            sql(db,"INSERT INTO imports VALUES(?)",{source});
+        })) ok=false;
+    }
+    if (ok) checked.insert(key,stamp);
+    return ok;
+}
+} // namespace
+
+bool save(const Map &snapshot) {
+    return run([&](DB db){ put(db,snapshot,false); });
+}
+bool restore(const QString &id, Map &snapshot) {
+    migrate(id.section('-',0,0),false);
+    return run([&](DB db){
+        auto q=sql(db,"SELECT meta FROM inference_sessions WHERE id=?", {id});
+        if (q.next()) snapshot=unpack(db,q.value(0));
+        else if (QFileInfo::exists(path("run/energy/"+id+".json"))) throw QStringLiteral("Unreadable session");
+    },false);
+}
+bool changes(const QString &engine, qint64 &revision, List &sessions) {
+    migrate(engine,false);
+    auto last=revision;
+    bool ok=run([&](DB db){
+        auto q=sql(db,"SELECT revision,meta FROM inference_sessions WHERE engine=? AND revision>? ORDER BY revision",{engine,last});
+        while (q.next()) {
+            last=q.value(0).toLongLong();
+            sessions.append(unpack(db,q.value(1)));
+        }
+    },false);
+    if (ok) revision=last;
+    return ok;
+}
+bool usage(const QString &engine, Map &hours, qint64 &revision) {
+    if (!migrate(engine,true)) return false;
+    return run([&](DB db){
+        auto s=sql(db,"SELECT revision FROM usage_state WHERE engine=?", {engine});
+        auto next=s.next()?s.value(0).toLongLong():0;
+        if (revision==next) return;
+        const bool reload=revision<0 || next<revision;
+        auto q=sql(db,"SELECT hour,input,output,cached,requests FROM token_usage WHERE engine=? AND revision>?",
+                   {engine,reload ? -1 : revision});
+        if (reload) hours.clear();
+        while (q.next()) hours[q.value(0).toString()]=List{q.value(1),q.value(2),q.value(3),q.value(4)};
+        if (q.lastError().isValid()) throw q.lastError().text();
+        revision=next;
+    },false);
+}
+bool count(const QString &engine, const QString &session, const Map &c, bool managed) {
+    if (c.isEmpty() || session.isEmpty() || !migrate(engine,true)) return false;
+    return run([&](DB db){
+        auto q=sql(db,"SELECT session,cursor,revision FROM usage_state WHERE engine=?", {engine});
+        bool first=!q.next() || q.value(0)!=session;
+        auto prior=first?(managed?Map{}:c):decode(q.value(1));
+        auto revision = q.isValid() ? q.value(2).toLongLong()+1 : 1;
+        q.finish();
+        if (!first && prior==c) return;
+        List values{engine,QDateTime::currentDateTime().toString("yyyy-MM-dd'T'HH")};
+        for (const auto *key : {"prefill_input_tokens","decode_output_tokens","cached","requests"}) {
+            auto n=c.value(key).toLongLong(), old=prior.value(key).toLongLong();
+            values << (n<0?0:n<old?n:n-old);
+        }
+        values << revision;
+        sql(db,"INSERT INTO token_usage VALUES(?,?,?,?,?,?,?) ON CONFLICT(engine,hour) DO UPDATE SET "
+               "input=input+excluded.input,output=output+excluded.output,cached=cached+excluded.cached,requests=requests+excluded.requests,revision=excluded.revision",values);
+        sql(db,"INSERT INTO usage_state VALUES(?,?,?,1) ON CONFLICT(engine) DO UPDATE SET "
+               "session=excluded.session,cursor=excluded.cursor,revision=revision+1",{engine,session,json(c)});
+    });
+}
+
+void sample(const QString &engine, const QString &model, const Map &m) {
+    if (engine.isEmpty() || model.isEmpty() || m.isEmpty()) return;
+    const auto ms=QDateTime::currentMSecsSinceEpoch();
+    static thread_local QHash<QString,qint64> last;
+    const auto key=home()+"/"+engine+"/"+model;
+    if (ms>=last.value(key) && ms-last.value(key)<5000) return;
+    if (run([&](DB db){
+        sql(db,"INSERT OR REPLACE INTO performance_samples VALUES(?,?,?,?,?,?)",
+            {engine,model,ms,m.value("speed"),m.value("prefill"),m.value("ttft")});
+        Map cache;
+        for (const auto *k : {"kv","pages","disk","diskKv","diskState","limit","hitRate","reused","diskReused","hourWrites","writes"})
+            if (m.value(k).isValid() && !m.value(k).isNull()) cache[k]=m.value(k);
+        if (!cache.isEmpty())
+            sql(db,"INSERT OR REPLACE INTO cache_stats VALUES(?,?,?,?,?,?,?,?,?,?)",
+                {engine,model,ms,m.value("kv"),m.value("disk"),m.value("hitRate"),m.value("reused"),
+                 m.value("hourWrites"),m.value("writes"),json(cache)});
+    })) last[key]=ms;
+}
+
+bool append(const QString &engine, const QString &model, const QString &id,
+            const QString &prompt, const QString &answer, bool image) {
+    return run([&](DB db) {
+        sql(db,"INSERT INTO chat_sessions VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated",
+            {id,engine,model,QDateTime::currentMSecsSinceEpoch(),prompt.simplified().left(36)});
+        sql(db,"INSERT INTO chat_messages(session,role,content,image) VALUES(?,'user',?,?),(?,'assistant',?,0)",
+            {id,prompt,image,id,answer});
+    });
+}
+List chats(const QString &engine, const QString &model) {
+    List out;
+    run([&](DB db) {
+        auto q=sql(db,"SELECT id,updated,title FROM chat_sessions WHERE engine=? AND model=? ORDER BY updated DESC",{engine,model});
+        while (q.next()) out << Map{{"id",q.value(0)},{"title",QDateTime::fromMSecsSinceEpoch(q.value(1).toLongLong())
+            .toString("MM-dd HH:mm  ")+q.value(2).toString()}};
+    },false);
+    return out;
+}
+List messages(const QString &id) {
+    List out;
+    run([&](DB db) {
+        auto q=sql(db,"SELECT role,content,image FROM chat_messages WHERE session=? ORDER BY id",{id});
+        while (q.next()) out << Map{{"role",q.value(0)},{"content",q.value(1)},{"image",q.value(2)}};
+    },false);
+    return out;
+}
+bool erase(const QString &id) {
+    return run([&](DB db){sql(db,"DELETE FROM chat_sessions WHERE id=?",{id});});
+}
+} // namespace History

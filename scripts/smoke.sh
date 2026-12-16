@@ -14,7 +14,8 @@ rc=0
 "$bundle/MacOS/llm-energy" || rc=$?
 test "$rc" -eq 2
 "$bundle/MacOS/LLM Studio" > "$fixture/render.log" 2>&1 || { cat "$fixture/render.log"; exit 1; }
-if grep -Ei 'qrc:/qml/|QQmlApplicationEngine failed|Cannot load library|is not installed' "$fixture/render.log"; then
+test -s "$LLM_STUDIO_HOME/data/studio.db"
+if grep -Ei 'Studio history:|QSQLITE driver not loaded|qrc:/qml/|QQmlApplicationEngine failed|Cannot load library|is not installed' "$fixture/render.log"; then
     exit 1
 fi
 for i in 0 1 2 3 4 5 6 7 8 9; do

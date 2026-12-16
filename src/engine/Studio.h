@@ -87,7 +87,13 @@ class Studio : public QObject {
     void refreshUsage();
     void refreshEnergy(const QVariantMap &record);
     QVariantMap energy;
-    QMap<QString, QPair<qint64, QVariantMap>> energyIndex;
+    QMap<QString, QVariantMap> energyIndex;
+    QString energyEngine, usageEngine;
+    qint64 energyRevision = 0, usageRevision = -1;
+    bool loadUsage();
+#ifndef Q_OS_WIN
+    void splashControl(QProcess *job, const QString &action);
+#endif
     qint64 lastMeterStart = 0;
     QString lastMeterSession;
     QVariantMap hours;

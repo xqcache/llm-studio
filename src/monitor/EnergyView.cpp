@@ -1,3 +1,4 @@
+#include "core/History.h"
 #include "engine/Studio.h"
 #include "energy/Energy.h"
 #include "energy/Power.h"
@@ -9,31 +10,21 @@ void Studio::refreshEnergy(const Map &record) {
     const auto session = Energy::sessionId(engine->id, record);
     const auto key = idOf(current);
     auto &index = energyIndex;
-    // Read only records updated since the last scan. The collector replaces
-    // each session atomically, including its live sample and its daily totals.
-    QDir dir(path("run/energy"));
-    bool changed = false;
-    QSet<QString> present;
-    for (const auto &entry : dir.entryInfoList({engine->id + "-*.json"}, QDir::Files | QDir::NoSymLinks)) {
-        const auto id = entry.completeBaseName();
-        present.insert(id);
-        const auto stamp = entry.lastModified().toMSecsSinceEpoch();
-        if (index.contains(id) && index.value(id).first == stamp)
-            continue;
-        auto sample = read("run/energy/" + entry.fileName());
-        if (sample["version"].toInt() != 1 || sample["id"] != id || sample["engine"] != engine->id ||
-            sample["model"].toString().isEmpty())
-            continue;
-        index[id] = {stamp, sample};
-        changed = true;
+    bool changed = energyEngine != engine->id;
+    if (changed) {
+        index.clear();
+        energyEngine=engine->id;
+        energyRevision=0;
     }
-    for (const auto &id : index.keys()) {
-        if (!present.contains(id)) {
-            index.remove(id);
-            changed = true;
+    List updates;
+    if (History::changes(engine->id,energyRevision,updates)) {
+        for (const auto &v : updates) {
+            auto item=v.toMap();
+            index[item.value("id").toString()]=item;
+            changed=true;
         }
     }
-    const auto currentSession = index.value(session).second;
+    const auto currentSession = index.value(session);
     const auto age = now - currentSession.value("timeMs").toLongLong();
     const bool fresh =
         !session.isEmpty() && age >= 0 && age <= 12000 && !currentSession.value("finished").toBool();
@@ -70,7 +61,7 @@ void Studio::refreshEnergy(const Map &record) {
     if (!key.isEmpty())
         names[key] = current.value("family").toString() + " · " + current.value("quant").toString();
     for (const auto &item : std::as_const(index)) {
-        const auto &s = item.second;
+        const auto &s = item;
         auto model = s.value("model").toString();
         grouped[model] << s;
         names[model] = s.value("label", model).toString();

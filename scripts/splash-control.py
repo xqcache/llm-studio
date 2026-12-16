@@ -12,6 +12,11 @@ import json
 import os
 from pathlib import Path
 import signal
+try:
+    import sqlite3
+except ImportError:
+    sqlite3 = None
+DatabaseError = sqlite3.Error if sqlite3 else RuntimeError
 import socket
 import struct
 import subprocess
@@ -49,15 +54,16 @@ class BSDInfo(C.Structure):
     ]
 
 
-PROC = C.CDLL("/usr/lib/libproc.dylib", use_errno=True)
-PROC.proc_pidinfo.argtypes = (C.c_int, C.c_int, C.c_uint64, C.c_void_p, C.c_int)
-PROC.proc_pidinfo.restype = C.c_int
-SYS = C.CDLL(None, use_errno=True)
-SYS.sysctl.argtypes = (
-    C.POINTER(C.c_int), C.c_uint, C.c_void_p, C.POINTER(C.c_size_t),
-    C.c_void_p, C.c_size_t,
-)
-SYS.sysctl.restype = C.c_int
+if sys.platform == "darwin":
+    PROC = C.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    PROC.proc_pidinfo.argtypes = (C.c_int, C.c_int, C.c_uint64, C.c_void_p, C.c_int)
+    PROC.proc_pidinfo.restype = C.c_int
+    SYS = C.CDLL(None, use_errno=True)
+    SYS.sysctl.argtypes = (
+        C.POINTER(C.c_int), C.c_uint, C.c_void_p, C.POINTER(C.c_size_t),
+        C.c_void_p, C.c_size_t,
+    )
+    SYS.sysctl.restype = C.c_int
 
 
 def identity(pid):
@@ -264,7 +270,7 @@ _END = re.compile(
 
 def collect_log(file, state, cursors):
     info = os.fstat(file.fileno())
-    born = getattr(info, "st_birthtime_ns", int(info.st_birthtime * 1e9))
+    born = getattr(info, "st_birthtime_ns", int(getattr(info, "st_birthtime", 0) * 1e9))
     key = f"{info.st_dev}:{info.st_ino}:{born}"
     offset = state["cursors"].get(key, 0)
     if not 0 <= offset <= info.st_size:
@@ -301,15 +307,26 @@ def collect_log(file, state, cursors):
 
 
 def update_usage():
-    folder = RUN / "usage"
+    if not sqlite3:
+        raise Error("SQLite module unavailable in Splash Python")
+    folder = BASE / "data"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    target = folder / "splash.json"
-    with (folder / "splash.lock").open("a+b") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        state = (json.loads(target.read_text()) if target.exists()
-                 else {"version": 1, "hours": {}, "cursors": {}})
-        if state.get("version") != 1:
-            raise ValueError("Unknown usage format")
+    with contextlib.closing(sqlite3.connect(folder / "studio.db", timeout=5)) as db, db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("PRAGMA user_version").fetchone()[0] > 1:
+            raise ValueError("Unsupported Studio database")
+        db.execute("CREATE TABLE IF NOT EXISTS token_usage(engine TEXT,hour TEXT,input INTEGER,"
+                   "output INTEGER,cached INTEGER,requests INTEGER,revision INTEGER,PRIMARY KEY(engine,hour))")
+        db.execute("CREATE TABLE IF NOT EXISTS usage_state(engine TEXT PRIMARY KEY,session TEXT,"
+                   "cursor TEXT,revision INTEGER)")
+        saved = db.execute("SELECT cursor,revision FROM usage_state WHERE engine='splash'").fetchone()
+        legacy = RUN / "usage/splash.json"
+        state = {"hours": {}, "cursors": json.loads(saved[0]) if saved else {}}
+        if not saved and legacy.exists():
+            state = json.loads(legacy.read_text())
+            if state.get("version") != 1 or not isinstance(state["hours"], dict):
+                raise ValueError("Unknown usage format")
         current = {}
         for path in (LOG.with_suffix(".previous.log"), LOG):
             try:
@@ -317,21 +334,24 @@ def update_usage():
                     collect_log(file, state, current)
             except FileNotFoundError:
                 continue
-        # Keep the last few identities even if a rename races a snapshot.
-        # A missing file in a single scan must not invalidate its checkpoint.
         updated = dict(state["cursors"])
-        updated.update(current)
-        if updated == state["cursors"]:
+        for key, offset in current.items():
+            updated.pop(key, None)
+            updated[key] = offset
+        if saved and updated == state["cursors"]:
             return
-        state["cursors"] = dict(list(updated.items())[-6:])
-        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".usage-")
-        try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(state, f, separators=(",", ":"))
-                f.write("\n")
-            os.replace(tmp, target)
-        finally:
-            Path(tmp).unlink(missing_ok=True)
+        for hour, values in state["hours"].items():
+            datetime.strptime(hour, "%Y-%m-%dT%H")
+            if len(values) != 4 or any(type(v) is not int or v < 0 for v in values):
+                raise ValueError("Invalid usage counters")
+            db.execute("INSERT INTO token_usage VALUES('splash',?,?,?,?,?,?) "
+                       "ON CONFLICT(engine,hour) DO UPDATE SET input=input+excluded.input,"
+                       "output=output+excluded.output,cached=cached+excluded.cached,"
+                       "requests=requests+excluded.requests,revision=excluded.revision", (hour, *values, saved[1]+1 if saved else 1))
+        # Commit the log checkpoint together with its deltas, including partial lines.
+        cursor = json.dumps(dict(list(updated.items())[-6:]))
+        db.execute("INSERT INTO usage_state VALUES('splash','',?,1) ON CONFLICT(engine) "
+                   "DO UPDATE SET cursor=excluded.cursor,revision=revision+1", (cursor,))
 
 
 def spawn():
@@ -344,7 +364,7 @@ def spawn():
     if LOG.exists():
         try:
             update_usage()
-        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        except (Error, OSError, ValueError, TypeError, KeyError, IndexError, DatabaseError) as exc:
             print(f"Usage update failed: {exc}", file=sys.stderr)
         LOG.replace(LOG.with_suffix(".previous.log"))
     with LOG.open("wb") as log:
@@ -539,6 +559,8 @@ def launch():
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.platform != "darwin" and sys.argv[1:] != ["usage"]:
+        sys.exit("Splash service requires macOS")
     try:
         action = sys.argv[1]
         if action == "cache-info":
@@ -549,6 +571,6 @@ if __name__ == "__main__":
             print(json.dumps(command(),ensure_ascii=False))
         else:
             {"start":start, "launch":launch, "stop":stop, "usage":update_usage}[action]()
-    except (Error, OSError, ValueError, TypeError, KeyError, IndexError, subprocess.TimeoutExpired) as exc:
+    except (Error, OSError, ValueError, TypeError, KeyError, IndexError, DatabaseError, subprocess.TimeoutExpired) as exc:
         print(exc, file=sys.stderr)
         sys.exit(1)

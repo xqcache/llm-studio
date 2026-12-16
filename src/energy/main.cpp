@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
     auto running = [&] { return verify(record, root) && read(tool->record()) == record; };
     if (!running() || !safe(model) || model.contains('/') || port < 1024 || port > 65535)
         return 2;
-    const auto file = "run/energy/" + id + ".json";
+
     QFile lock(path("run/energy/" + id + ".lock"));
     if (!probe) {
         if (!QDir().mkpath(path("run/energy")) || !lock.open(QIODevice::ReadWrite))
@@ -64,8 +64,9 @@ int main(int argc, char **argv) {
         if (flock(lock.handle(), LOCK_EX | LOCK_NB) != 0)
             return 0;
     }
-    auto state = probe ? Map() : read(file);
-    if (!probe && QFileInfo::exists(path(file)) && (state.value("id") != id || state.value("model") != model))
+    Map state;
+    if (!probe && (!History::restore(id,state) || (!state.isEmpty() &&
+        (state.value("id") != id || state.value("model") != model))))
         return 4;
     state.remove("finished");
     state["id"] = id;
@@ -118,7 +119,7 @@ int main(int argc, char **argv) {
         const int interval = !QFileInfo::exists(path("run/studio.lock")) ? 30000
                              : 1900;
         if (!saved.isValid() || saved.elapsed() >= interval || count == 1) {
-            if (write(file, meter.snapshot))
+            if (History::save(meter.snapshot))
                 saved.start();
             if (idle != meter.idleSamples() && meter.idleSamples().size() >= 5 &&
                 (idle.size() < 5 || count % 30 == 0)) {
@@ -139,7 +140,7 @@ int main(int argc, char **argv) {
         meter.snapshot.remove("live");
         meter.snapshot["finished"] = true;
         if (count > 0)
-            write(file, meter.snapshot);
+            History::save(meter.snapshot);
         if (idle != meter.idleSamples() && meter.idleSamples().size() >= 5)
             write("run/energy/idle.json",
                   {{"time", QDateTime::currentSecsSinceEpoch()}, {"watts", meter.idleSamples()}});

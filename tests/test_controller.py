@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -133,7 +134,11 @@ if __name__ == '__main__':
     def test_usage(self):
         log=self.base/"run/logs/splash.log"
         log.parent.mkdir()
-        data=self.base/"run/usage/splash.json"
+        data=self.base/"data/studio.db"
+        def hours():
+            with sqlite3.connect(data) as db:
+                return {r[0]:list(r[1:]) for r in db.execute(
+                    "SELECT hour,input,output,cached,requests FROM token_usage WHERE engine='splash'")}
         end="Done · request 1 · input 1,200 · cached 800 · deduplicated 4 · output 50"
         cancel="Cancelled · request 2 · input 20 · cached 5 · output 9"
         log.write_text("23:59:54 Started · request 1 · input 1,200 · cached 800\n"
@@ -141,21 +146,34 @@ if __name__ == '__main__':
         ts=datetime.datetime(2026,1,1,0,0,10).timestamp()
         os.utime(log,(ts,ts))
         self.call("usage")
-        self.assertEqual(json.loads(data.read_text())["hours"],{"2025-12-31T23":[1200,50,800,1]})
+        self.assertEqual(hours(),{"2025-12-31T23":[1200,50,800,1]})
         with log.open("a") as f:
             f.write("\n")
         os.utime(log,(ts,ts))
         self.call("usage")
-        first=data.read_bytes()
+        first=hours()
         self.call("usage")
-        self.assertEqual(data.read_bytes(),first)
+        self.assertEqual(hours(),first)
         log.rename(log.with_suffix(".previous.log"))
         log.write_text(f"00:00:11 {end}\n")
         os.utime(log,(ts+1,ts+1))
         self.call("usage")
-        self.assertEqual(json.loads(data.read_text())["hours"],
+        self.assertEqual(hours(),
                          {"2025-12-31T23":[1200,50,800,1],"2026-01-01T00":[1220,59,805,2]})
-        self.assertNotIn(b"request",data.read_bytes())
+        self.assertNotIn(b"Done ",data.read_bytes())
+        self.assertFalse((self.base/"run/usage/splash.json").exists())
+
+    def test_usage_upgrade(self):
+        legacy=self.base/"run/usage/splash.json"
+        legacy.parent.mkdir()
+        old={"version":1,"hours":{"2026-02-01T01":[30,40,10,1]},"cursors":{}}
+        legacy.write_text(json.dumps(old))
+        self.call("usage")
+        self.call("usage")
+        self.assertEqual(json.loads(legacy.read_text()), old)
+        with sqlite3.connect(self.base/"data/studio.db") as db:
+            self.assertEqual(db.execute("SELECT sum(input),sum(output) FROM token_usage").fetchone(),(30,40))
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
 
     def test_meter_lifecycle(self):
         binary = Path(os.getenv("LLM_STUDIO_TEST_METER", SOURCE.parent / "build/llm-studio/llm-energy"))
@@ -175,10 +193,20 @@ if __name__ == '__main__':
         proc = json.loads(self.pid.read_text())
         uid, sec, usec = proc["identity"]
         key = f"splash-{proc['pid']}-{sec}-{usec}"
-        data = self.base / "run/energy" / (key + ".json")
+        data = self.base / "data/studio.db"
         def sample(field):
             for _ in range(80):
-                record = json.loads(data.read_text()) if data.exists() else {}
+                record = {}
+                if data.exists():
+                    try:
+                        with sqlite3.connect(data) as db:
+                            row=db.execute("SELECT meta FROM inference_sessions WHERE id=?", (key,)).fetchone()
+                            if row:
+                                record=json.loads(row[0])
+                                record["days"]={d:json.loads(m) for d,m in db.execute(
+                                    "SELECT day,metrics FROM energy_daily WHERE session=?", (key,))}
+                    except sqlite3.OperationalError:
+                        pass
                 if record.get(field):
                     return record
                 time.sleep(.1)
@@ -194,7 +222,8 @@ if __name__ == '__main__':
         final = sample("finished")
         self.assertNotIn("live", final)
         self.assertGreater(sum(d.get("output",0) for d in final["days"].values()),0)
-        self.assertEqual(len(list(data.parent.glob("splash-*.json"))),1)
+        with sqlite3.connect(data) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM inference_sessions").fetchone(),(1,))
 
     def test_start_stop(self):
         self.call("start")

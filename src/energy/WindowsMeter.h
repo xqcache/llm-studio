@@ -15,7 +15,7 @@ class WindowsMeter {
     QPointer<QNetworkReply> pending;
     LocalBackend backend;
     Meter meter;
-    QString id, file, marker;
+    QString id, marker;
     void sample() {
         if (pending) return;
         auto url = backend.health;
@@ -36,7 +36,7 @@ class WindowsMeter {
             auto gpu = sensors.gpuWatts();
             if (gpu) *gpu *= dt;
             meter.add({QDateTime::currentDateTime(),dt,sensors.jobCpuJoules(),gpu,load,machineWatts()});
-            write(file,meter.snapshot);
+            History::save(meter.snapshot);
         });
     }
   public:
@@ -48,8 +48,6 @@ class WindowsMeter {
         Map record{{"pid",pid},{"identity",List{0,now/1000,now%1000}},{"key",model}};
         id = sessionId(b.tool,record);
         marker = "run/studio-windows/" + b.tool + ".json";
-        file = "run/energy/" + id + ".json";
-        QDir().mkpath(path("run/energy"));
         write(marker,record);
         meter.snapshot = {{"id",id},{"engine",b.tool},{"model",model},{"version",1},{"label",b.model}};
         network.setProxy(QNetworkProxy::NoProxy);
@@ -62,7 +60,7 @@ class WindowsMeter {
         if (pending) pending->disconnect(&tick);
         meter.snapshot.remove("live");
         meter.snapshot["finished"] = true;
-        write(file,meter.snapshot);
+        History::save(meter.snapshot);
         QFile::remove(path(marker));
     }
 };

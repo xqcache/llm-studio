@@ -14,6 +14,8 @@ class ChatSession : public QObject {
     Q_PROPERTY(QString question MEMBER question NOTIFY responseChanged)
     Q_PROPERTY(QString answer MEMBER answer NOTIFY responseChanged)
     Q_PROPERTY(QString reasoning MEMBER reasoning NOTIFY responseChanged)
+    Q_PROPERTY(QVariantList archives MEMBER archives NOTIFY archivesChanged)
+    Q_PROPERTY(QString activeChat MEMBER activeChat NOTIFY archivesChanged)
     Q_PROPERTY(QString result MEMBER result NOTIFY responseChanged)
 
   public:
@@ -21,14 +23,20 @@ class ChatSession : public QObject {
     Q_INVOKABLE bool send(QString prompt, QUrl image);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clear();
+    Q_INVOKABLE void newChat();
+    Q_INVOKABLE void openChat(int index);
 
   signals:
     void changed();
     void launchFailed(QString reason);
     void responseChanged();
+    void archivesChanged();
 
   protected:
     friend class Studio;
+    void setArchive(const QString &engine, const QString &model);
+    QVariantList archives;
+    QString activeChat, archiveEngine, archiveModel;
     QNetworkAccessManager network;
     QNetworkReply *stream = nullptr;
     QNetworkRequest chatRequest;

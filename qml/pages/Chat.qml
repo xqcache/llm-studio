@@ -18,6 +18,14 @@ ColumnLayout {
         }
     }
 
+    Dialog {
+        id: confirmDelete
+        anchors.centerIn: parent
+        modal: true
+        title: "删除当前对话及其本机记录？"
+        standardButtons: Dialog.Yes | Dialog.No
+        onAccepted: inference.clear()
+    }
     FileDialog {
         id: imagePicker
         title: "选择图片"
@@ -40,12 +48,26 @@ ColumnLayout {
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: inference.result || "对话"
+                    text: inference.result || "完成的问答仅保存在本机"
+                    elide: Text.ElideRight
+                }
+                ComboBox {
+                    Layout.preferredWidth: 225
+                    enabled: count > 0 && !inference.generating
+                    model: inference.archives
+                    textRole: "title"
+                    displayText: "本机对话历史 (" + count + ")"
+                    onActivated: index => inference.openChat(index)
+                }
+                Btn {
+                    text: "删除"
+                    enabled: !!inference.activeChat && !inference.generating
+                    onClicked: confirmDelete.open()
                 }
                 Btn {
                     text: "新对话"
                     enabled: !inference.generating
-                    onClicked: inference.clear()
+                    onClicked: inference.newChat()
                 }
             }
             ScrollView {

@@ -246,6 +246,7 @@ void Studio::updateMetrics(Map d) {
                                 .value("context_bounds")
                                 .toMap()
                                 .value("resident")}};
+    History::sample(engine->id,idOf(current),metrics);
     emit sample();
 }
 #endif
@@ -275,10 +276,9 @@ Map Studio::usageReport(int period, int offset) const {
 #ifndef Q_OS_WIN
 void Studio::refreshUsage() {
     const auto today = QDate::currentDate();
-    const auto store = "run/usage/" + engine->id + ".json";
-    if (usageDate != today) {
+    if (usageDate != today || usageEngine!=engine->id) {
+        if (!loadUsage()) return;
         usageDate = today;
-        hours = read(store).value("hours").toMap();
         emit usageChanged();
     }
     if (collecting || changing || QDateTime::currentSecsSinceEpoch() < retryAt)
@@ -298,7 +298,7 @@ void Studio::refreshUsage() {
         return;
     collecting = true;
     auto *job = new QProcess(this);
-    auto finish = [this, job, store, stamp](bool success) {
+    auto finish = [this, job, stamp](bool success) {
         job->deleteLater();
         collecting = false;
         if (!engine || engine->id != "splash") return;
@@ -308,13 +308,10 @@ void Studio::refreshUsage() {
             emit usageChanged();
             return;
         }
+        if (!loadUsage()) return;
         usageSignature = stamp;
-        auto next = read(store).value("hours").toMap();
-        if (next != hours || !usageError.isEmpty()) {
-            usageError.clear();
-            hours = next;
-            emit usageChanged();
-        }
+        usageError.clear();
+        emit usageChanged();
     };
     connect(job, &QProcess::errorOccurred, this, [finish](auto code) {
         if (code == QProcess::FailedToStart)
@@ -323,15 +320,27 @@ void Studio::refreshUsage() {
     connect(job, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
         finish(!code && status == QProcess::NormalExit);
     });
-    job->start(path(engine->python), {"-B", "-s", path(engine->controller), "usage"});
+    splashControl(job,"usage");
 }
 #endif
 
+bool Studio::loadUsage() {
+    if (usageEngine!=engine->id) {
+        usageEngine=engine->id;
+        usageRevision=-1;
+        hours.clear();
+    }
+    if (History::usage(engine->id,hours,usageRevision)) return true;
+    usageError="无法读取本机历史数据库";
+    emit usageChanged();
+    return false;
+}
 void Studio::readCounters() {
-    auto next = read("run/usage/" + engine->id + ".json").value("hours").toMap();
+    const auto before=usageRevision;
+    const auto name=usageEngine;
+    if (!loadUsage()) return;
     const auto today = QDate::currentDate();
-    if (next != hours || today != usageDate || usageError.isEmpty()) {
-        hours = next;
+    if (name!=usageEngine || before!=usageRevision || today!=usageDate || usageError.isEmpty()) {
         usageDate = today;
         usageError = "按服务累计指标增量统计，未提供的请求数和缓存量不计入";
         emit usageChanged();
@@ -354,5 +363,10 @@ void Studio::llamaMetrics(const QByteArray &body) {
                {"averagePrefill",Usage::average(c,true)},{"context",metrics.value("context")},
                {"promptTokens",c["prefill_input_tokens"]},{"outputTokens",c["decode_output_tokens"]},
                {"requests",c.value("requests")}};
+#ifdef Q_OS_WIN
+    History::sample(engine->id,idOf(inference.backend().entry),metrics);
+#else
+    History::sample(engine->id,idOf(current),metrics);
+#endif
     emit sample();
 }

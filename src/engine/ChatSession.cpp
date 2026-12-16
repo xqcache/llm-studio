@@ -1,4 +1,5 @@
 #include "ChatSession.h"
+#include "core/History.h"
 #include <QImageReader>
 
 QString ChatSession::replyError(QNetworkReply *reply, const QJsonObject &body) {
@@ -80,6 +81,16 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
             completed = true;
             if (result == "正在生成" || result == "等待模型输出")
                 result = "生成完成";
+            if (!archiveModel.isEmpty()) {
+                const auto id = activeChat.isEmpty() ? QUuid::createUuid().toString() : activeChat;
+                const auto text = imageTurn ? turn.value("content").toArray().first().toObject()
+                    .value("text").toString() + "\n[图片未保存]" : turn.value("content").toString();
+                if (History::append(archiveEngine,archiveModel,id,text,answer,imageTurn)) {
+                    activeChat = id;
+                    archives = History::chats(archiveEngine,archiveModel);
+                    emit archivesChanged();
+                } else result += " · 对话未保存";
+            }
         }
         stream = nullptr;
         turn = {};
@@ -157,6 +168,46 @@ void ChatSession::cancel() {
 void ChatSession::clear() {
     if (generating())
         return;
+    if (!activeChat.isEmpty() && !History::erase(activeChat)) {
+        result = "删除历史失败";
+        emit responseChanged();
+        return;
+    }
+    archives = History::chats(archiveEngine,archiveModel);
+    newChat();
+}
+
+void ChatSession::setArchive(const QString &engine, const QString &model) {
+    if (archiveEngine==engine && archiveModel==model) return;
+    cancel();
+    archiveEngine=engine;
+    archiveModel=model;
+    archives=model.isEmpty() ? QVariantList{} : History::chats(engine,model);
+    newChat();
+}
+
+void ChatSession::openChat(int index) {
+    if (generating() || index<0 || index>=archives.size()) return;
+    const auto id=archives.at(index).toMap().value("id").toString();
+    const auto rows=History::messages(id);
+    if (rows.isEmpty()) return;
+    newChat();
+    activeChat=id;
+    for (const auto &row : rows) {
+        auto m=row.toMap();
+        auto role=m.value("role").toString(), text=m.value("content").toString();
+        transcript += (role=="user" ? "你\n" : "回答\n") + text + "\n\n";
+        conversation.append(QJsonObject{{"role",role},{"content",text}});
+    }
+    result="已恢复文字记录";
+    emit archivesChanged();
+    emit responseChanged();
+}
+
+void ChatSession::newChat() {
+    if (generating()) return;
+    activeChat.clear();
+    emit archivesChanged();
     conversation = {};
     transcript.clear();
     completed = false;

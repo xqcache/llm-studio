@@ -8,6 +8,7 @@ class Session : public ChatSession {
         chatRequest.setUrl(QUrl(QString("http://127.0.0.1:%1/v1/chat/completions").arg(port)));
         chatParameters = {{"temperature","auto"},{"replyLimit",512}};
         chatModel = "fixture";
+        setArchive("llama","fixture");
         ready = true;
     }
 };
@@ -16,6 +17,9 @@ class ChatTests : public QObject {
     Q_OBJECT
   private slots:
     void stream() {
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        qputenv("LLM_STUDIO_HOME",home.path().toUtf8());
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost,0));
         Session chat(server.serverPort());
@@ -44,7 +48,14 @@ class ChatTests : public QObject {
         QVERIFY(peer->readAll().contains("\"role\":\"assistant\""));
         chat.cancel();
         QVERIFY(!chat.generating());
+        Session restored(server.serverPort());
+        restored.openChat(0);
+        QVERIFY(restored.property("transcript").toString().contains("hello"));
+        QVERIFY(!restored.property("transcript").toString().contains("thinking"));
+        QVERIFY(!restored.property("transcript").toString().contains("more"));
         chat.clear();
+        Session empty(server.serverPort());
+        QVERIFY(empty.property("archives").toList().isEmpty());
         QVERIFY(chat.property("answer").toString().isEmpty());
         QVERIFY(chat.property("transcript").toString().isEmpty());
     }

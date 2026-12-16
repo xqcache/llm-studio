@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QtSql>
 #include "core/Data.h"
 #include "monitor/Usage.h"
 #include "monitor/Counters.h"
@@ -7,6 +8,78 @@ using namespace Data;
 class Checks : public QObject {
     Q_OBJECT
   private slots:
+    void longHistory() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
+        QVERIFY(QDir().mkpath(path("run/usage")));
+        Map old, hours;
+        for (int i=0;i<17520;++i)
+            old[QDate(2020,1,1).addDays(i/24).toString(Qt::ISODate)+QString("T%1").arg(i%24,2,10,QChar('0'))]=List{10,2,0,1};
+        QVERIFY(write("run/usage/atomic.json",{{"hours",old}}));
+        qint64 rev=-1;
+        QVERIFY(History::usage("atomic",hours,rev));
+        QCOMPARE(hours.size(),17520);
+        QVERIFY(History::count("atomic","a",{{"prefill_input_tokens",15}},true));
+        QVERIFY(History::usage("atomic",hours,rev));
+        QCOMPARE(hours.size(),17521);
+        QCOMPARE(Usage::report(hours,QDate(2020,1,1),2,0)["total"].toLongLong(),366*24*12);
+    }
+    void historyDatabase() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
+        QVERIFY(QDir().mkpath(path("run/usage")));
+        QVERIFY(QDir().mkpath(path("run/energy")));
+        Map cursor{{"prefill_input_tokens",10},{"decode_output_tokens",2}};
+        Map old{{"hours",Map{{"2025-11-30-12",List{10,2,0,1}}}},{"session","a"},{"cursor",cursor}};
+        QVERIFY(write("run/usage/llama.json",old));
+        qint64 rev=-1;
+        Map hours;
+        QVERIFY(History::usage("llama",hours,rev));
+        QCOMPARE(hours["2025-11-30T12"].toList()[0].toInt(),10);
+        cursor["prefill_input_tokens"]=18;
+        QVERIFY(History::count("llama","a",cursor,true));
+        QVERIFY(History::count("llama","a",cursor,true));
+        QVERIFY(History::usage("llama",hours,rev));
+        qint64 total=0;
+        for (auto &v : std::as_const(hours)) total+=v.toList().first().toLongLong();
+        QCOMPARE(total,18);
+        QCOMPARE(read("run/usage/llama.json"),old);
+        const QString id="llama-2-4-6";
+        Map snapshot{{"engine","llama"},{"id",id},{"version",1},{"model","sample"},
+                     {"days",Map{{"2025-11-30",Map{{"systemWh",9.5}}}}}};
+        QVERIFY(write("run/energy/"+id+".json",snapshot));
+        Map restored;
+        QVERIFY(History::restore(id,restored));
+        QCOMPARE(restored,snapshot);
+        snapshot["timeMs"]=123;
+        snapshot["live"]=Map{{"systemW",50},{"watts",12}};
+        QVERIFY(History::save(snapshot));
+        QVERIFY(History::save(snapshot));
+        qint64 stamp=0;
+        List sessions;
+        QVERIFY(History::changes("llama",stamp,sessions));
+        QCOMPARE(sessions.size(),1);
+        QCOMPARE(sessions.first().toMap(),snapshot);
+        sessions.clear();
+        QVERIFY(History::changes("llama",stamp,sessions));
+        QVERIFY(sessions.isEmpty());
+        History::sample("llama","sample",{{"speed",5},{"kv",500}});
+        auto db=QSqlDatabase::addDatabase("QSQLITE","verify");
+        db.setDatabaseName(path("data/studio.db"));
+        QVERIFY(db.open());
+        for (auto table : {"performance_samples","cache_stats","power_samples","energy_daily","inference_sessions"}) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QString("SELECT COUNT(*) FROM ")+table));
+            QVERIFY(q.next());
+            QCOMPARE(q.value(0).toInt(),1);
+        }
+        QSqlQuery check("PRAGMA integrity_check",db);
+        QVERIFY(check.next());
+        QCOMPARE(check.value(0).toString(),QString("ok"));
+        db.close();
+    }
     void dualPower() {
         using namespace Energy;
         Meter meter({},List{2.,2.,2.,2.,2.});
