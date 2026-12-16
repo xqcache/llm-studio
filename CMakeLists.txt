@@ -45,6 +45,18 @@ if(APPLE)
     target_include_directories(energy_meter PRIVATE src)
     target_link_libraries(energy_meter PRIVATE Qt6::Core Qt6::Network "-framework CoreFoundation")
     add_dependencies(studio energy_meter)
+    # Deploy a fresh bundle separately from the linker output and installed app.
+    set(studio_dist "${CMAKE_CURRENT_BINARY_DIR}/dist")
+    set(studio_package "${studio_dist}/LLM Studio.app/Contents/MacOS/LLM Studio")
+    set(package_script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/package-macos.sh")
+    get_filename_component(studio_qt_root "${Qt6_DIR}/../../.." ABSOLUTE)
+    add_custom_command(OUTPUT "${studio_package}"
+        COMMAND /bin/sh "${package_script}" "${studio_qt_root}"
+                "$<TARGET_BUNDLE_DIR:studio>" "$<TARGET_FILE:energy_meter>" "${studio_dist}"
+        DEPENDS studio energy_meter "${package_script}" resources/images/Studio.icns
+        COMMENT "Deploying and signing LLM Studio.app"
+        VERBATIM)
+    add_custom_target(macos_app ALL DEPENDS "${studio_package}")
     install(TARGETS energy_meter RUNTIME DESTINATION "LLM Studio.app/Contents/MacOS")
 endif()
 include(CTest)

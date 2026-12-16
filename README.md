@@ -143,7 +143,16 @@ macOS 应用内的 `llm-energy` 随受管服务运行，无需管理员权限。
 
 ## 开发与验证
 
-本机使用 Qt 6.12.0、CMake、Ninja 和 Apple Clang。构建脚本负责 GUI、Qt 运行库、签名和测试，保留现有引擎、模型和配置。可用 `QT_ROOT` 指定其他兼容的 Qt 安装目录。
+macOS 使用 CMake 3.25 及以上版本的工作流预设、Ninja、Apple Clang 和 /opt/Qt/6.12.0/macos。只编译和打包可执行以下命令。
+
+```sh
+cd ~/LLM/llm-studio
+cmake --workflow --preset macos-app
+```
+
+产物位于 `~/LLM/build/llm-studio-app/dist/LLM Studio.app`，包含 Qt 运行库、QML、SQLite 驱动和 llm-energy。工作流使用两个编译任务，完成本机临时签名和静态验签，不运行测试，不启动应用，也不替换 bin 中的版本。已配置的 macOS 构建目录也可用 `cmake --build <构建目录> --target macos_app` 在其 dist 下生成应用。
+
+以下为包含测试和安装到 bin 的完整流程。构建脚本负责 GUI、Qt 运行库、签名和测试，保留现有引擎、模型和配置。可用 `QT_ROOT` 指定其他兼容的 Qt 安装目录。
 
 ```sh
 cd ~/LLM/llm-studio

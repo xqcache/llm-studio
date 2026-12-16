@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "configurePresets": [
     {
       "name": "ninja-debug",
@@ -77,6 +77,14 @@
       "name": "macos",
       "inherits": "macos-rel",
       "binaryDir": "${sourceDir}/../build/llm-studio"
+    },
+    {
+      "name": "macos-app",
+      "inherits": "macos-rel",
+      "binaryDir": "${sourceDir}/../build/llm-studio-app",
+      "cacheVariables": {
+        "BUILD_TESTING": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -99,6 +107,14 @@
     {
       "name": "window-dbg",
       "configurePreset": "window-dbg"
+    },
+    {
+      "name": "macos-app",
+      "configurePreset": "macos-app",
+      "targets": [
+        "macos_app"
+      ],
+      "jobs": 2
     }
   ],
   "testPresets": [
@@ -136,6 +152,21 @@
       "output": {
         "outputOnFailure": true
       }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "macos-app",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "macos-app"
+        },
+        {
+          "type": "build",
+          "name": "macos-app"
+        }
+      ]
     }
   ]
 }
