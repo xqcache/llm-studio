@@ -1,4 +1,5 @@
 #include "LocalInference.h"
+#include "core/Data.h"
 #include <QImageReader>
 #include <QLocalSocket>
 #include <QNetworkProxy>
@@ -101,6 +102,7 @@ void LocalInference::status(QString reason, bool available, int context, bool vi
     setArchive(backend().tool,backend().id + "/" + backend().model);
     chatModel = backend().model;
     chatParameters = backend().parameters;
+    chatParameters["ocr"] = Data::isXiaomiOcr(backend().entry);
     images = available && vision && backend().vision && !visionRejected;
     detail = std::move(reason);
     const auto &b = backend();

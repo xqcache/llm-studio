@@ -22,6 +22,10 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
     };
     if (!ready)
         return reject(detail);
+    const bool ocr = chatParameters.value("ocr").toBool();
+    if (ocr && !attachment.isEmpty() && prompt.trimmed().isEmpty())
+        prompt = "Extract the main content in reading order as Markdown. Preserve the original language. "
+                 "Ignore headers and footers. Use OTSL for tables and LaTeX for formulas.";
     QJsonValue content = prompt;
     QString imageName;
     if (!attachment.isEmpty()) {
@@ -41,7 +45,7 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
                              QJsonObject{{"type", "image_url"}, {"image_url", QJsonObject{{"url", QString::fromLatin1(url)}}}}};
     }
     turn = {{"role", "user"}, {"content", content}};
-    auto messages = conversation;
+    auto messages = ocr && !attachment.isEmpty() ? QJsonArray{} : conversation;
     messages.append(turn);
     if (completed)
         transcript += "你\n" + question + "\n\n回答\n" + answer + "\n\n";
@@ -62,6 +66,8 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
                               {"stream_options", QJsonObject{{"include_usage", true}}}};
     if (chatParameters.value("temperature") != "auto")
         payload["temperature"] = chatParameters.value("temperature").toDouble();
+    if (ocr)
+        payload["chat_template_kwargs"] = QJsonObject{{"enable_thinking", false}};
     auto *reply = network.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
     stream = reply;
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] { consume(reply); });
@@ -76,6 +82,8 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
         } else if (!done && !result.startsWith("生成失败")) {
             result = "生成中断 · 服务未发送结束事件";
         } else if (done && !result.startsWith("生成失败")) {
+            if (imageTurn && chatParameters.value("ocr").toBool())
+                conversation = {};
             conversation.append(turn);
             conversation.append(QJsonObject{{"role", "assistant"}, {"content", answer}});
             completed = true;

@@ -195,6 +195,8 @@ QStringList LocalBackend::workerArguments(const QString &first, const QString &p
              << "--gpu-layers" << value("gpuLayers") << "--flash-attn" << value("flash")
              << "--batch-size" << value("batch") << "--cache-type-k" << value("kvType")
              << "--cache-type-v" << value("kvType");
+        if (vision && Data::isXiaomiOcr(entry))
+            args << "--image-min-tokens" << "1024";
         if (vision)
             args << "--mmproj" << projector;
         else
@@ -319,7 +321,8 @@ QList<LocalBackend> LocalBackend::configured() {
                 b.entry["engine"] = b.toolId();
                 b.entry["managedExternally"] = true;
             }
-            b.context = values.value("context").toInt(524288);
+            const bool ocr = llama && Data::isXiaomiOcr(b.entry);
+            b.context = values.value("context").toInt(ocr ? 8192 : 524288);
             b.vision = values.value("vision").toBool(true);
             b.apiKey = qgetenv(atomic ? "LLM_STUDIO_ATOMIC_API_KEY" :
                                 llama ? "LLM_STUDIO_LLAMA_API_KEY" : "LLM_STUDIO_STRATA_API_KEY");
@@ -331,6 +334,8 @@ QList<LocalBackend> LocalBackend::configured() {
                     b.error = "启动参数无效：" + key;
                 b.parameters[key] = allowed.contains(value) ? value : allowed.first();
             }
+            if (ocr && !values.contains("temperature"))
+                b.parameters["temperature"] = "0";
             if (b.error.isEmpty() && b.entry.isEmpty() && !values.contains("modelId"))
                 b.error = "未找到完整的本地模型，请添加模型或配置外部 API";
             if (b.error.isEmpty() &&
@@ -384,6 +389,8 @@ QString LocalBackend::launchProblem() const {
         return "外部服务未连接，请检查 API 地址和服务状态。";
     if (!QFileInfo(workerPath()).isFile())
         return name + " 未安装或启动文件缺失。请在「推理工具」中安装，或检查路径：" + workerPath();
+    if (Data::isXiaomiOcr(entry) && (tool != "llama" || !vision))
+        return "小米 OCR 需要选择 llama.cpp 并开启图片输入";
     if (vision && textOnly())
         return "Atomic Engine r5 的 Qwen4 仅支持文本，当前已开启图片输入。\n\n如需看图，请在「推理工具」中选择支持图片的工具（如 Strata）。如只需要文本，请在「启动参数」的 Atomic Engine 页签关闭「配置图片输入」后重试。";
     if (vision && !entry.value("image").toBool())

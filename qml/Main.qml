@@ -128,6 +128,10 @@ ApplicationWindow {
     function switchTo(m) {
         if (m.id === studio.current.id)
             return;
+        if (m.family === "Xiaomi-OCR-0" && (!off || engineId !== "llama")) {
+            msg("请在服务停止后选择 llama.cpp，再切换到小米 OCR");
+            return;
+        }
         function select() {
             studio.choose(m.id);
             win.page = 0;

@@ -53,6 +53,10 @@ def command(model, cfg, root):
             "--ctx-size", str(int(cfg["maxContext"][:-1]) * 1024), "--gpu-layers", cfg["gpuLayers"],
             "--flash-attn", cfg["flash"], "--batch-size", cfg["batch"],
             "--cache-type-k", cfg["kvType"], "--cache-type-v", cfg["kvType"]]
+    if model.get("family") == "Xiaomi-OCR-0":
+        if not projector:
+            raise ValueError("小米 OCR 需要开启图片输入")
+        args.extend(["--image-min-tokens", "1024"])
     if cfg["threads"] != "auto":
         args.extend(["--threads", cfg["threads"]])
     return args + (["--mmproj", str(projector)] if projector else ["--no-mmproj"])

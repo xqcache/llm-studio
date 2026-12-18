@@ -361,7 +361,7 @@ void Library::install(int index, bool vision) {
         if (vision || v.toMap()["role"] != "vision")
             files << v;
     m["files"] = files;
-    m["image"] = vision;
+    m["image"] = vision && m["image"].toBool();
     prepare(m);
 }
 void Library::update(QString id) {
@@ -371,6 +371,10 @@ void Library::update(QString id) {
 void Library::prepare(Map m) {
     if (transfer.busy() || waiting || restricted(idOf(m))) {
         emit message("请先结束当前任务或停止正在更新的模型");
+        return;
+    }
+    if (isXiaomiOcr(m) && !m.value("image").toBool()) {
+        emit message("小米 OCR 需要配套视觉投影");
         return;
     }
     if (m["family"].toString().isEmpty()) {
@@ -407,7 +411,10 @@ void Library::prepare(Map m) {
     m.remove("draft");
     transfer.begin(m, files);
 #else
-    fetchDraft(m, files);
+    if (isXiaomiOcr(m))
+        transfer.begin(m, files);
+    else
+        fetchDraft(m, files);
 #endif
 }
 void Library::fetchDraft(Map m, List files) {

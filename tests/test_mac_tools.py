@@ -36,6 +36,13 @@ class MacTools(unittest.TestCase):
             self.assertIn("--metrics", args)
             self.assertIn("--mmproj", args)
             self.assertIn("131072", args)
+            self.assertNotIn("--image-min-tokens", args)
+            ocr = dict(model, family="Xiaomi-OCR-0")
+            args = llama.command(ocr, dict(cfg, maxContext="8K"), root)
+            self.assertIn("8192", args)
+            self.assertEqual(args[args.index("--image-min-tokens") + 1], "1024")
+            with self.assertRaises(ValueError):
+                llama.command(ocr, dict(cfg, vision=False), root)
             (root / "vision").unlink()
             with self.assertRaises(ValueError):
                 llama.command(model, cfg, root)

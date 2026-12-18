@@ -116,7 +116,7 @@ ColumnLayout {
                     id: prompt
                     objectName: "chatPrompt"
                     Accessible.name: "消息"
-                    placeholderText: "输入消息"
+                    placeholderText: studio.current.family === "Xiaomi-OCR-0" ? "添加图片后直接发送可识别为 Markdown，也可输入提取要求" : "输入消息"
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                 }

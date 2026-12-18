@@ -1,8 +1,13 @@
 #include "engine/ChatSession.h"
 #include <QtTest>
+#include <QImage>
 
 class Session : public ChatSession {
   public:
+    void enableOcr() {
+        chatParameters["ocr"] = true;
+        images = true;
+    }
     explicit Session(quint16 port) {
         network.setProxy(QNetworkProxy::NoProxy);
         chatRequest.setUrl(QUrl(QString("http://127.0.0.1:%1/v1/chat/completions").arg(port)));
@@ -16,6 +21,27 @@ class Session : public ChatSession {
 class ChatTests : public QObject {
     Q_OBJECT
   private slots:
+    void ocrRequest() {
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        qputenv("LLM_STUDIO_HOME",home.path().toUtf8());
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        Session chat(server.serverPort());
+        chat.enableOcr();
+        QImage image(8,8,QImage::Format_RGB32);
+        image.fill(Qt::white);
+        const auto file = home.filePath("page.png");
+        QVERIFY(image.save(file));
+        QVERIFY(chat.send("", QUrl::fromLocalFile(file)));
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection();
+        QTRY_VERIFY(peer->peek(65536).contains("data:image/png;base64"));
+        const auto body = peer->readAll();
+        QVERIFY(body.contains("Markdown"));
+        QVERIFY(body.contains("\"enable_thinking\":false"));
+        chat.cancel();
+    }
     void stream() {
         QTemporaryDir home;
         QVERIFY(home.isValid());

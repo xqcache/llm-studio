@@ -215,7 +215,7 @@ Guard::~Guard() {
 }
 #endif
 QString family(const QString &r) {
-    for (auto f : {"Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.8-27B", "Qwen3.6-35B-A3B",
+    for (auto f : {"Xiaomi-OCR-0", "Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.8-27B", "Qwen3.6-35B-A3B",
                    "Qwen3.5-122B-A10B", "Inkling-2-Mini", "Flint"})
         if (r.contains(f, Qt::CaseInsensitive))
             return f;
@@ -227,7 +227,7 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
         return {};
     static const QRegularExpression split(R"(-(\d{5})-of-(\d{5})\.gguf$)",
                                           QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression q(R"((?:^|[-/])((?:UD-|AD-)?(?:I?Q\d[\w]*|BF16|F16|F32|MXFP4|NVFP4))$)",
+    static const QRegularExpression q(R"((?:^|[-/.])((?:UD-|AD-)?(?:I?Q\d[\w]*|BF16|F16|F32|MXFP4|NVFP4))$)",
                                       QRegularExpression::CaseInsensitiveOption);
     QMap<QString, QMap<int, Map>> groups;
     QMap<QString, int> counts;
@@ -243,7 +243,8 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
             continue;
         Map item{{"role", "weight"}, {"path", repo + "/" + name}, {"size", size}, {"sha256", hash}};
         auto base = name.section('/', -1);
-        if (base.startsWith("mmproj", Qt::CaseInsensitive)) {
+        if (base.startsWith("mmproj", Qt::CaseInsensitive) ||
+            base.contains(".mmproj-", Qt::CaseInsensitive)) {
             if (projector.isEmpty() || base.contains("BF16", Qt::CaseInsensitive)) {
                 item["role"] = "vision";
                 projector = item;
@@ -291,12 +292,16 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
               {"bytes", bytes},
               {"image", !projector.isEmpty()},
               {"parts", it.value().size()}};
-        if (!familyName.isEmpty())
+        if (!familyName.isEmpty() && !isXiaomiOcr(m))
             m["draft"] = "_shared/DFlash2/" + familyName;
         result << m;
     }
     std::sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap().value("bytes").toLongLong() < b.toMap().value("bytes").toLongLong();
+    });
+    std::stable_partition(result.begin(), result.end(), [](const QVariant &v) {
+        const auto m = v.toMap();
+        return isXiaomiOcr(m) && m.value("quant").toString().toUpper() == "BF16";
     });
     return result;
 }

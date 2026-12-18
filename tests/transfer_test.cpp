@@ -5,6 +5,54 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
+    void xiaomiWhileRunning() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
+        for (QString s : {"config/profiles", "run", "models", "cache/downloads"})
+            QVERIFY(QDir().mkpath(path(s)));
+        const auto record = Registry::defaultTool().record();
+        QVERIFY(QDir().mkpath(QFileInfo(path(record)).absolutePath()));
+        QVERIFY(write(record, {{"key", "qwen4"}}));
+        QVERIFY(write("config/settings.json", {{"models", path("models")}, {"active", "qwen4"}}));
+        QVERIFY(write("config/models.json", {{"models", List{Map{{"id", "qwen4"}}}}}));
+        const QString repo = "prithivMLmods/Xiaomi-OCR-0-GGUF", rev(40, 'a');
+        List siblings;
+        for (QString name : {"Xiaomi-OCR-0.Q4_K_M.gguf", "Xiaomi-OCR-0.mmproj-f16.gguf",
+                             "Xiaomi-OCR-0.mmproj-bf16.gguf", "Xiaomi-OCR-0.imatrix.gguf",
+                             "Xiaomi-OCR-0.BF16.gguf"}) {
+            const auto payload = name.contains("Q4") ? QString("q") : name;
+            siblings << Map{{"rfilename", name}, {"size", payload.size()}, {"lfs", Map{{"sha256", digest(payload)}}}};
+            if (name.contains("bf16", Qt::CaseInsensitive)) {
+                const auto url = Registry::modelEndpoint + repo + "/resolve/" + rev + "/" + name;
+                QFile f(path("cache/downloads/" + digest(url) + ".part"));
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                QCOMPARE(f.write(payload.toUtf8()), payload.size());
+            }
+        }
+        const auto variants = parse({{"id", repo}, {"sha", rev}, {"siblings", siblings}});
+        QCOMPARE(variants.size(), 2);
+        auto m = variants.first().toMap();
+        QCOMPARE(m["quant"].toString(), "BF16");
+        QVERIFY(isXiaomiOcr(m) && !m.contains("draft"));
+        Library lib;
+        QVERIFY(lib.setProperty("variants", variants));
+        QSignalSpy installed(&lib, &Library::changed);
+        lib.install(0, false);
+        QVERIFY(!lib.transfer.busy());
+        lib.install(0, true);
+        QTRY_COMPARE_WITH_TIMEOUT(installed.count(), 1, 5000);
+        const auto files = lib.find(idOf(m)).value("files").toList();
+        QCOMPARE(files.size(), 2);
+        QCOMPARE(files.last().toMap().value("role").toString(), "vision");
+        for (const auto &file : files) {
+            const auto rel = file.toMap().value("path").toString();
+            QCOMPARE(sha(path("models/" + rel)), digest(rel.section('/', -1)));
+        }
+        QCOMPARE(settings()["active"].toString(), "qwen4");
+        QCOMPARE(read(record)["key"].toString(), "qwen4");
+        QVERIFY(!lib.find("qwen4").isEmpty());
+    }
     void resumeAndInstall() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

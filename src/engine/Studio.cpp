@@ -24,6 +24,10 @@ Map Studio::profiles() const {
     Map llama{{"engine","llama"},{"port",9931},{"modelId",current.value("alias",idOf(current))},
               {"maxContext","128K"},{"gpuLayers","auto"},{"kvType","f16"},{"flash","auto"},
               {"threads","auto"},{"batch","512"},{"vision",vision},{"replyLimit","4096"},{"temperature","auto"}};
+    if (isXiaomiOcr(current)) {
+        llama["maxContext"] = "8K";
+        llama["temperature"] = "0";
+    }
     if (!current.isEmpty() && safe(idOf(current)) && !idOf(current).contains('/'))
         llama.insert(read(llamaFile(current)));
     llama["localWorker"] = true;
@@ -71,6 +75,7 @@ void Studio::syncChat() {
     session.chatRequest = req;
     session.chatModel = model;
     session.chatParameters = config;
+    session.chatParameters["ocr"] = isXiaomiOcr(current);
     if (!config.contains("temperature")) session.chatParameters["temperature"] = "auto";
     if (!config.contains("replyLimit")) session.chatParameters["replyLimit"] = "4096";
     session.ready = state == "running" && !changing && !model.isEmpty();
@@ -247,6 +252,10 @@ bool Studio::save(Map draft) {
     }
     const auto target = draft.value("engine").toString();
     const bool llama = target == "llama";
+    if (isXiaomiOcr(current) && (!llama || !draft.value("vision").toBool())) {
+        emit message("小米 OCR 需要选择 llama.cpp 并开启图片输入");
+        return false;
+    }
     const int ctx = draft.value("maxContext").toString().chopped(1).toInt();
     const int port = draft.value("port").toInt();
     if (!Registry::find(target) || !canEditProfile() ||
@@ -280,6 +289,10 @@ void Studio::stop() {
 void Studio::choose(QString id) {
     if (changing || library->transfer.modelId() == id || library->find(id).isEmpty() || idOf(current) == id)
         return;
+    if (isXiaomiOcr(library->find(id)) && (state != "off" || !engine || engine->id != "llama")) {
+        emit message("请在服务停止后选择 llama.cpp，再切换到小米 OCR");
+        return;
+    }
     bool restart = state != "off";
     auto select = [this, id, restart] {
         {

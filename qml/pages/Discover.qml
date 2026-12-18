@@ -29,6 +29,13 @@ ColumnLayout {
             enabled: !library.busy
             onClicked: browse.search()
         }
+        Btn {
+            objectName: "xiaomiOcr"
+            text: "小米 OCR · 0.8B"
+            kind: "soft"
+            enabled: !library.busy
+            onClicked: library.inspect("prithivMLmods/Xiaomi-OCR-0-GGUF")
+        }
     }
     RowLayout {
         SourceSwitch {}
@@ -149,12 +156,14 @@ ColumnLayout {
         target: library
         function onShowVariants() {
             variants.selected = 0;
+            quants.positionViewAtBeginning();
             variants.vision = !!variants.entry.image;
             variants.open();
         }
     }
     Popup {
         id: variants
+        objectName: "modelVariants"
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
@@ -163,6 +172,7 @@ ColumnLayout {
         property int selected: 0
         property var entry: library.variants[selected] || ({})
         property bool vision: true
+        readonly property bool ocr: entry.family === "Xiaomi-OCR-0"
         background: Card {}
         contentItem: ColumnLayout {
             spacing: 13
@@ -187,7 +197,7 @@ ColumnLayout {
             ListView {
                 id: quants
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(286, count * 48)
+                Layout.preferredHeight: Math.min(variants.ocr ? 230 : 286, count * 48)
                 clip: true
                 model: library.variants
                 ScrollBar.vertical: ScrollBar {}
@@ -229,16 +239,24 @@ ColumnLayout {
             }
             Option {
                 Layout.fillWidth: true
-                enabled: !!variants.entry.image
-                label: "附带视觉投影"
+                objectName: "downloadVision"
+                enabled: !!variants.entry.image && !variants.ocr
+                label: variants.ocr ? "视觉投影（必需）" : "附带视觉投影"
                 toggle: true
                 value: variants.vision
                 onEdited: function (v) {
                     variants.vision = v;
                 }
             }
+            LabelText {
+                visible: variants.ocr
+                Layout.fillWidth: true
+                text: "保存到  " + studio.settings.models + "/" + (variants.entry.repo || "")
+                font.pixelSize: 12
+                elide: Text.ElideMiddle
+            }
             Hint {
-                text: !variants.entry.family ? "不支持此模型家族，无法安装。" : transfer.status.id ? "请先完成下载管理中的任务。" : "将校验所有下载文件。推理工具需要的草稿模型会优先复用，缺少时一并下载。"
+                text: variants.ocr ? (variants.entry.image ? "使用 llama.cpp，包含视觉投影。下载不会切换当前模型。" : "缺少配套视觉投影，无法安装。") : !variants.entry.family ? "不支持此模型家族，无法安装。" : transfer.status.id ? "请先完成下载管理中的任务。" : "将校验所有下载文件。推理工具需要的草稿模型会优先复用，缺少时一并下载。"
             }
             RowLayout {
                 LabelText {
@@ -250,7 +268,7 @@ ColumnLayout {
                     text: variants.entry.installed ? "已安装" : "开始下载"
                     glyph: "download"
                     kind: "major"
-                    enabled: !!variants.entry.family && !variants.entry.installed && !transfer.status.id && !library.busy
+                    enabled: !!variants.entry.family && (!variants.ocr || !!variants.entry.image) && !variants.entry.installed && !transfer.status.id && !library.busy
                     onClicked: {
                         library.install(variants.selected, variants.vision);
                         variants.close();

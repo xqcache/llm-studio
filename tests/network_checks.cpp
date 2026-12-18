@@ -46,6 +46,25 @@ class NetworkChecks : public QObject {
         qInfo() << spy.first() << e["url"];
         QVERIFY(e["sha256"].toString().size() == 64);
     }
+    void xiaomiMetadata() {
+        Library lib;
+        QSignalSpy result(&lib, &Library::showVariants);
+        QSignalSpy errors(&lib, &Library::message);
+        lib.inspect("prithivMLmods/Xiaomi-OCR-0-GGUF");
+        QTRY_VERIFY_WITH_TIMEOUT(result.count() || errors.count(), 27000);
+        if (!errors.isEmpty())
+            qInfo() << errors.first();
+        QCOMPARE(result.size(), 1);
+        auto m = lib.property("variants").toList().value(0).toMap();
+        QCOMPARE(m.value("quant").toString(), "BF16");
+        QVERIFY(!m.contains("draft"));
+        auto files = m.value("files").toList();
+        QCOMPARE(files.size(), 2);
+        QCOMPARE(files.first().toMap().value("path").toString(), "prithivMLmods/Xiaomi-OCR-0-GGUF/Xiaomi-OCR-0.BF16.gguf");
+        QCOMPARE(files.last().toMap().value("path").toString(), "prithivMLmods/Xiaomi-OCR-0-GGUF/Xiaomi-OCR-0.mmproj-bf16.gguf");
+        for (const auto &file : files)
+            QCOMPARE(file.toMap().value("sha256").toString().size(), 64);
+    }
     void mirror() {
         QVERIFY(
             write("config/settings.json", {{"modelRepositoryProxy", true}, {"inferenceToolProxy", true}}));

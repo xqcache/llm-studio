@@ -90,6 +90,30 @@ class StudioUi : public QObject {
         QVERIFY(write("config/settings.json", {{"models", path("models")}, {"reduceMotion", true}}));
     }
 
+    void xiaomiPreview() {
+        TestWindow view;
+        auto *window = view.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1060,710);
+        window->setProperty("page",4);
+        QTRY_VERIFY(findVisual(window->contentItem(),"xiaomiOcr"));
+        List list;
+        for (int i = 0; i < 10; ++i)
+            list << Map{{"family","Xiaomi-OCR-0"},{"repo","prithivMLmods/Xiaomi-OCR-0-GGUF"},
+                        {"quant",i ? "Q4_K_M" : "BF16"},{"parts",1},{"bytes",1557660960},
+                        {"image",true},{"files",List{Map{{"size",1557660960}}, Map{{"size",207346624},{"role","vision"}}}}};
+        QVERIFY(view.library.setProperty("variants",list));
+        view.library.showVariants();
+        auto *popup = window->findChild<QObject *>("modelVariants");
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QTRY_VERIFY(popup->property("vision").toBool());
+        auto *option = findVisual(window->contentItem(),"downloadVision");
+        QVERIFY(option && !option->isEnabled());
+        QVERIFY(popup->property("height").toInt() <= window->height());
+        QVERIFY(!view.library.transfer.busy());
+    }
+
     void workspacePage() {
         QTemporaryDir destination;
         QVERIFY(destination.isValid());
