@@ -38,12 +38,13 @@ void Transfer::complete(bool ok, const QString &why) {
         return;
     }
     const bool draft = job.value("componentOnly").toBool();
+    const bool linked = !job.value("bindTarget").toMap().isEmpty();
     detach();
     job.clear();
     phase.clear();
     parts.clear();
     emit changed();
-    emit message(draft ? "DFlash2 已校验并加入模型组件" : "模型文件校验完成，已加入本地模型");
+    emit message(linked ? "DFlash2 已校验并关联到所选模型" : draft ? "DFlash2 已校验并加入模型组件" : "模型文件校验完成，已加入本地模型");
 }
 void Transfer::pause() {
     if (phase != "下载中")

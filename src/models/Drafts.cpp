@@ -146,15 +146,32 @@ void Library::inspectDraft(QString repo) {
 
 void Library::installDraft() {
     if (waiting || transfer.busy() || preview.isEmpty() || preview.value("installed").toBool()) return;
-    const auto folder = preview.value("folder").toString();
+    startDraft(preview,{});
+}
+
+void Library::startDraft(Map package, Map model) {
+    auto folder = package.value("folder").toString();
+    if (!model.isEmpty() && QFileInfo::exists(modelsRoot() + "/" + folder)) {
+        // Repair a partial or damaged package alongside the old files, never in place.
+        folder += "-" + QUuid::createUuid().toString(QUuid::Id128).left(10);
+        package["folder"] = folder;
+        List files;
+        for (const auto &v : package.value("files").toList()) {
+            auto f = v.toMap();
+            f["path"] = folder + "/" + f.value("path").toString().section('/',-1);
+            files << f;
+        }
+        package["files"] = files;
+    }
     const QDir target(modelsRoot() + "/" + folder);
     if (!validFolder(folder) || (target.exists() &&
         !target.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))) {
         emit message("目标组件目录已存在或路径无效，请先检查本地文件");
         return;
     }
-    transfer.begin({{"id","draft-" + digest(folder)},{"repo",preview.value("repo")},{"quant","DFlash2"},
-                    {"componentOnly",true},{"draftPackage",preview}},preview.value("files").toList());
+    transfer.begin({{"id",model.isEmpty() ? "draft-" + digest(folder) : idOf(model)},
+                    {"repo",package.value("repo")},{"quant","DFlash2"},{"bindTarget",model},
+                    {"componentOnly",true},{"draftPackage",package}},package.value("files").toList());
 }
 
 void Library::bindDraft(QString id, QString folder) {
@@ -224,14 +241,20 @@ void Library::verifyDraft(QString folder) {
         }
         package = preview;
     }
+    checkFiles(folder,package,[this](bool ok) {
+        emit message(ok ? "DFlash2 两个文件校验通过" : "组件与校验清单不一致，请检查版本或重新下载");
+    });
+}
+
+void Library::checkFiles(QString folder, Map package, std::function<void(bool)> done) {
     const auto dir = modelsRoot() + "/" + folder + "/";
     note("正在校验 DFlash2…",true);
     auto *watcher = new QFutureWatcher<bool>(this);
-    connect(watcher,&QFutureWatcher<bool>::finished,this,[this,watcher] {
+    connect(watcher,&QFutureWatcher<bool>::finished,this,[this,watcher,done] {
         const auto ok = watcher->result();
         watcher->deleteLater();
         note("");
-        emit message(ok ? "DFlash2 两个文件校验通过" : "组件与校验清单不一致，请检查版本或重新下载");
+        done(ok);
     });
     watcher->setFuture(QtConcurrent::run([dir,package] {
         auto missing = parts;
@@ -253,4 +276,165 @@ void Library::verifyDraft(QString folder) {
         }
         return missing.isEmpty();
     }));
+}
+
+// Only exact target identifiers from the Splash publisher qualify for automatic linking.
+// A shared vocabulary, a substring of the repo name or a parameter count alone is insufficient.
+Map Library::matchDraft(const Map &model, const List &catalog) {
+    const auto repo = model.value("repo").toString();
+    if (!safeRepo(repo) || model.value("managedExternally").toBool()) return {};
+    const auto bases = model.value("baseModels").toStringList();
+    if (bases.size() > 1) return {};
+    auto target = bases.isEmpty() ? repo : bases.first();
+    // Known quantization lineage for older registry entries without a model card.
+    if (bases.isEmpty() && repo.compare("SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",Qt::CaseInsensitive) == 0)
+        target = "unsloth/Qwen4-35B-A3B-GGUF";
+    if (!safeRepo(target)) return {};
+    auto name = target.section('/',-1);
+    if (name.endsWith("-GGUF",Qt::CaseInsensitive)) name.chop(5);
+    Map match;
+    for (const auto &v : catalog) {
+        const auto card = v.toMap();
+        const auto id = card.value("id").toString();
+        if (!safeRepo(id) || !id.startsWith("incoai/") ||
+            id.section('/',-1).compare(name + "-DFlash2",Qt::CaseInsensitive) ||
+            !hexHash(card.value("sha").toString(),40)) continue;
+        const auto base = card.value("cardData").toMap().value("base_model");
+        const QStringList sources = base.typeId() == QMetaType::QString ? QStringList{base.toString()} : base.toStringList();
+        if (sources.size() != 1) continue;
+        // This card refers to the upstream drafter, not the target LLM.
+        const auto source = sources.first().compare("RadixArk/Qwen4-35B-A3B-Dflash2",Qt::CaseInsensitive) == 0
+            ? QString("Qwen/Qwen4-35B-A3B") : sources.first();
+        if (!safeRepo(source) || source.section('/',-1).compare(name,Qt::CaseInsensitive)) continue;
+        if (target.compare(source,Qt::CaseInsensitive) &&
+            !(target.endsWith("-GGUF",Qt::CaseInsensitive) &&
+              (target.startsWith("unsloth/",Qt::CaseInsensitive) || target.startsWith("bartowski/",Qt::CaseInsensitive) ||
+               target.section('/',0,0).compare(source.section('/',0,0),Qt::CaseInsensitive) == 0))) continue;
+        auto missing = parts;
+        for (const auto &f : card.value("siblings").toList())
+            missing.removeOne(f.toMap().value("rfilename").toString());
+        if (!missing.isEmpty()) continue;
+        if (!match.isEmpty()) return {};
+        match = {{"repo",id},{"revision",card.value("sha")},{"target",source}};
+    }
+    return match;
+}
+
+void Library::refreshCatalog() {
+    if (catalogStatus == "loading") return;
+    const QUrl url(Registry::modelEndpoint + "api/models?author=incoai&search=DFlash2&full=true&cardData=true&limit=100");
+    if (!configureNetwork(catalogNet, Source::Models, url)) {
+        catalogStatus = "error";
+        emit draftsChanged();
+        return;
+    }
+    catalogStatus = "loading";
+    emit draftsChanged();
+    QNetworkRequest request(url);
+    request.setTransferTimeout(18000);
+    auto *reply = catalogNet.get(request);
+    connect(reply,&QNetworkReply::downloadProgress,reply,[reply](qint64 n,qint64) {
+        if (n > 16*1024*1024) reply->abort();
+    });
+    connect(reply,&QNetworkReply::finished,this,[this,reply] {
+        reply->deleteLater();
+        const auto doc = QJsonDocument::fromJson(reply->readAll());
+        const bool ok = reply->error() == QNetworkReply::NoError && doc.isArray() && !doc.array().isEmpty();
+        if (ok) catalog = doc.array().toVariantList();
+        catalogStatus = ok ? "ready" : "error";
+        emit draftsChanged();
+    });
+}
+
+Map Library::draftMatches() const {
+    Map result;
+    if (catalog.isEmpty()) return result;
+    const auto local = drafts();
+    for (const auto &v : items) {
+        const auto model = v.toMap();
+        auto match = matchDraft(model,catalog);
+        if (match.isEmpty()) continue;
+        const auto folder = model.value("draft").toString();
+        for (const auto &d : local) {
+            const auto installed = d.toMap();
+            if (!installed.value("ready").toBool() || installed.value("repo") != match.value("repo")) continue;
+            if (installed.value("revision") == match.value("revision")) {
+                match["local"] = installed.value("folder");
+                if (installed.value("folder") == folder) match["current"] = true;
+            }
+        }
+        result[idOf(model)] = match;
+    }
+    return result;
+}
+
+void Library::syncDraft(QString id) {
+    if (waiting || transfer.busy()) return;
+    const auto model = find(id);
+    const auto match = matchDraft(model,catalog);
+    if (catalogStatus != "ready" || match.isEmpty()) {
+        emit message("暂未找到可确认的 DFlash2 版本");
+        return;
+    }
+    const auto repo = match.value("repo").toString();
+    get("/" + repo + "?blobs=true",[this,model,match,repo](QJsonDocument doc) {
+        const auto package = draftPackage(doc.object().toVariantMap(),repo);
+        if (package.isEmpty() || package.value("revision") != match.value("revision")) {
+            refreshCatalog();
+            emit message("仓库版本或文件清单已变化，已重新查询，请稍后重试");
+            return;
+        }
+        resolveDraft(model,package);
+    });
+}
+
+void Library::resolveDraft(Map model, Map package) {
+    const auto id = idOf(model);
+    if (id.isEmpty() || find(id) != model || transfer.busy() || waiting) return;
+    const auto repo = package.value("repo");
+    QString candidate;
+    for (const auto &v : drafts()) {
+        const auto item = v.toMap();
+        if (!item.value("ready").toBool() || item.value("repo") != repo) continue;
+        if (item.value("revision") == package.value("revision")) {
+            candidate = item.value("folder").toString();
+            break;
+        }
+        if (item.value("revision").toString().isEmpty()) candidate = item.value("folder").toString();
+    }
+    if (candidate.isEmpty()) {
+        startDraft(package,model);
+        return;
+    }
+    checkFiles(candidate,package,[this,model,package,candidate,id](bool ok) {
+        if (find(id) != model || transfer.busy() || waiting) return;
+        if (!ok) {
+            startDraft(package,model);
+            return;
+        }
+        // Record the verified revision for legacy folders only after both hashes match.
+        if (manifest(candidate).isEmpty() && validFolder(candidate)) {
+            auto local = package;
+            local["folder"] = candidate;
+            List files;
+            for (const auto &v : package.value("files").toList()) {
+                auto f = v.toMap();
+                f["path"] = candidate + "/" + f.value("path").toString().section('/',-1);
+                files << f;
+            }
+            local["files"] = files;
+            QFile out(modelsRoot() + "/" + candidate + "/studio-draft.json");
+            if (out.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+                const auto bytes = QJsonDocument::fromVariant(local).toJson();
+                if (out.write(bytes) != bytes.size() || !out.flush()) out.remove();
+                out.close();
+                emit draftsChanged();
+            }
+        }
+        if (candidate == model.value("draft")) {
+            emit message("DFlash2 已是最新版本，文件校验通过");
+            return;
+        }
+        bindDraft(id,candidate);
+    });
 }

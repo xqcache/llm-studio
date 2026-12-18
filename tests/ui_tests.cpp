@@ -116,6 +116,8 @@ class StudioUi : public QObject {
             QFile file(base + "/" + name);
             QVERIFY(file.open(QIODevice::WriteOnly));
             file.write("{}");
+            if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS") && name == "model.safetensors")
+                QVERIFY(file.resize(768LL * 1024 * 1024)); // sparse fixture, no weights
         }
         Map model{{"id","sample"},{"family","Example-8B"},{"repo","example/Example-8B-GGUF"},
                   {"quant","Q4_K_M"},{"files",List{}},{"draft",folder}};
@@ -125,6 +127,13 @@ class StudioUi : public QObject {
         QVERIFY(w && QTest::qWaitForWindowExposed(w));
         w->resize(1060,710);
         w->setProperty("page",3);
+        view.library.catalog = List{Map{{"id","incoai/Example-8B-DFlash2"},{"sha",digest("demo release").left(40)},
+            {"cardData",Map{{"base_model","example/Example-8B"}}},
+            {"siblings",List{Map{{"rfilename","config.json"}},Map{{"rfilename","model.safetensors"}}}}}};
+        view.library.catalogStatus = "ready";
+        view.library.draftsChanged();
+        QTRY_VERIFY(findVisual(w->contentItem(),"autoDraft"));
+        QTRY_COMPARE(findVisual(w->contentItem(),"autoDraft")->property("text").toString(),QString("一键更新"));
         w->setProperty("showDrafts",true);
         QTRY_VERIFY(findVisual(w->contentItem(),"bindDraft"));
         auto *bind = findVisual(w->contentItem(),"bindDraft");
@@ -136,6 +145,11 @@ class StudioUi : public QObject {
         }
         view.library.bindDraft("sample",{});
         QTRY_VERIFY(findVisual(w->contentItem(),"bindDraft") && findVisual(w->contentItem(),"bindDraft")->isEnabled());
+        QTRY_COMPARE(findVisual(w->contentItem(),"autoDraft")->property("text").toString(),QString("下载并关联"));
+        if (!shots.isEmpty()) {
+            QTest::qWait(200);
+            QVERIFY(w->grabWindow().save(shots + "/draft-install.png"));
+        }
         view.library.bindDraft("sample",folder);
         w->setProperty("page",1);
         QTRY_VERIFY(findVisual(w->contentItem(),"draftEnabledSwitch"));

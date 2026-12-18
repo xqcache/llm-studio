@@ -10,7 +10,13 @@ class Library : public QObject {
     Q_PROPERTY(QVariantMap updates MEMBER updates NOTIFY changed)
     Q_PROPERTY(QVariantList drafts READ drafts NOTIFY draftsChanged)
     Q_PROPERTY(QVariantMap draftPreview READ draftPreview NOTIFY draftsChanged)
+    Q_PROPERTY(QVariantMap draftMatches READ draftMatches NOTIFY draftsChanged)
+    Q_PROPERTY(QString catalogStatus MEMBER catalogStatus NOTIFY draftsChanged)
   public:
+    QVariantMap draftMatches() const;
+    Q_INVOKABLE void refreshCatalog();
+    Q_INVOKABLE void syncDraft(QString id);
+    static QVariantMap matchDraft(const QVariantMap &model, const QVariantList &catalog);
     QVariantList drafts() const;
     QVariantMap draftPreview() const { return preview; }
     Q_INVOKABLE void inspectDraft(QString repo);
@@ -49,6 +55,15 @@ class Library : public QObject {
     QNetworkAccessManager net;
     QVariantList external, items, hits, options;
     QVariantMap updates, preview;
+    QVariantList catalog;
+    QString catalogStatus;
+    QNetworkAccessManager catalogNet;
+    void resolveDraft(QVariantMap target, QVariantMap package);
+    // Isolated tests feed public-repository fixtures without contacting the hub.
+    friend class DownloadTest;
+    friend class StudioUi;
+    void startDraft(QVariantMap package, QVariantMap target);
+    void checkFiles(QString folder, QVariantMap package, std::function<void(bool)> done);
     QString notice;
     bool waiting = false;
     void note(QString s, bool pending = false);

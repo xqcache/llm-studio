@@ -5,6 +5,27 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
+    void draftMatching() {
+        const QString repo = "incoai/Example-8B-DFlash2";
+        const List files{Map{{"rfilename","config.json"}},Map{{"rfilename","model.safetensors"}}};
+        Map card{{"id",repo},{"sha",QString(40,'b')},{"siblings",files},
+                 {"cardData",Map{{"base_model",List{"vendor/Example-8B"}}}}};
+        Map model{{"repo","custom/Model-GGUF"},{"baseModels",List{"vendor/Example-8B"}}};
+        QCOMPARE(Library::matchDraft(model,{card}).value("repo").toString(),repo);
+        QVERIFY(Library::matchDraft(model,{card,card}).isEmpty());
+        model["baseModels"] = List{"another/Example-8B"};
+        QVERIFY(Library::matchDraft(model,{card}).isEmpty());
+        model.remove("baseModels");
+        model["repo"] = "unsloth/Example-8B-Next-GGUF";
+        QVERIFY(Library::matchDraft(model,{card}).isEmpty());
+        model["repo"] = "unsloth/Example-8B-GGUF";
+        QVERIFY(!Library::matchDraft(model,{card}).isEmpty());
+        card["id"] = "other/Example-8B-DFlash2";
+        QVERIFY(Library::matchDraft(model,{card}).isEmpty());
+        card["id"] = repo;
+        card["siblings"] = List{Map{{"rfilename","model.gguf"}}};
+        QVERIFY(Library::matchDraft(model,{card}).isEmpty());
+    }
     void draftComponents() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -42,6 +63,10 @@ class DownloadTest : public QObject {
         QVERIFY(Library::draftReady(folder));
         QVERIFY(!Library::draftReady("../models/" + folder));
         QCOMPARE(lib.drafts().size(),1);
+        // Installed package is reused only after hash verification.
+        lib.resolveDraft(lib.find("first"),pkg);
+        QTRY_COMPARE(lib.find("first").value("draft").toString(),folder);
+        lib.bindDraft("first",{});
         const auto record = Registry::defaultTool().record();
         QVERIFY(QDir().mkpath(QFileInfo(path(record)).absolutePath()));
         QVERIFY(write(record,{{"key","first"}}));
@@ -67,6 +92,23 @@ class DownloadTest : public QObject {
         lib.verifyDraft(folder);
         QTRY_VERIFY(!messages.isEmpty());
         QVERIFY(messages.last().first().toString().contains("不一致"));
+        const auto update = Library::draftPackage(metadata,repo);
+        lib.bindDraft("first",folder);
+        for (const auto &v : update.value("files").toList()) {
+            const auto url = v.toMap().value("url").toString();
+            QFile part(path("cache/downloads/" + digest(url) + ".part"));
+            QVERIFY(part.open(QIODevice::WriteOnly));
+            part.write(url.endsWith("json") ? config : QByteArray("demo"));
+        }
+        lib.resolveDraft(lib.find("first"),update);
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.transfer.busy() || lib.transfer.status()["phase"] == "失败",5000);
+        QVERIFY2(!lib.transfer.busy(), qPrintable(lib.transfer.status()["error"].toString()));
+        QVERIFY(!QFileInfo::exists(path("run/backups/models/first")));
+        QCOMPARE(lib.find("first").value("draft"),update.value("folder"));
+        QCOMPARE(lib.find("second").value("draft").toString(),folder);
+        QCOMPARE(lib.drafts().size(),2);
+        QCOMPARE(settings()["active"].toString(),"first");
+        QCOMPARE(lib.models().size(),2);
     }
 
     void downloadWhileRunning_data() {

@@ -1,0 +1,46 @@
+import QtQuick
+import QtQuick.Layouts
+
+RowLayout {
+    id: row
+    required property var modelEntry
+    readonly property var match: library.draftMatches[modelEntry.id] || ({})
+    readonly property bool loading: library.catalogStatus === "loading"
+    readonly property bool failed: library.catalogStatus === "error"
+    readonly property bool inUse: !win.off && modelEntry.id === studio.current.id
+    readonly property bool transferring: !!transfer.status.id && transfer.status.id === modelEntry.id
+    readonly property bool linked: !!modelEntry.draft
+    readonly property bool canChange: !row.inUse && !library.busy && !transfer.status.id && win.canModify
+    Layout.fillWidth: true
+    visible: !win.windows && !!modelEntry.id && !modelEntry.managedExternally
+    LabelText {
+        text: "DFlash2"
+        font.weight: Font.DemiBold
+    }
+    LabelText {
+        Layout.fillWidth: true
+        font.pixelSize: 12
+        color: "#63758f"
+        text: row.transferring ? transfer.status.phase + " · " + win.pretty(transfer.status.done) + " / " + win.pretty(transfer.status.total)
+            : row.loading ? "正在匹配草稿模型…"
+            : row.failed ? "版本查询失败，请检查网络或模型仓库代理"
+            : !row.match.repo ? (row.linked ? "已关联 · 暂无可确认的自动更新" : "暂无可确认的匹配版本")
+            : row.match.current ? "已关联最新版本 · " + row.match.revision.slice(0, 8)
+            : row.inUse ? "已匹配，停止该模型后可操作"
+            : row.match.local ? "本地已有匹配版本，可直接复用"
+            : row.match.target + " · " + row.match.revision.slice(0, 8)
+    }
+    Btn {
+        objectName: "autoDraft"
+        visible: row.failed || !!row.match.repo || row.transferring
+        enabled: !row.loading && (row.transferring || row.failed || row.match.current || row.canChange)
+        kind: row.match.current ? "link" : "soft"
+        text: row.transferring ? "下载管理" : row.failed ? "重新匹配" : row.match.current ? "检查更新"
+            : row.linked ? "一键更新" : row.match.local ? "一键关联" : "下载并关联"
+        onClicked: {
+            if (row.transferring) win.page = 5;
+            else if (row.failed || row.match.current) library.refreshCatalog();
+            else library.syncDraft(row.modelEntry.id);
+        }
+    }
+}

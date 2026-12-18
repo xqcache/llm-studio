@@ -5,6 +5,10 @@ import "../components"
 
 ColumnLayout {
     id: libPage
+    Component.onCompleted: {
+        if (!win.windows && Qt.platform.pluginName !== "offscreen" && library.models.length)
+            library.refreshCatalog();
+    }
     spacing: win.gap
     property string selection: studio.current.id || ""
     property var filtered: library.models.filter(x => (x.repo + " " + x.quant + " " + x.family).toLowerCase().includes(keyword.text.trim().toLowerCase()))
@@ -40,6 +44,7 @@ ColumnLayout {
         visible: active
         active: win.showDrafts && !win.windows
         source: "DraftComponents.qml"
+        onLoaded: if (libPage.item.id) item.targetId = libPage.item.id
     }
     RowLayout {
         visible: !win.showDrafts
@@ -221,24 +226,7 @@ ColumnLayout {
                         }
                     }
                 }
-                RowLayout {
-                    visible: !!libPage.item.draft
-                    LabelText {
-                        text: "草稿模型"
-                        font.weight: Font.Medium
-                    }
-                    LabelText {
-                        Layout.fillWidth: true
-                        text: libPage.item.draft || ""
-                        font.pixelSize: 12
-                        color: "#677890"
-                    }
-                    Pill {
-                        text: "共享文件"
-                        color: "#f0ecff"
-                        ink: "#7750b9"
-                    }
-                }
+                DraftAction { modelEntry: libPage.item }
                 Hint {
                     text: libPage.item.managedExternally ? "从本机路径引用模型及组件，文件由现有工具管理。" : library.busy ? library.notice : libPage.update ? "发现 " + libPage.update.names.length + " 个变化文件，共 " + win.pretty(libPage.update.size) : libPage.inUse ? "当前模型正在使用中，停止服务后可更新或删除。" : "按分片核对版本，删除时保留共享文件。"
                 }

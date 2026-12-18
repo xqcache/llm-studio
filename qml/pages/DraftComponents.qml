@@ -7,6 +7,7 @@ ColumnLayout {
     id: panel
     objectName: "draftComponents"
     spacing: win.gap
+    property bool advanced: false
     readonly property var models: library.models.filter(m => !m.managedExternally)
     property string targetId: studio.current.id || ""
     readonly property var target: models.find(m => m.id === targetId) || models[0] || ({})
@@ -70,10 +71,16 @@ ColumnLayout {
                 Pill { text: "Splash" }
                 Item { Layout.fillWidth: true }
                 Btn {
-                    text: "刷新本地组件"
+                    objectName: "draftAdvanced"
+                    text: panel.advanced ? "收起高级选项" : "高级选项"
+                    kind: "link"
+                    onClicked: panel.advanced = !panel.advanced
+                }
+                Btn {
+                    text: "刷新"
                     kind: "link"
                     enabled: panel.available
-                    onClicked: library.refreshDrafts()
+                    onClicked: { library.refreshDrafts(); library.refreshCatalog(); }
                 }
             }
             RowLayout {
@@ -97,19 +104,15 @@ ColumnLayout {
                     }
                 }
             }
+            DraftAction { modelEntry: panel.target }
             RowLayout {
+                visible: panel.advanced
                 Field {
                     id: repo
                     objectName: "draftRepo"
                     Layout.fillWidth: true
                     placeholderText: "输入模型关键词或作者/仓库，留空浏览 DFlash2"
                     onAccepted: if (panel.available) library.searchDrafts(text)
-                }
-                Btn {
-                    text: "填入建议仓库"
-                    visible: !!library.suggestedDraft(panel.target.family || "")
-                    enabled: panel.available
-                    onClicked: repo.text = library.suggestedDraft(panel.target.family)
                 }
                 Btn {
                     text: library.busy ? "处理中…" : repo.text.includes("/") ? "查询版本" : "搜索"
@@ -119,7 +122,7 @@ ColumnLayout {
                 }
             }
             RowLayout {
-                visible: !!panel.preview.repo && panel.preview.repo === repo.text.trim()
+                visible: panel.advanced && !!panel.preview.repo && panel.preview.repo === repo.text.trim()
                 LabelText {
                     Layout.fillWidth: true
                     text: "最新版本  " + (panel.preview.revision || "").slice(0, 10) + "   ·   " + win.pretty(panel.preview.bytes || 0) + "   ·   config.json + model.safetensors"
@@ -138,7 +141,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 font.pixelSize: 12
                 color: "#69798d"
-                text: "请按仓库说明核对主模型架构和版本。下载后需手动关联，更新会保留旧版。运行中的模型请先停止再更换。"
+                text: panel.advanced ? "手动安装仅供已确认兼容的组件，可在下方切换或回退版本。"
+                    : "自动匹配所选主模型，校验通过后关联。更新保留旧版，不影响其他模型。回退或手动选择请打开高级选项。"
             }
         }
     }
@@ -187,6 +191,7 @@ ColumnLayout {
                         onClicked: library.verifyDraft(row.modelData.folder)
                     }
                     Btn {
+                        visible: panel.advanced
                         text: "检查更新"
                         enabled: panel.available && !!row.modelData.repo
                         onClicked: { repo.text = row.modelData.repo; library.inspectDraft(repo.text); }
@@ -203,6 +208,7 @@ ColumnLayout {
                     Item { Layout.fillWidth: true }
                     Btn {
                         objectName: "bindDraft"
+                        visible: panel.advanced
                         text: row.bound ? "已关联" : panel.target.draft ? "更换为此版本" : "关联到所选模型"
                         kind: "major"
                         enabled: panel.canBind && row.modelData.ready && !row.bound

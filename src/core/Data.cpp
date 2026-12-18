@@ -309,7 +309,17 @@ List parse(const Map &d) {
     const auto rev = d.value("sha").toString();
     if (!QRegularExpression("^[a-f0-9]{40}$").match(rev).hasMatch())
         return {};
-    return variants(d.value("id").toString(), rev, d.value("siblings").toList());
+    auto result = variants(d.value("id").toString(), rev, d.value("siblings").toList());
+    const auto base = d.value("cardData").toMap().value("base_model");
+    const QStringList sources = base.typeId() == QMetaType::QString ? QStringList{base.toString()} : base.toStringList();
+    if (!sources.isEmpty()) {
+        for (auto &v : result) {
+            auto m = v.toMap();
+            m["baseModels"] = QVariant(sources).toList();
+            v = m;
+        }
+    }
+    return result;
 }
 List localVariants(const QString &repo, const List &files) {
     return variants(repo, {}, files);

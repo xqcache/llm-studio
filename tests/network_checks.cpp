@@ -47,9 +47,16 @@ class NetworkChecks : public QObject {
         QVERIFY(e["sha256"].toString().size() == 64);
     }
     void draftMetadata() {
+        const Map local{{"repo","SC117/Qwen4-35B-A3B-abliterated-UD-GGUF"},{"id","sample"}};
+        QVERIFY(write("config/models.json",{{"models",List{local}}}));
+        auto clean = qScopeGuard([]{ QFile::remove(path("config/models.json")); });
         Library lib;
         QSignalSpy results(&lib,&Library::draftResults);
         QSignalSpy errors(&lib,&Library::message);
+        lib.refreshCatalog();
+        QTRY_COMPARE_WITH_TIMEOUT(lib.property("catalogStatus").toString(),QString("ready"),27000);
+        QCOMPARE(lib.draftMatches().value("sample").toMap().value("repo").toString(),
+                 "incoai/Qwen4-35B-A3B-DFlash2");
         lib.searchDrafts("Qwen4");
         QTRY_VERIFY_WITH_TIMEOUT(results.count() || errors.count(),27000);
         QCOMPARE(results.size(),1);

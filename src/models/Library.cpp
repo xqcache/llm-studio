@@ -459,12 +459,14 @@ void Library::commit(Map m, List staged) {
     const auto id = idOf(m);
     const bool standalone = m.value("componentOnly").toBool();
     const auto package = m.take("draftPackage").toMap();
-    if (!g.locked || (!standalone && restricted(id))) {
+    const auto target = m.take("bindTarget").toMap();
+    if (!g.locked || ((!standalone || !target.isEmpty()) && restricted(id)) ||
+        (!target.isEmpty() && (find(id) != target || read("config/models.json").value("models").toList() != items))) {
         transfer.complete(false, "模型正在使用，停止后重试");
         return;
     }
     auto next = items;
-    auto old = find(id);
+    const auto old = standalone ? Map{} : find(id);
     if (!old.isEmpty())
         next.removeAll(old);
     next << m;
@@ -528,6 +530,20 @@ void Library::commit(Map m, List staged) {
         out.close();
     }
     if (standalone) {
+        if (!target.isEmpty()) {
+            auto linked = items;
+            const auto index = linked.indexOf(target);
+            auto model = target;
+            model["draft"] = package.value("folder");
+            if (index >= 0) linked[index] = model;
+            if (index < 0 || !write("config/models.json",{{"models",linked}})) {
+                QFile::remove(manifest);
+                rollback();
+                return;
+            }
+            items = linked;
+            emit changed();
+        }
         preview.clear();
         transfer.complete(true);
         emit draftsChanged();
