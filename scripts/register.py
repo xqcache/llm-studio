@@ -11,7 +11,7 @@ files = [dict(path=p,role="vision" if "mmproj" in p else "weight",**v)
          for p,v in sorted(checks.items()) if p.startswith(repo+"/")]
 assert len(files)==3 and all((home/"models"/p).stat().st_size==v["size"] for p,v in checks.items())
 model = dict(id=settings["active"],repo=repo,family="Qwen4-35B-A3B",quant="UD-Q4_K_M",
-             alias="local/qwen4-uncensored",draft="_shared/DFlash2/Qwen4-35B-A3B",
+             alias="local/qwen4",draft="_shared/DFlash2/Qwen4-35B-A3B",
              files=files)
 profile = dict(engine="splash",maxContext="512K",maxMemory="27G",expertMemory="auto",pleMemory="auto",
                kvFormat="nvfp4",sparseKvMemory="768M",persistentCache=True,idleRelease="30m",

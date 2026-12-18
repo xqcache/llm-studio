@@ -190,7 +190,7 @@ function preset(m){
 const pages=['运行总览','启动参数','运行日志','本地模型','发现模型','下载管理','偏好设置'];
 const navIcons=['pulse','tune','log','cube','search','download','cog'];
 let locals=[model('sc'),model('atomic')],active=locals[0],chosen=active.id,page=0;
-let params=preset(active),draft={...params},profiles={[active.id]:params},prefs={root:'/Volumes/私人收藏馆/LLM/splash',models:'/Volumes/私人收藏馆/LLM/models',cache:'~/Library/Caches/Splash/prefix-cache',proxy:'127.0.0.1:1082',reduce:false,offlinePreview:false,waitDemo:false};
+let params=preset(active),draft={...params},profiles={[active.id]:params},prefs={root:'~/LLM/splash',models:'~/LLM/models',cache:'~/Library/Caches/Splash/prefix-cache',proxy:'127.0.0.1:8080',reduce:false,offlinePreview:false,waitDemo:false};
 let state='running',elapsed=5046,phase='',pendingModel=null,serviceTimer=0;
 const running=()=>state==='running', transitioning=()=>!['off','running'].includes(state);
 const local=id=>locals.find(x=>x.id===id);
@@ -218,7 +218,7 @@ function nav(){
  const item=i=>`<button class="nav ${page===i?'active':''}" data-action="nav:${i}" ${page===i?'aria-current="page"':''}>${ic(navIcons[i],19)}${pages[i]}${i===3?`<span class="count">${locals.length}</span>`:i===5?`<span class="count" id="taskCount">${tasks.filter(t=>t.state!=='已完成').length||''}</span>`:''}</button>`;
  $('sidebar').innerHTML=`<div class="lights" aria-hidden="true"><i></i><i></i><i></i></div><div class="brand row">${logo}<div><strong>Splash</strong><small>Manager　1.8.1</small></div></div>
  <div class="group">服务</div>${[0,1,2].map(item).join('')}<div class="group">模型</div>${[3,4,5].map(item).join('')}<div style="flex:1;min-height:20px"></div>${item(6)}
- <div class="device row">${ic('mac',23)}<div><strong>Apple M5 Max</strong><small>36 GiB 统一内存</small></div></div>`;
+ <div class="device row">${ic('mac',23)}<div><strong>Apple Silicon</strong><small>32 GiB 统一内存</small></div></div>`;
 }
 function equalizer(){
  return `<div aria-hidden="true" class="equalizer ${state==='off'?'idle':state==='wait'?'wait':''}">${[6,14,20,11,17,8,12].map((v,i)=>`<i style="--amp:${v}px;animation-delay:-${(i*.34)%1.5}s"></i>`).join('')}</div>`;
@@ -550,7 +550,7 @@ function preferences(){
  <section class="card form wide"><h2>交互预览</h2>${t('reduce','减少动态效果','同时遵循系统的减少动态效果偏好。')}${t('waitDemo','模拟内存不足','下次启动时先进入等待状态，约 3 秒后继续预热。')}${t('offlinePreview','模拟镜像离线','模拟搜索失败，暂停传输中的下载任务。')}</section></div>`;
 }
 function resourceDialog(){
- const dim=[['设备','Apple M5 Max · 36 GiB'],['Metal 预算',params.memory+' GiB'],['内存压力',state==='wait'?'警告':'正常'],['当前模型',active.name+' · '+active.quant],['KV 精度',display('kv',params.kv)],['KV 热缓存',display('hot',params.hot)],['PLE 行缓存',display('ple',params.ple)],['预填充速度',running()?samplesNow('prefill')+' tok/s':'—'],['生成速度',running()?samplesNow('decode')+' tok/s':'—']];
+ const dim=[['设备','Apple Silicon · 32 GiB'],['Metal 预算',params.memory+' GiB'],['内存压力',state==='wait'?'警告':'正常'],['当前模型',active.name+' · '+active.quant],['KV 精度',display('kv',params.kv)],['KV 热缓存',display('hot',params.hot)],['PLE 行缓存',display('ple',params.ple)],['预填充速度',running()?samplesNow('prefill')+' tok/s':'—'],['生成速度',running()?samplesNow('decode')+' tok/s':'—']];
  modal('资源快照',dim.map(([k,v])=>`<div class="spread"><p>${k}</p><b>${v}</b></div>`).join('')+info('当前窗口为模拟快照。Splash 内存预算与整机统一内存分别统计。'),button('close','完成','primary'));
 }
 function samplesNow(k){return hist.at(-1)[k].toFixed(k==='decode'?1:0)}

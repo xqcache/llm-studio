@@ -31,6 +31,16 @@ struct TestWindow {
         engine.rootContext()->setContextProperty("library", &library);
         engine.rootContext()->setContextProperty("transfer", &library.transfer);
         engine.load(QUrl("qrc:/qml/Main.qml"));
+        // Keep the host device out of documentation screenshots.
+        if (window() && qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
+            for (auto *item : window()->findChildren<QQuickItem *>()) {
+                const auto label = item->property("text").toString();
+                if (!label.isEmpty() && label == studio.property("chip").toString())
+                    item->setProperty("text", "Apple Silicon");
+                if (label.endsWith(" 统一内存"))
+                    item->setProperty("text", "32 GiB 统一内存");
+            }
+        }
     }
     QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)); }
 };
@@ -91,6 +101,11 @@ class StudioUi : public QObject {
     }
 
     void xiaomiPreview() {
+        const auto original = settings();
+        auto restore = qScopeGuard([&] { write("config/settings.json", original); });
+        auto demo = original;
+        demo["models"] = "models";
+        QVERIFY(write("config/settings.json", demo));
         TestWindow view;
         auto *window = view.window();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -98,10 +113,12 @@ class StudioUi : public QObject {
         window->setProperty("page",4);
         QTRY_VERIFY(findVisual(window->contentItem(),"xiaomiOcr"));
         List list;
-        for (int i = 0; i < 10; ++i)
+        const QList<QPair<QString,int>> weights{{"BF16",1557660960}, {"Q4_K_M",547314592},
+            {"Q5_K_M",595426208}, {"Q6_K",646544800}, {"Q8_0",833590560}, {"F16",1557660960}};
+        for (const auto &[quant, bytes] : weights)
             list << Map{{"family","Xiaomi-OCR-0"},{"repo","prithivMLmods/Xiaomi-OCR-0-GGUF"},
-                        {"quant",i ? "Q4_K_M" : "BF16"},{"parts",1},{"bytes",1557660960},
-                        {"image",true},{"files",List{Map{{"size",1557660960}}, Map{{"size",207346624},{"role","vision"}}}}};
+                        {"quant",quant},{"parts",1},{"bytes",bytes},
+                        {"image",true},{"files",List{Map{{"size",bytes}}, Map{{"size",207346624},{"role","vision"}}}}};
         QVERIFY(view.library.setProperty("variants",list));
         view.library.showVariants();
         auto *popup = window->findChild<QObject *>("modelVariants");
@@ -112,6 +129,10 @@ class StudioUi : public QObject {
         QVERIFY(option && !option->isEnabled());
         QVERIFY(popup->property("height").toInt() <= window->height());
         QVERIFY(!view.library.transfer.busy());
+        if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
+            QTest::qWait(250);
+            QVERIFY(window->grabWindow().save(qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS") + "/ocr.png"));
+        }
     }
 
     void workspacePage() {
@@ -419,7 +440,7 @@ class StudioUi : public QObject {
         QCOMPARE(read("config/interface.json")["pricePerKWh"].toDouble(), 0.6);
         if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
             auto dir = qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS");
-            QTest::qWait(4000);
+            QTest::qWait(4900);
             QVERIFY(window->grabWindow().save(dir + "/energy.png"));
             window->resize(1060, 710);
             QVERIFY(window->setProperty("topPadding", 28));
@@ -527,14 +548,14 @@ class StudioUi : public QObject {
         auto original = settings();
         auto local = original;
         local["active"] = "sample";
-        local["cache"] = "/Users/test/LLM/cache/kv";
+        local["cache"] = "cache/kv";
         auto restore = qScopeGuard([&] {
             write("config/settings.json", original);
             QFile::remove(path("config/models.json"));
         });
         QVERIFY(write("config/settings.json", local));
         Map model{{"id", "sample"},       {"family", "Qwen4-35B-A3B"},
-                  {"quant", "UD-Q4_K_M"}, {"repo", "SC117/test"},
+                  {"quant", "UD-Q4_K_M"}, {"repo", "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF"},
                   {"draft", "sample"},    {"files", List{Map{{"role", "vision"}}}}};
         QVERIFY(write("config/models.json", {{"models", List{model}}}));
         TestWindow view;
@@ -564,7 +585,18 @@ class StudioUi : public QObject {
                                                        {"hitRate", 0.993718},
                                                        {"reused", 22254848},
                                                        {"diskReused", 9857984}}));
-        capture("dashboard");
+        if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
+            auto metrics = view.studio.property("metrics").toMap();
+            metrics.insert(Map{{"speed",124.0},{"average",108.5},{"memory",21474836480LL},{"pages",4096}});
+            QVERIFY(view.studio.setProperty("metrics", metrics));
+            auto *plot = findVisual(w->contentItem(), "performance");
+            QVERIFY(plot);
+            List samples;
+            for (int i = 0; i <= 40; ++i)
+                samples << (i < 4 || (i > 16 && i < 20) ? 0 : 124 + (i * 7 % 10) - (i * 11 % 20));
+            plot->setProperty("values", samples);
+        }
+        capture("overview");
         click(findVisual(w->contentItem(), "manageCache"));
         QTRY_VERIFY(findVisual(w->contentItem(), "clearDiskCache"));
         QVERIFY(!findVisual(w->contentItem(), "clearDiskCache")->isEnabled());

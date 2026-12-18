@@ -1,6 +1,30 @@
 # LLM Studio
 
-本地推理管理器，使用 Qt 6、QML 和 C++20。macOS 支持 Splash 和 llama.cpp，Windows 默认使用 Atomic Engine r5。
+LLM Studio 是一款基于 Qt 6、QML 和 C++20 的本地推理管理器。你可以下载和校验 GGUF 模型，管理推理服务，在内置对话中发送文字和图片，并查看速度、用量和电费。
+
+| 平台 | 推理工具 |
+| --- | --- |
+| macOS（Apple Silicon） | Splash、llama.cpp |
+| Windows x64 | Atomic Engine、Strata、llama.cpp |
+
+[小米 OCR](#xiaomi-ocr) · [工作目录](#llm-工作目录) · [Windows](#windows-使用) · [macOS](#macos-日常使用) · [开发与验证](#开发与验证)
+
+## 界面速览
+
+**运行总览**集中了服务启停、模型选择和快捷参数。左侧曲线可切换生成速度与预填充速度，下方显示内存、上下文和缓存占用。
+
+![运行总览中的速度曲线、资源使用和常用参数](docs/screenshots/overview.png)
+
+以下截图均由应用在独立测试目录中使用演示数据渲染。点击图片可查看大图，图中的性能和能耗数值仅用于说明界面。
+
+| 启动参数 | Token 用量 |
+| --- | --- |
+| ![Splash 的上下文、内存、KV 缓存和服务参数](docs/screenshots/parameters.png) | ![Token 用量按小时分布](docs/screenshots/tokens.png) |
+| 只显示所选工具的参数，按模型保存。 | 点击总览中的用量卡片，查看输入、输出和缓存复用。 |
+
+**能耗统计**分别展示整机和推理工具的估算电费。近七天图表可切换用电量与电费，支持统一电价和峰谷电价。
+
+![整机与推理工具的分项用电量和电费](docs/screenshots/energy.png)
 
 ## 通用操作
 
@@ -8,11 +32,24 @@
 
 「对话」使用当前服务的 OpenAI 兼容接口，支持多轮、流式回答、思考内容、停止和清空。图片仅接受本地 PNG、JPEG，最大 16 MiB。回复上限和温度随每次请求发送。切换模型或引擎会离开当前对话，可从「本机对话历史」选择同一引擎和模型的旧对话继续。
 
+<a id="xiaomi-ocr"></a>
+
 ## 小米 Xiaomi-OCR-0（0.8B）
 
-在「发现模型」点击「小米 OCR · 0.8B」读取 [社区 GGUF 仓库](https://huggingface.co/prithivMLmods/Xiaomi-OCR-0-GGUF) 的文件清单。默认选中 BF16，点击「开始下载」后校验权重和必需的视觉投影，合计约 1.77 GB。两份文件共用模型目录下的 `prithivMLmods/Xiaomi-OCR-0-GGUF/`，无需 DFlash2。已有服务运行时可下载，下载不会自动停止服务或切换引擎。
+1. 在「发现模型」点击「小米 OCR · 0.8B」，读取 [社区 GGUF 仓库](https://huggingface.co/prithivMLmods/Xiaomi-OCR-0-GGUF) 的文件清单。此时尚未下载权重。
+2. 保持默认的 **BF16**，核对保存目录后点击「开始下载」。权重和必需的视觉投影合计约 **1.64 GiB（1.77 GB）**，分别校验 SHA-256。无需 DFlash2，下载不会切换正在运行的服务。
+3. 当前服务停止后，在「推理工具」安装并选择支持视觉输入的新版 llama.cpp。到「本地模型」选择 Xiaomi-OCR-0，保持图片输入开启，再启动服务。
+4. 在「对话」附加 PNG 或 JPEG。留空发送可提取正文，默认忽略页眉和页脚，表格用 OTSL，公式用 LaTeX。也可以输入自己的要求，例如“逐行保留原文，包括页眉和页脚”。每张新图片独立识别。
 
-待当前服务停止后，在「推理工具」选择支持多模态的新版 llama.cpp，在「本地模型」切换到 Xiaomi-OCR-0，保持图片输入开启。启动后到「对话」附加图片，留空发送可按阅读顺序提取正文（默认忽略页眉和页脚，表格使用 OTSL，公式使用 LaTeX），也可自行输入提取要求。每张新图片独立识别。
+![选择 BF16 权重及必需的视觉投影，确认保存目录和总大小](docs/screenshots/ocr.png)
+
+默认模型目录下的文件布局如下。自定义工作目录后，以下载窗口显示的位置为准。
+
+```text
+models/prithivMLmods/Xiaomi-OCR-0-GGUF/
+├── Xiaomi-OCR-0.BF16.gguf
+└── Xiaomi-OCR-0.mmproj-bf16.gguf
+```
 
 ## LLM 工作目录
 
@@ -26,14 +63,14 @@
 
 ## Windows 使用
 
-在工作目录双击 `LLM Studio.lnk`，或运行 `bin/LLM Studio/LLM Studio.exe`，默认打开「运行总览」。启动时只查询服务状态。左下角每 1.5 秒刷新 Windows 可用内存和 NVIDIA GPU 0 的空闲显存。NVML 不可用时显存显示为「—」。
+运行发布包中的 `LLM Studio.exe`，默认打开「运行总览」。启动时只查询服务状态。左下角每 1.5 秒刷新 Windows 可用内存和 NVIDIA GPU 0 的空闲显存。NVML 不可用时显存显示为「—」。
 
 - 「推理工具」右上角点击「安装推理工具」，选择工具和版本，核对 GitHub 发布包并确认安装。需要 PATH 中有 Python 3.10+。代理开关控制下载是否使用系统代理。安装到 `engines` 下，校验每个包的 SHA-256，保留上一版到 `run/backups/<工具 ID>`。可从卡片回退，不覆盖未由 Studio 安装的目录。服务运行期间仍可安装、更新或回退其他工具。更新或回退正在使用的工具前，请先停止该服务。
 - [Atomic Engine](https://github.com/AtomicBot-ai/atomic-engine/releases) 可选 r5 或最新 Windows CUDA 13 版，同时下载 [Strata Control 0.1.80](https://github.com/Niko1221/Strata/releases/tag/v0.2.31) 作为 HTTP 桥接。[r5 对 Qwen4 的说明](https://github.com/AtomicBot-ai/atomic-engine/blob/atomic-v0.1.66-r5/README.md#L237) 标明只支持文本。保留图片配置时会阻止这条路径启动。要运行纯文本，请显式关闭该模型的「配置图片输入」。不自动更改上下文。
 - [Strata](https://github.com/Niko1221/Strata/releases) 匹配同时包含 Qwen4 CUDA 13 引擎和 Windows Control 的版本。选择本地 Qwen4-35B-A3B 双分片 GGUF 后，点击「运行总览 → 启动服务」。默认监听 127.0.0.1:8094。首次启动用随包 Control 离线生成 `cache/strata/<模型 ID>`，SC117 UD-Q4_K_M 约占 22.3 GiB，后续复用。第二分片和 mmproj 直接从原目录读取。
 - [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) 支持 CPU x64 和 CUDA 12.4（含 cudart）安装、更新和回退。可用本地 llama-server 启动。默认端口 9931，使用 /props 读取运行时上下文和视觉能力，再核对 /v1/models。
 - 只在「推理工具」卡片点击「选择工具」切换当前工具。各工具独立保存配置，切换工具会提示确认丢弃未保存的参数。顶部的启动、停止和重启始终针对当前工具。Atomic 可设置显存预留、专家缓存、线程、预填充批量和推测解码。llama.cpp 可设置 GPU 卸载层数、KV 精度、Flash Attention、线程和批量。Strata 可设置显存预留和 KV 精度，超过 256K 时按 Control 的规则使用 YaRN 扩展。三者均可设置上下文要求、图片输入、回复上限和采样温度。温度选“引擎默认”时不发送 temperature。
-- 启动时识别 `models/<作者>/<仓库>/<量化版本>/` 中的完整 GGUF 分片，也识别仓库根目录中的单文件和共享 mmproj。外部放入的未登记文件只读。SC117 已登记的本机哈希可用于「校验 SHA-256」和「检查更新」。登记模型升级时用同盘硬链接在 `run/backups/models/<模型 ID>/` 保存上一版文件和清单。备份失败时停止升级。不要原地改写硬链接文件。
+- 启动时识别 `models/<作者>/<仓库>/<量化版本>/` 中的完整 GGUF 分片，也识别仓库根目录中的单文件和共享 mmproj。外部放入的未登记文件只读。已登记模型的文件哈希可用于「校验 SHA-256」和「检查更新」。登记模型升级时用同盘硬链接在 `run/backups/models/<模型 ID>/` 保存上一版文件和清单。备份失败时停止升级。不要原地改写硬链接文件。
 - 已有服务的模型 ID、上下文和配置要求的图片能力都匹配时才会复用。停止只作用于本程序启动的实例。模型元数据和界面偏好在 `config/windows`，运行参数在 `run/studio-windows`，日志在 `run/logs`。工作目录选择见上文。
 
 可选配置文件 `config/windows-inference.json` 的示例。路径相对于工作目录。三种本地工具默认用首个权重文件名去掉分片后缀并转为小写作为服务别名。多模型时，按 `config/windows/models.json` 的模型 ID 分项覆盖 `modelId` 和启动参数。外部 Strata 服务需在 `strata` 项写明实际 `modelId` 和 `apiBase`。密钥可用环境变量 `LLM_STUDIO_ATOMIC_API_KEY`、`LLM_STUDIO_LLAMA_API_KEY` 或 `LLM_STUDIO_STRATA_API_KEY` 配置。
@@ -54,7 +91,7 @@
 在 MSVC x64 Developer PowerShell 中构建，关闭已运行的窗口后再覆盖安装。设置 `LLM_STUDIO_CHECK_RELEASES=1` 可额外测试 GitHub 发布查询。
 
 ```powershell
-cd D:\Workspace\LLM
+# 在 llm-studio 源码目录的上一级执行
 if (!$env:QT_ROOT) { $env:QT_ROOT = qtpaths6 --query QT_INSTALL_PREFIX }
 $env:Path = "$env:QT_ROOT\bin;$env:Path"
 cmake -S llm-studio -B build/llm-studio -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT"
@@ -141,12 +178,15 @@ macOS 应用内的 `llm-energy` 随受管服务运行，无需管理员权限。
 
 ## 本机目录
 
+以下以默认工作目录为例。源码、构建产物和应用由开发者自行放置，使用发布包无需准备源码。
+
 | 路径 | 内容 |
 | --- | --- |
 | `~/LLM/llm-studio` | 源码和 `docs/prototype` 中的原始设计稿 |
 | `~/LLM/bin/LLM Studio.app` | 已打包的应用 |
 | `~/LLM/splash` | 引擎、自带 Python 和控制脚本 |
-| `~/LLM/models/SC117` | Qwen4 UD-Q4_K_M 两个权重分片和视觉投影文件 |
+| `~/LLM/models/<作者>/<仓库>/` | 模型权重、分片和视觉投影 |
+| `~/LLM/llama`、`~/LLM/engines` | macOS 的 llama.cpp 和 Windows 的推理工具 |
 | `~/LLM/models/_shared` | 多个量化版本可共用的草稿模型 |
 | `~/LLM/config` | settings.json、models.json、profiles 和工具更新脚本 |
 | `~/LLM/cache` | 持久化 KV、下载暂存和初次导入的哈希清单 |
@@ -155,7 +195,9 @@ macOS 应用内的 `llm-energy` 随受管服务运行，无需管理员权限。
 | `~/LLM/run/energy` | 采集锁、旧版备份和本机 GPU 空闲校准记录 |
 | `~/LLM/build` | 构建目录和应用打包中间文件 |
 
-初始模型别名为 `local/qwen4-uncensored`，本地 API 地址为 `http://127.0.0.1:8000/v1`。桌面端和 `~/LLM/splash/start.sh`、`stop.sh` 使用同一份配置。命令行启动最多等待 300 秒，超时后保留进程。若外置盘上的旧实例仍占用该端口，管理器会拒绝启动，不会停止其他实例。
+连接外部客户端时，复制「运行总览」显示的 API 地址，使用当前模型的服务别名。端口和别名以「启动参数」为准。
+
+**隐私提示**　对话正文、用量、运行日志和服务配置保存在本机。提交问题时请隐藏个人路径、设备信息、密钥与对话内容。请勿将工作目录、数据库、模型文件或服务日志提交到源码仓库。
 
 ## 开发与验证
 
