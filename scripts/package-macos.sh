@@ -28,7 +28,7 @@ for module in Qt/labs/folderlistmodel QML QtQml QtQml/Models QtQml/WorkerScript 
         case "$file" in *.dylib) set -- "$@" "-executable=$dest/${file##*/}" ;; esac
     done
 done
-for plugin in sqldrivers/libqsqlite platforms/libqcocoa platforms/libqoffscreen imageformats/libqsvg \
+for plugin in sqldrivers/libqsqlite platforms/libqcocoa platforms/libqoffscreen imageformats/libqsvg imageformats/libqjpeg imageformats/libqtiff imageformats/libqwebp \
               tls/libqsecuretransportbackend networkinformation/libqapplenetworkinformation; do
     mkdir -p "$bundle/PlugIns/${plugin%/*}"
     cp "$plugins/$plugin.dylib" "$bundle/PlugIns/$plugin.dylib"

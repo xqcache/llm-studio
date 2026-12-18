@@ -167,8 +167,19 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
         payload["temperature"] = chatParameters.value("temperature").toDouble();
     if (ocr)
         payload["chat_template_kwargs"] = QJsonObject{{"enable_thinking", false}};
-    auto *reply = network.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    const auto body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
     discardPaste();
+    if (pageActive) {
+        result = "等待本页识别完成";
+        queuedChat = [this,request,body] { postChat(request,body); };
+        emit responseChanged();
+    } else postChat(request,body);
+    return true;
+}
+
+void ChatSession::postChat(QNetworkRequest request, QByteArray body) {
+    result = "等待模型输出";
+    auto *reply = network.post(request, body);
     stream = reply;
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] { consume(reply); });
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
@@ -206,7 +217,6 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
         emit responseChanged();
     });
     emit responseChanged();
-    return true;
 }
 
 void ChatSession::consume(QNetworkReply *reply) {
@@ -261,6 +271,13 @@ void ChatSession::visionResult(QString error) {
 }
 
 void ChatSession::cancel() {
+    if (queuedChat) {
+        queuedChat = {};
+        turn = {};
+        result = "已取消生成";
+        emit responseChanged();
+        return;
+    }
     if (!stream)
         return;
     auto *reply = std::exchange(stream, nullptr);

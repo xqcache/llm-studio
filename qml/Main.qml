@@ -26,9 +26,9 @@ ApplicationWindow {
     }
     readonly property int pageCount: pages.length
     readonly property bool localChat: !!studio.chat
-    readonly property var pages: ["运行总览", "启动参数", "运行日志", "本地模型", "发现模型", "下载管理", "偏好设置", "推理工具", "能耗统计"].concat(localChat ? ["对话"] : [])
+    readonly property var pages: ["运行总览", "启动参数", "运行日志", "本地模型", "发现模型", "下载管理", "偏好设置", "推理工具", "能耗统计"].concat(localChat ? ["工作台"] : [])
     readonly property var glyphs: ["pulse", "tune", "log", "cube", "search", "download", "cog", "folder", "energy"].concat(localChat ? ["log"] : [])
-    readonly property var sources: ["Dashboard", "Parameters", "Logs", "LibraryPage", "Discover", "Downloads", "Preferences", "ToolsPage", "EnergyPage"].concat(localChat ? ["Chat"] : [])
+    readonly property var sources: ["Dashboard", "Parameters", "Logs", "LibraryPage", "Discover", "Downloads", "Preferences", "ToolsPage", "EnergyPage"].concat(localChat ? ["Workbench"] : [])
     readonly property bool windows: studio.capabilities.platform === "windows"
     readonly property string memoryLabel: windows ? "系统内存" : "统一内存"
     readonly property string editorId: engineId
@@ -188,6 +188,7 @@ ApplicationWindow {
                 Qt.callLater(win.finishExit);
         }
     }
+    property bool discardDocuments: false
     property bool exitConfirmed: false
     function finishExit() {
         if (exitConfirmed && !toolsManager.busy && !studio.changing)
@@ -197,6 +198,15 @@ ApplicationWindow {
         if (studio.movingHome) {
             e.accepted = false;
             return;
+        }
+        if (!discardDocuments && (studio.documents.dirty || studio.documents.busy)) {
+            e.accepted = false
+            ask("离开工作台？", "退出会清除识别任务和未导出的结果，已保存的对话不受影响。", "放弃并退出", function() {
+                discardDocuments = true
+                win.close()
+                discardDocuments = false
+            })
+            return
         }
         if (!exitConfirmed && (toolsManager.busy || transfer.status.id)) {
             e.accepted = false;

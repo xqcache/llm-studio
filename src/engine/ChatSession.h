@@ -19,7 +19,7 @@ class ChatSession : public QObject {
     Q_PROPERTY(QString result MEMBER result NOTIFY responseChanged)
 
   public:
-    bool generating() const { return stream != nullptr; }
+    bool generating() const { return stream != nullptr || bool(queuedChat); }
     Q_INVOKABLE QString renderedChat();
     Q_INVOKABLE bool pasteImage();
     Q_INVOKABLE void discardPaste() { pastedPng.clear(); }
@@ -40,6 +40,10 @@ class ChatSession : public QObject {
 
   protected:
     friend class Studio;
+    friend class Documents;
+    bool pageActive = false;
+    std::function<void()> queuedChat;
+    void postChat(QNetworkRequest request, QByteArray body);
     void setArchive(const QString &engine, const QString &model);
     QVariantList archives;
     QString activeChat, archiveEngine, archiveModel;

@@ -55,6 +55,8 @@ class Studio : public QObject {
     QString chip() const;
     QString memory() const;
     QObject *chat();
+    Q_PROPERTY(QObject *documents READ documents CONSTANT)
+    QObject *documents();
     QString apiAddress() const;
     QString visionStatus() const;
     bool canPower() const;

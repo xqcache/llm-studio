@@ -19,7 +19,7 @@ if(APPLE AND NOT Qt6_DIR AND NOT Qt6_ROOT AND NOT CMAKE_PREFIX_PATH)
         endif()
     endif()
 endif()
-find_package(Qt6 CONFIG REQUIRED COMPONENTS Sql Quick QuickControls2 Network Concurrent HINTS ${studio_qt_hints})
+find_package(Qt6 CONFIG REQUIRED COMPONENTS Pdf Sql Quick QuickControls2 Network Concurrent HINTS ${studio_qt_hints})
 if(APPLE)
     link_libraries("-framework IOKit")
 elseif(WIN32)
@@ -29,6 +29,7 @@ qt_standard_project_setup()
 file(GLOB_RECURSE views RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS qml/*.qml resources/icons/*.svg)
 list(APPEND views scripts/mac-llama.py scripts/update-tool.py scripts/splash-control.py)
 set(studio_sources
+    src/ocr/Documents.cpp src/ocr/Export.cpp
     src/core/Workspace.cpp
     src/engine/ChatSession.cpp
     src/core/Data.cpp src/engine/Tools.cpp src/engine/Studio.cpp src/monitor/Monitor.cpp src/monitor/DiskCache.cpp src/monitor/EnergyView.cpp src/monitor/Usage.cpp src/energy/Energy.cpp
@@ -41,7 +42,7 @@ endif()
 qt_add_executable(studio MACOSX_BUNDLE src/main.cpp ${studio_sources})
 qt_add_resources(studio interface PREFIX "/" FILES ${views})
 target_include_directories(studio PRIVATE src)
-target_link_libraries(studio PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent)
+target_link_libraries(studio PRIVATE Qt6::Pdf Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent)
 set_target_properties(studio PROPERTIES OUTPUT_NAME "LLM Studio"
     MACOSX_BUNDLE_GUI_IDENTIFIER com.local.llmstudio.manager
     MACOSX_BUNDLE_BUNDLE_NAME "LLM Studio" MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
@@ -119,7 +120,7 @@ if(BUILD_TESTING)
   qt_add_executable(ui_tests ${ui_test} ${studio_sources})
   qt_add_resources(ui_tests interface PREFIX "/" FILES ${views})
   target_include_directories(ui_tests PRIVATE src)
-  target_link_libraries(ui_tests PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::Test)
+  target_link_libraries(ui_tests PRIVATE Qt6::Pdf Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::Test)
   add_test(NAME ui_tests COMMAND ui_tests)
   set_tests_properties(ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()

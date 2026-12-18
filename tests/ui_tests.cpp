@@ -1,3 +1,8 @@
+#include "ocr/Documents.h"
+#include <QPdfDocument>
+#include <QPdfSelection>
+#include <QPdfWriter>
+#include <QPainter>
 #include "engine/Studio.h"
 #include "engine/Tools.h"
 #include <QQmlApplicationEngine>
@@ -96,6 +101,7 @@ class StudioUi : public QObject {
   private slots:
     void initTestCase() {
         QVERIFY(fixture.isValid());
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,fixture.path()+"/test-prefs");
         qputenv("LLM_STUDIO_HOME", fixture.path().toUtf8());
         for (QString d : {"config", "run", "models"})
             QVERIFY(QDir().mkpath(path(d)));
@@ -738,6 +744,188 @@ class StudioUi : public QObject {
         QTRY_COMPARE(field()->property("value").toString(), QString("768M"));
         view.studio.setProperty("current", Map{{"id", "other"}, {"family", "Flint"}});
         QTRY_VERIFY(field() && field()->isVisible() && !field()->isEnabled());
+    }
+    void documentWorkbench() {
+        const auto shots=qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS");
+        TestWindow view;
+        auto *root=view.window();
+        QVERIFY(root);
+        auto *d=qobject_cast<Documents *>(view.studio.documents());
+        QVERIFY(d);
+        root->setProperty("page",9);
+        QTRY_VERIFY(root->findChild<QObject *>("workbench"));
+        auto *bench=root->findChild<QObject *>("workbench");
+        d->prefer(bench->property("modeKey").toString(),true);
+        QTRY_VERIFY(bench->property("scanning").toBool());
+        QTemporaryDir tmp;
+        const auto pdf=tmp.filePath("Project Brief.pdf");
+        {
+            QPdfWriter writer(pdf);
+            writer.setResolution(100);
+            QPainter p(&writer);
+            for(int i=0;i<2;++i) {
+                if(i) QVERIFY(writer.newPage());
+                p.setPen(QColor("#1671ca"));
+                p.fillRect(54,70,60,7,QColor("#1671ca"));
+                p.setFont(QFont("Helvetica",14,QFont::Bold));
+                p.drawText(54,114,"FIELD NOTES     /     0"+QString::number(i+1));
+                p.setPen(QColor("#142840"));
+                p.setFont(QFont("Helvetica",32,QFont::Bold));
+                p.drawText(54,202,"Project Aurora");
+                p.setFont(QFont("Helvetica",16));
+                p.drawText(54,270,"Quarterly review   /   2026");
+                p.drawText(54,325,"Team progress and delivery milestones");
+                p.fillRect(54,390,646,64,QColor("#e5f2ff"));
+                QStringList lines{"Region|Orders|Growth","North|7124|18%","South|3280|12%","West|1820|9%"};
+                for(int r=0;r<lines.size();++r) {
+                    auto fields=lines[r].split('|');
+                    for(int j=0;j<3;++j) p.drawText(76+220*j,432+72*r,fields[j]);
+                    p.setPen(QColor("#d2deea"));
+                    p.drawLine(54,457+72*r,700,457+72*r);
+                    p.setPen(QColor("#142840"));
+                }
+                p.drawText(54,780,"Next review: October 2026");
+            }
+        }
+        d->add({QUrl::fromLocalFile(pdf)});
+        QCOMPARE(d->pages().size(),2);
+        d->prefer("layer",true);
+        d->start("all","1-2");
+        QTRY_VERIFY(!d->busy());
+        QVERIFY(d->text().contains("Aurora"));
+        d->edit("# Project Aurora\n\nQuarterly review / 2026\n\nTeam progress and delivery milestones\n\n| Region | Orders | Growth |\n| --- | --- | --- |\n| North | 7124 | 18% |\n| South | 3280 | 12% |\n| West | 1820 | 9% |\n\nNext review: October 2026");
+        QVERIFY(d->dirty());
+        QVERIFY(d->html().contains("<table"));
+        if(!shots.isEmpty()) {
+            QTest::qWait(350);
+            QVERIFY(root->grabWindow().save(shots+"/workbench.png"));
+        }
+        root->setProperty("page",0);
+        QTest::qWait(50);
+        QCOMPARE(d->pages().size(),2);
+        QSignalSpy conflicts(d,&Documents::conflict);
+        for(QString ext:{"md","txt","html","docx","xlsx","pdf"}) {
+            auto file=tmp.filePath("out."+ext);
+            auto dest=QUrl::fromLocalFile(file);
+            d->save(dest,ext,false,false,false);
+            QVERIFY(QFileInfo(file).size()>10);
+            if(ext=="pdf") {
+                QPdfDocument doc;
+                QCOMPARE(doc.load(file),QPdfDocument::Error::None);
+                QCOMPARE(doc.pageCount(),2);
+                QVERIFY(doc.getAllText(0).text().contains("Aurora"));
+            }
+            if(ext=="docx" || ext=="xlsx")
+                QCOMPARE(QProcess::execute("/usr/bin/unzip",{"-tq",file}),0);
+            d->save(dest,ext,false,false,false);
+        }
+        QCOMPARE(conflicts.count(),6);
+        d->save(QUrl::fromLocalFile(tmp.path()),"md",true,true,false);
+        QVERIFY(QFileInfo::exists(tmp.filePath("Project Brief-OCR-002.md")));
+        QVERIFY(!d->dirty());
+        d->transform("crop",QRectF(.1,.2,.5,.7));
+        d->transform("rotate");
+        d->transform("straighten");
+        d->transform("reset");
+        d->remove(true);
+        QCOMPARE(d->index(),-1);
+    }
+    void documentQueue() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        class Probe : public ChatSession {
+        public:
+            Probe(quint16 port) {
+                network.setProxy(QNetworkProxy::NoProxy);
+                chatRequest.setUrl(QUrl(QString("http://127.0.0.1:%1/v1/chat/completions").arg(port)));
+                ready=images=true;
+                chatModel="demo";
+            }
+        } chat(server.serverPort());
+        Documents d(&chat);
+        QTemporaryDir tmp;
+        QImage im(30,40,QImage::Format_RGB32);
+        im.fill(Qt::green);
+        for (auto ext : {"jpg","png","bmp","tiff","webp"}) QVERIFY(im.save(tmp.filePath(QString("scan.")+ext)));
+        d.add({QUrl::fromLocalFile(tmp.path())});
+        QCOMPARE(d.pages().size(),5);
+        auto respond=[](QTcpSocket *peer,QByteArray body) {
+            peer->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "+QByteArray::number(body.size())+"\r\n\r\n"+body);
+            peer->disconnectFromHost();
+        };
+        const QByteArray result=R"({"choices":[{"message":{"content":"```markdown\n# Title\n```"}}]})";
+        d.start("all","");
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *first=server.nextPendingConnection();
+        QTRY_VERIFY(first->peek(32000).contains("data:image/jpeg"));
+        QVERIFY(chat.send("priority",{}));
+        QVERIFY(chat.generating());
+        d.pause();
+        respond(first,result);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *text=server.nextPendingConnection();
+        QTRY_VERIFY(text->peek(32000).contains("priority"));
+        QVERIFY(!text->peek(32000).contains("data:image"));
+        respond(text,"data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\n");
+        QTRY_VERIFY(!chat.generating());
+        QCOMPARE(d.text(),QString("# Title"));
+        QVERIFY(d.property("paused").toBool());
+        d.pause();
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *second=server.nextPendingConnection();
+        QTRY_VERIFY(second->peek(32000).contains("data:image/jpeg"));
+        respond(second,"{}");
+        QTRY_COMPARE(d.pages().at(1).toMap()["status"].toString(),QString("失败"));
+        d.cancel();
+        d.start("failed","");
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *retry=server.nextPendingConnection();
+        QTRY_VERIFY(retry->peek(32000).contains("data:image/jpeg"));
+        respond(retry,result);
+        QTRY_VERIFY(!d.busy());
+        d.select(1);
+        QCOMPARE(d.text(),QString("# Title"));
+        d.start("one","");
+        d.cancel();
+        QVERIFY(!d.busy());
+        QVERIFY(chat.property("archives").toList().isEmpty());
+    }
+    void documentLive() {
+        if(!qEnvironmentVariableIsSet("STUDIO_LOCAL_OCR_TEST_PORT")) QSKIP("Optional localhost OCR probe");
+        class Probe:public ChatSession {
+        public:
+            Probe() {
+                chatRequest.setUrl(QUrl(QString("http://127.0.0.1:%1/v1/chat/completions").arg(qEnvironmentVariableIntValue("STUDIO_LOCAL_OCR_TEST_PORT"))));
+                network.setProxy(QNetworkProxy::NoProxy);
+                ready=images=true;
+                chatModel="studio-test";
+            }
+        } chat;
+        Documents d(&chat);
+        d.prefer("layer",false);
+        QTemporaryDir tmp;
+        for(QString code:{"7124","3058"}) {
+            auto path=tmp.filePath(code+".png");
+            QImage image(1050,480,QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter p(&image);
+            p.setFont(QFont("Helvetica",55,QFont::Bold));
+            p.drawText(65,170,"Project Aurora");
+            p.setFont(QFont("Helvetica",48));
+            p.drawText(65,310,"Invoice "+code);
+            p.end();
+            QVERIFY(image.save(path));
+            d.add({QUrl::fromLocalFile(path)});
+        }
+        d.start("all","");
+        QTRY_VERIFY_WITH_TIMEOUT(!d.busy(),120000);
+        for(int i=0;i<2;++i) {
+            d.select(i);
+            qInfo()<<d.text().left(200)<<d.property("status");
+            QVERIFY(d.text().contains(i?"3058":"7124"));
+            QVERIFY(!d.text().contains(i?"7124":"3058"));
+        }
+        QVERIFY(chat.property("archives").toList().isEmpty());
     }
     void markdownChat() {
         TestWindow view;

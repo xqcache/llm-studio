@@ -140,6 +140,10 @@ QString Studio::folderPath(QUrl folder) const {
 
 void Studio::chooseHome(QUrl folder, bool migrate) {
     if (moveJob) return;
+    if (migrate && (documents()->property("busy").toBool() || documents()->property("dirty").toBool())) {
+        emit moveResult("迁移后应用将退出，请先完成文档识别并导出或清除临时结果",false);
+        return;
+    }
     if (homeOverridden() || state != "off" || changing || library->transfer.busy() || library->property("busy").toBool()) {
         emit moveResult("请先停止服务并完成当前任务",false);
         return;
