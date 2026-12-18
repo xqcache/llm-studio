@@ -3,6 +3,9 @@
 class Library : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList models READ models NOTIFY changed)
+    Q_PROPERTY(bool checkingCards READ checkingCards NOTIFY cardProgress)
+    Q_PROPERTY(QString searchAuthor MEMBER searchAuthor NOTIFY searchCompleted)
+    Q_PROPERTY(QString searchTerm MEMBER searchTerm NOTIFY searchCompleted)
     Q_PROPERTY(QVariantList results MEMBER hits NOTIFY searchChanged)
     Q_PROPERTY(QVariantList variants MEMBER options NOTIFY variantsChanged)
     Q_PROPERTY(QString notice MEMBER notice NOTIFY noticeChanged)
@@ -32,8 +35,11 @@ class Library : public QObject {
     explicit Library(QObject *p = nullptr);
     QVariantList models() const { return external + items; }
     QVariantMap find(const QString &id) const;
-    Q_INVOKABLE void search(QString query);
+    Q_INVOKABLE void search(QString query, QString author = {});
     Q_INVOKABLE void inspect(QString repo);
+    Q_INVOKABLE void checkCards(QString owner, bool retry = false);
+    Q_INVOKABLE void stopCards();
+    bool checkingCards() const { return !cardJobs.isEmpty() || !cardQueue.isEmpty(); }
     Q_INVOKABLE void check(QString id);
     Q_INVOKABLE void verify(QString id);
     Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false);
@@ -47,6 +53,8 @@ class Library : public QObject {
     void draftsChanged();
     void draftResults(QStringList repos);
     void searchChanged();
+    void searchCompleted();
+    void cardProgress();
     void variantsChanged();
     void noticeChanged();
     void showVariants();
@@ -64,7 +72,13 @@ class Library : public QObject {
     friend class StudioUi;
     void startDraft(QVariantMap package, QVariantMap target);
     void checkFiles(QString folder, QVariantMap package, std::function<void(bool)> done);
-    QString notice;
+    QString notice, searchAuthor, searchTerm;
+    static QString uncensoredMarker(QString repo, QString description);
+    void fetchCards();
+    void cacheResults();
+    QNetworkAccessManager cards;
+    QSet<QNetworkReply *> cardJobs;
+    QList<int> cardQueue;
     bool waiting = false;
     void note(QString s, bool pending = false);
     void get(QString url, std::function<void(QJsonDocument)> done);

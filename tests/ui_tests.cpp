@@ -183,6 +183,44 @@ class StudioUi : public QObject {
         QVERIFY(QFile::remove(path("config/profiles/sample.json")));
     }
 
+    void discoveryFilters() {
+        QVERIFY(Library::uncensoredMarker("Uncensored/demo-GGUF","").isEmpty());
+        QVERIFY(Library::uncensoredMarker("demo/Not-Uncensored","not abliterated").isEmpty());
+        QVERIFY(Library::uncensoredMarker("demo/Unfiltered-GGUF","").isEmpty());
+        QVERIFY(!Library::uncensoredMarker("demo/Model-Ablitereted-GGUF","").isEmpty());
+        QVERIFY(!Library::uncensoredMarker("demo/Model-ABLITERATED-GGUF","").isEmpty());
+        auto description=Library::uncensoredMarker("demo/Vision-GGUF","An uncensored model.");
+        QVERIFY(description.startsWith("模型说明"));
+        TestWindow view;
+        auto *root=view.window();
+        QVERIFY(root);
+        view.library.hits={Map{{"repo","Alice/Text-GGUF"},{"checked",true},{"downloads",123}},
+                           Map{{"repo","Alice/Vision-GGUF"},{"marker",description},{"downloads",456}},
+                           Map{{"repo","Bob/Model-uncensored-GGUF"},{"marker","uncensored"},{"downloads",789}},
+                           Map{{"repo","Carol/Model-GGUF"},{"failed",true},{"downloads",1}}};
+        root->resize(1060,710);
+        root->setProperty("page",4);
+        QTRY_VERIFY(root->findChild<QObject *>("discoveryResults"));
+        auto *grid=root->findChild<QObject *>("discoveryResults");
+        auto *filter=root->findChild<QObject *>("uncensoredFilter");
+        auto *author=root->findChild<QObject *>("authorFilter");
+        auto *choices=root->findChild<QObject *>("authorChoices");
+        QVERIFY(filter && author && choices);
+        QTRY_COMPARE(choices->property("count").toInt(),4);
+        QCOMPARE(grid->property("count").toInt(),4);
+        filter->setProperty("currentIndex",1);
+        QCOMPARE(grid->property("count").toInt(),2);
+        author->setProperty("text","alice");
+        QCOMPARE(grid->property("count").toInt(),1);
+        filter->setProperty("currentIndex",2);
+        QCOMPARE(grid->property("count").toInt(),1);
+        author->setProperty("text","Carol");
+        QCOMPARE(grid->property("count").toInt(),0);
+        QVERIFY(QMetaObject::invokeMethod(root->findChild<QObject *>("resetModelFilters"),"clicked"));
+        QCOMPARE(grid->property("count").toInt(),4);
+        QVERIFY(QMetaObject::invokeMethod(choices,"activated",Q_ARG(int,1)));
+        QCOMPARE(grid->property("count").toInt(),2);
+    }
     void genericDownloadPreview() {
         const auto original = settings();
         auto restore = qScopeGuard([&] { write("config/settings.json", original); });

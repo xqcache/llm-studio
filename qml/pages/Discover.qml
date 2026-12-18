@@ -6,20 +6,74 @@ import "../components"
 ColumnLayout {
     id: browse
     spacing: win.gap
+    readonly property var authors: ["全部作者"].concat(Array.from(new Set(library.results.map(r => r.repo.split("/")[0]))).sort((a,b) => a.localeCompare(b)))
+    readonly property string owner: author.text.trim().toLowerCase()
+    readonly property var scoped: library.results.filter(r => !owner || r.repo.split("/")[0].toLowerCase() === owner)
+    readonly property int pending: scoped.filter(r => !r.marker && !r.checked && !r.failed).length
+    readonly property int failed: scoped.filter(r => !!r.failed).length
+    function updateCards() {
+        if (policy.currentIndex > 0) library.checkCards(owner)
+        else library.stopCards()
+    }
+    Component.onDestruction: if (library) library.stopCards()
+    readonly property bool filtered: !!owner || policy.currentIndex !== 0
+    function resetFilters() {
+        library.stopCards()
+        author.clear()
+        policy.currentIndex = 0
+        if (library.searchAuthor)
+            library.search(library.searchTerm)
+    }
     function search() {
         let s = term.text.trim();
         if (/^([a-zA-Z0-9_.-]+)\/[a-zA-Z0-9_.-]+$/.test(s))
             library.inspect(s);
         else
-            library.search(s || "GGUF");
+            library.search(s, author.text);
     }
     RowLayout {
         Field {
             id: term
             objectName: "search"
+            text: library.searchTerm
             placeholderText: "输入模型名称或完整的 作者/仓库"
             Layout.fillWidth: true
             onAccepted: browse.search()
+        }
+        ChoiceBox {
+            id: authorsBox
+            objectName: "authorChoices"
+            Layout.preferredWidth: 192
+            Layout.preferredHeight: 35
+            model: browse.authors
+            currentIndex: Math.max(0,browse.authors.indexOf(author.text))
+            displayText: ""
+            onActivated: index => {
+                author.text = index ? browse.authors[index] : ""
+                if (!index && library.searchAuthor) library.search(library.searchTerm)
+                else browse.updateCards()
+            }
+            Field {
+                id: author
+                objectName: "authorFilter"
+                anchors.fill: parent
+                anchors.rightMargin: 32
+                background: null
+                text: library.searchAuthor
+                placeholderText: "输入或选择作者"
+                onTextEdited: library.stopCards()
+                onAccepted: browse.search()
+            }
+        }
+        ChoiceBox {
+            id: policy
+            objectName: "uncensoredFilter"
+            Layout.preferredWidth: 146
+            Layout.preferredHeight: 35
+            model: ["全部模型","标注无审查","未标注"]
+            onActivated: browse.updateCards()
+            ToolTip.visible: hovered
+            ToolTip.text: "按模型名和 README 关键词筛选，未标注不代表经过审查"
         }
         Btn {
             text: "搜索"
@@ -35,7 +89,31 @@ ColumnLayout {
             Layout.fillWidth: true
         }
         LabelText {
-            Layout.maximumWidth: 420
+            visible: browse.filtered
+            text: "匹配 " + results.count + " / " + browse.scoped.length +
+                  (policy.currentIndex && browse.pending ? " · 待查 " + browse.pending : "") +
+                  (policy.currentIndex && browse.failed ? " · 失败 " + browse.failed : "")
+            color: "#1473ce"
+            font.pixelSize: 13
+        }
+        Btn {
+            visible: policy.currentIndex > 0 && (browse.pending || browse.failed || library.checkingCards)
+            text: library.checkingCards ? "停止核对" : browse.pending ? "继续查说明" : "重试说明"
+            kind: "link"
+            enabled: !library.busy
+            onClicked: library.checkingCards ? library.stopCards() : library.checkCards(browse.owner,!browse.pending)
+        }
+        Btn {
+            objectName: "resetModelFilters"
+            visible: browse.filtered || !!library.searchAuthor
+            text: "重置筛选"
+            kind: "link"
+            enabled: !library.busy
+            onClicked: browse.resetFilters()
+        }
+        LabelText {
+            Layout.maximumWidth: browse.filtered ? 170 : 420
+            Layout.minimumWidth: 0
             color: "#647892"
             text: library.notice || "HF Mirror  ·  GGUF"
             font.pixelSize: 13
@@ -48,7 +126,9 @@ ColumnLayout {
         clip: true
         cellWidth: width / 2
         cellHeight: 174
-        model: library.results
+        objectName: "discoveryResults"
+        model: browse.scoped.filter(r => policy.currentIndex === 0 ||
+            (policy.currentIndex === 1 ? !!r.marker : !!r.checked && !r.marker))
         ScrollBar.vertical: ScrollBar {}
         delegate: Item {
             id: repo
@@ -93,6 +173,15 @@ ColumnLayout {
                         Pill {
                             text: library.models.some(m => m.repo === repo.modelData.repo) ? "已安装" : "可选版本"
                         }
+                        Pill {
+                            visible: !!repo.modelData.marker
+                            text: "标注无审查"
+                            color: "#fff2df"
+                            ink: "#a25a19"
+                            HoverHandler { id: markerHover }
+                            ToolTip.visible: markerHover.hovered
+                            ToolTip.text: (repo.modelData.marker || "") + " · 未实测"
+                        }
                         LabelText {
                             Layout.fillWidth: true
                             text: "下载  " + Number(repo.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
@@ -131,20 +220,25 @@ ColumnLayout {
                 anchors.horizontalCenter: parent.horizontalCenter
             }
             PanelTitle {
-                text: library.busy ? "正在查询 HF Mirror…" : "搜索要安装的 GGUF 模型"
+                text: library.busy ? "正在查询 HF Mirror…" : library.checkingCards ? "正在核对模型说明…" : browse.filtered ?
+                      "当前结果没有匹配项，可更换筛选条件或点击搜索" : "搜索要安装的 GGUF 模型"
                 anchors.horizontalCenter: parent.horizontalCenter
             }
             Btn {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "浏览热门模型"
+                text: browse.filtered ? "重置筛选" : "浏览热门模型"
                 kind: "link"
                 enabled: !library.busy
-                onClicked: library.search("GGUF")
+                onClicked: if (browse.filtered) browse.resetFilters(); else { term.clear(); library.search("") }
             }
         }
     }
     Connections {
         target: library
+        function onSearchCompleted() {
+            results.positionViewAtBeginning()
+            browse.updateCards()
+        }
         function onShowVariants() {
             variants.selectVersion(0);
             quants.positionViewAtBeginning();

@@ -37,6 +37,22 @@ class NetworkChecks : public QObject {
         QVERIFY(
             write("config/settings.json", {{"modelRepositoryProxy", false}, {"inferenceToolProxy", true}}));
     }
+    void discoverAuthor() {
+        Library lib;
+        QSignalSpy searched(&lib,&Library::searchCompleted);
+        lib.search("Qwen4-35B-A3B","unsloth");
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.property("busy").toBool(),25000);
+        QVERIFY2(!searched.isEmpty(),qPrintable(lib.property("notice").toString()));
+        const auto results=lib.property("results").toList();
+        QVERIFY(!results.isEmpty());
+        for (const auto &v:results)
+            QVERIFY(v.toMap()["repo"].toString().startsWith("unsloth/",Qt::CaseInsensitive));
+        lib.checkCards("unsloth");
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.checkingCards(),45000);
+        bool checked=false;
+        for (const auto &v:lib.property("results").toList()) checked |= v.toMap()["checked"].toBool();
+        QVERIFY(checked);
+    }
     void github() {
         Tools tools;
         QSignalSpy spy(&tools, &Tools::message);
