@@ -186,6 +186,24 @@ QNetworkProxy systemProxy(const QUrl &url) {
             !p.hostName().isEmpty() && p.port())
             return p;
     }
+    // HTTP CONNECT can tunnel GitHub HTTPS even with an HTTP-only system entry.
+    if (url.scheme() == "https") {
+        QUrl http = url;
+        http.setScheme("http");
+        http.setPort(-1);
+        for (auto p : QNetworkProxyFactory::systemProxyForQuery(QNetworkProxyQuery(http)))
+            if (p.type() == QNetworkProxy::HttpProxy && !p.hostName().isEmpty() && p.port())
+                return p;
+    }
+    for (auto key : {"https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"}) {
+        const auto raw = qEnvironmentVariable(key).trimmed();
+        if (raw.isEmpty()) continue;
+        const QUrl proxy(raw.contains("://") ? raw : "http://" + raw);
+        if (proxy.host().isEmpty() || (proxy.scheme() != "socks5" && proxy.scheme() != "http")) continue;
+        const bool socks = proxy.scheme() == "socks5";
+        return QNetworkProxy(socks ? QNetworkProxy::Socks5Proxy : QNetworkProxy::HttpProxy,
+                             proxy.host(), proxy.port(socks ? 1080 : 80), proxy.userName(), proxy.password());
+    }
     return QNetworkProxy::NoProxy;
 }
 bool configureNetwork(QNetworkAccessManager &net, Source source, const QUrl &url) {

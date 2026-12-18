@@ -27,6 +27,7 @@ int main(int argc, char** argv)
     QQuickStyle::setStyle("Basic");
     if (!Data::initializeHome()) return 2;
 #ifdef _WIN32
+    app.setWindowIcon(QIcon(":/resources/images/Studio.ico"));
     const auto args = app.arguments();
     if (args.size() == 3 && args[1] == "--local-service")
         return LocalBackend::supervise(args[2]);

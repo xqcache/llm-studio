@@ -45,13 +45,14 @@ ApplicationWindow {
     readonly property bool externalService: ready && !studio.canPower && !!studio.profile.apiBase
     property bool has: !!studio.current.id
     property bool compact: height < 760
+    readonly property int downloadCount: transfer.tasks.length + toolsManager.jobs.filter(t => t.busy).length
     property bool canModify: !studio.changing && !toolsManager.busy
-    readonly property bool currentToolBusy: toolsManager.busy && engine.active !== false
+    readonly property bool currentToolBusy: !!engine.active
     function toolInUse(id) {
         return id === engineId && (!off || studio.changing);
     }
     function canInstallTool(item) {
-        return !toolsManager.busy && !item.custom && !toolInUse(item.id);
+        return !item.active && !item.custom && !toolInUse(item.id);
     }
     property int gap: compact ? 12 : 17
     property int pad: compact ? 15 : 21
@@ -208,17 +209,17 @@ ApplicationWindow {
             })
             return
         }
-        if (!exitConfirmed && (toolsManager.busy || transfer.status.id)) {
+        if (!exitConfirmed && (toolsManager.busy || transfer.tasks.length)) {
             e.accepted = false;
             const tasks = [];
-            if (toolsManager.busy)
-                tasks.push(toolsManager.status || "推理工具任务");
-            if (transfer.status.id)
-                tasks.push("模型" + transfer.status.phase + " · " + transfer.status.name);
+            for (const t of toolsManager.engines)
+                if (t.active) tasks.push(t.name + " · " + t.task.status);
+            for (const t of transfer.tasks)
+                tasks.push("模型" + t.status.phase + " · " + t.status.name);
             ask("仍有任务，确定退出？", tasks.join("\n") +
                 "\n\n退出将中断未完成的任务。已下载的模型分片会保留，未安装的工具临时文件会清理。", "中断并退出", function () {
                 win.exitConfirmed = true;
-                transfer.interruptForExit();
+                transfer.interruptAll();
                 toolsManager.interruptForExit();
                 Qt.callLater(win.finishExit);
             });
@@ -364,7 +365,7 @@ ApplicationWindow {
                             LabelText {
                                 font.pixelSize: 12
                                 color: win.page === navRow.modelData ? "white" : "#67778a"
-                                text: navRow.modelData === 3 ? library.models.length : navRow.modelData === 5 && transfer.status.id ? "1" : ""
+                                text: navRow.modelData === 3 ? library.models.length : navRow.modelData === 5 && win.downloadCount ? String(win.downloadCount) : ""
                             }
                         }
                         HoverHandler {
@@ -518,7 +519,7 @@ ApplicationWindow {
                 Btn {
                     objectName: "installToolButton"
                     visible: win.page === 7 && !!content.item?.openInstaller
-                    enabled: !toolsManager.busy
+                    enabled: toolsManager.engines.some(t => win.canInstallTool(t))
                     text: "安装推理工具"
                     kind: "major"
                     glyph: "plus"

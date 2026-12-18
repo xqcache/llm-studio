@@ -1,4 +1,5 @@
 """Windows x64 GitHub release installer. Only runs on an explicit Studio action."""
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ DIRS = {"atomic": "atomic-engine", "strata": "strata", "llama": "llama.cpp"}
 WORKERS = {"atomic": "strata-poly.exe", "strata": "strata.exe", "llama": "llama-server.exe"}
 R5 = "atomic-v0.1.66-r5"
 LIMIT = 4 * 1024**3
+STUDIO = False
 
 
 def emit(**data):
@@ -30,6 +32,9 @@ def fetch(url):
 
 
 def page(url):
+    if STUDIO:
+        emit(github=url)
+        return base64.b64decode(input(), validate=True).decode("utf-8")
     with fetch(url) as response:
         return response.read(8 * 1024**2).decode("utf-8")
 
@@ -80,6 +85,18 @@ def resolve(tool, variant, requested=""):
 
 def download(pkg, dest):
     hasher = hashlib.sha256()
+    if STUDIO:
+        emit(github=pkg["url"], package=True)
+        if input() != "ok":
+            raise ValueError("下载中断")
+        partial = dest.with_name("payload.part")
+        with partial.open("rb") as file:
+            while chunk := file.read(1024**2):
+                hasher.update(chunk)
+        if hasher.hexdigest() != pkg["sha256"]:
+            raise ValueError("SHA-256 校验失败，未安装 " + pkg["name"])
+        partial.rename(dest)
+        return
     with fetch(pkg["url"]) as response, dest.open("xb") as file:
         total = int(response.headers.get("Content-Length", 0))
         while chunk := response.read(1024**2):
@@ -228,10 +245,15 @@ def run(home, action, tool, variant, tag, workspace=None):
 if __name__ == "__main__":
     try:
         action, tool, variant, tag, proxy, *paths = sys.argv[1:]
-        if proxy == "direct":
+        STUDIO = proxy == "studio"
+        if STUDIO or proxy == "direct":
             urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-        elif action != "rollback" and not urllib.request.getproxies().get("https"):
-            raise ValueError("未检测到 HTTPS 代理，请检查系统代理或关闭代理开关")
+        elif action != "rollback":
+            proxies = urllib.request.getproxies()
+            endpoint = proxies.get("https") or proxies.get("http")
+            if not endpoint:
+                raise ValueError("未检测到系统代理，请设置代理或关闭代理开关")
+            urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({"https": endpoint})))
         emit(result=run(Path.cwd().resolve(), action, tool, variant, tag, Path(paths[0]) if paths else None))
     except Exception as exc:
         emit(error=str(exc))

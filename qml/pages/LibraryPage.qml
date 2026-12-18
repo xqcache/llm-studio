@@ -15,7 +15,7 @@ ColumnLayout {
     property var item: filtered.find(x => x.id === selection) || filtered[0] || ({})
     property var update: library.updates[item.id] || null
     property bool inUse: !win.off && item.id === studio.current.id
-    property bool openActions: !transfer.status.id && !library.busy && win.canModify
+    property bool openActions: !transfer.tasks.length && !library.busy && win.canModify
     RowLayout {
         Segment {
             objectName: "libraryTabs"
@@ -250,7 +250,7 @@ ColumnLayout {
                     Btn {
                         text: "更新分片"
                         visible: !!libPage.update
-                        enabled: libPage.openActions && !libPage.inUse
+                        enabled: !library.busy && !libPage.inUse && !transfer.tasks.some(t => t.status.id === libPage.item.id)
                         kind: "major"
                         onClicked: {
                             let m = libPage.item;
@@ -263,7 +263,7 @@ ColumnLayout {
                     Btn {
                         text: libPage.item.id === studio.current.id ? "启动参数" : "切换模型"
                         kind: "soft"
-                        enabled: win.canModify && libPage.item.id !== transfer.status.id
+                        enabled: win.canModify && !transfer.tasks.some(t => t.status.id === libPage.item.id)
                         onClicked: if (libPage.item.id === studio.current.id)
                             win.page = 1
                         else

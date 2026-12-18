@@ -7,9 +7,22 @@ class Tools : public QObject {
     Q_PROPERTY(QVariantList engines READ engines NOTIFY changed)
     Q_PROPERTY(bool busy MEMBER busy NOTIFY changed)
     Q_PROPERTY(QString status MEMBER status NOTIFY changed)
-    Q_PROPERTY(double progress READ progress NOTIFY changed)
+    Q_PROPERTY(QVariantList jobs READ jobs CONSTANT)
+    Q_PROPERTY(bool paused READ isPaused NOTIFY changed)
+    Q_PROPERTY(bool downloading READ downloading NOTIFY changed)
+    Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
   public:
     explicit Tools(QObject *p = nullptr);
+    QVariantList jobs() const {
+        QVariantList list;
+        for (auto *w : workers) list << QVariant::fromValue(w);
+        return list;
+    }
+    bool isPaused() const { return paused; }
+    bool downloading() const { return bool(archive); }
+    Q_INVOKABLE void pause();
+    Q_INVOKABLE void resume();
+    Q_INVOKABLE void cancel();
     QString platform() const;
     QVariantList engines() const;
     double progress() const;
@@ -20,12 +33,26 @@ class Tools : public QObject {
     Q_INVOKABLE void notes(int row);
   signals:
     void changed();
+    void progressChanged();
     void message(QString msg);
 
   private:
+    Tools(QObject *p, int row);
+    QList<Tools *> workers;
+    int workerRow = -1;
+    QPointer<QNetworkReply> payload;
+    std::unique_ptr<QTemporaryFile> archive;
+    QUrl source;
+    bool paused = false;
+    void requestPackage();
+    void stopReply();
+    void downloadError(QString error);
+    void download(QUrl url);
     const QList<ToolSpec> &specs = Registry::tools;
     QMap<QString, QVariantMap> releases;
 #ifdef Q_OS_WIN
+    void githubRequest(const QJsonObject &request);
+    QString helperError;
     void windowsTool(int row, const QString &action);
     QMap<QString, int> variants;
     QPointer<QProcess> installer;

@@ -87,7 +87,7 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
             external << backend.entry;
 #endif
     connect(this, &Library::changed, this, &Library::draftsChanged);
-    connect(&transfer, &Transfer::validated, this, &Library::commit);
+    connect(&transfer, &Transfer::validated, this, [this](Map m, List files) { commit(transfer, m, files); });
     connect(&transfer, &Transfer::message, this, &Library::message);
     const auto cached = read("cache/metadata/results.json");
     searchAuthor = cached.value("author").toString();
@@ -500,7 +500,7 @@ void Library::update(QString id) {
         prepare(updates[id].toMap()["model"].toMap());
 }
 void Library::prepare(Map m) {
-    if (transfer.busy() || waiting || restricted(idOf(m))) {
+    if (transfer.contains(idOf(m)) || waiting || restricted(idOf(m))) {
         emit message("请先结束当前任务或停止正在更新的模型");
         return;
     }
@@ -532,10 +532,10 @@ void Library::prepare(Map m) {
     }
 #ifdef Q_OS_WIN
     m.remove("draft");
-    transfer.begin(m, files);
+    enqueue(m, files);
 #else
     if (m.value("draft").toString().isEmpty())
-        transfer.begin(m, files);
+        enqueue(m, files);
     else
         fetchDraft(m, files);
 #endif
@@ -543,7 +543,7 @@ void Library::prepare(Map m) {
 void Library::fetchDraft(Map m, List files) {
     const auto folder = m["draft"].toString();
     if (draftReady(folder)) {
-        transfer.begin(m, files);
+        enqueue(m, files);
         return;
     }
     const auto repo = suggestedDraft(m["family"].toString());
@@ -558,7 +558,7 @@ void Library::fetchDraft(Map m, List files) {
             if (!package.isEmpty() && local.value("ready").toBool() && local.value("repo") == repo &&
                 local.value("revision") == package.value("revision")) {
                 m["draft"] = local.value("folder");
-                transfer.begin(m, files);
+                enqueue(m, files);
                 return;
             }
         }
@@ -568,18 +568,57 @@ void Library::fetchDraft(Map m, List files) {
             return;
         }
         m["draftPackage"] = package;
-        transfer.begin(m, files + package.value("files").toList());
+        enqueue(m, files + package.value("files").toList());
     });
 }
-void Library::commit(Map m, List staged) {
+void Library::enqueue(Map model, List files) {
+    // Temporary files are keyed by URL. Never let two writers own the same part.
+    for (auto v : transfer.tasks()) {
+        auto *other = v.value<Transfer *>();
+        bool conflict = other->modelId() == idOf(model);
+        for (const auto &part : other->parts)
+            for (const auto &file : files)
+                if (part.toMap().value("url") == file.toMap().value("url") ||
+                    filePath(part.toMap()).compare(filePath(file.toMap()), Qt::CaseInsensitive) == 0)
+                    conflict = true;
+        if (conflict) {
+            emit message("此模型或共享组件正在下载，请完成后再添加");
+            return;
+        }
+    }
+    if (!transfer.busy()) {
+        transfer.begin(model, files);
+        return;
+    }
+    auto *task = new Transfer(&transfer);
+    transfer.others << task;
+    connect(task, &Transfer::message, this, &Library::message);
+    connect(task, &Transfer::validated, this, [this, task](Map m, List parts) { commit(*task, m, parts); });
+    connect(task, &Transfer::changed, this, [this, task] {
+        if (!task->busy()) {
+            transfer.others.removeOne(task);
+            task->deleteLater();
+        }
+        emit transfer.changed();
+    });
+    task->begin(model, files);
+}
+void Library::commit(Transfer &task, Map m, List staged, int retries) {
     Guard g;
+    if (!g.locked && retries > 0) {
+        // The macOS installer shares this lock. Keep verified files until it releases it.
+        QTimer::singleShot(250, &task, [this, &task, m, staged, retries] {
+            commit(task, m, staged, retries - 1);
+        });
+        return;
+    }
     const auto id = idOf(m);
     const bool standalone = m.value("componentOnly").toBool();
     const auto package = m.take("draftPackage").toMap();
     const auto target = m.take("bindTarget").toMap();
     if (!g.locked || ((!standalone || !target.isEmpty()) && restricted(id)) ||
         (!target.isEmpty() && (find(id) != target || read("config/models.json").value("models").toList() != items))) {
-        transfer.complete(false, "模型正在使用，停止后重试");
+        task.complete(false, "模型正在使用，停止后重试");
         return;
     }
     auto next = items;
@@ -590,7 +629,7 @@ void Library::commit(Map m, List staged) {
     const auto dir = root();
     ModelBackup previous;
     if (!old.isEmpty() && !staged.isEmpty() && !previous.prepare(old, dir)) {
-        transfer.complete(false, "无法备份上一版，请检查原文件和备份目录是否完整并支持同盘硬链接");
+        task.complete(false, "无法备份上一版，请检查原文件和备份目录是否完整并支持同盘硬链接");
         return;
     }
     QStringList installed;
@@ -605,7 +644,7 @@ void Library::commit(Map m, List staged) {
         }
         for (auto [p, b] : backups)
             QFile::rename(b, p);
-        transfer.complete(false, "安装失败，请检查权限、文件冲突与磁盘空间");
+        task.complete(false, "安装失败，请检查权限、文件冲突与磁盘空间");
     };
     for (auto v : staged) {
         auto f = v.toMap();
@@ -662,7 +701,7 @@ void Library::commit(Map m, List staged) {
             emit changed();
         }
         preview.clear();
-        transfer.complete(true);
+        task.complete(true);
         emit draftsChanged();
         return;
     }
@@ -681,6 +720,6 @@ void Library::commit(Map m, List staged) {
         QFile::remove(pair.second);
     items = next;
     updates.remove(id);
-    transfer.complete(true);
+    task.complete(true);
     emit changed();
 }

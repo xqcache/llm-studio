@@ -16,6 +16,24 @@ spec.loader.exec_module(tools)
 
 
 class ToolTest(unittest.TestCase):
+    def test_studio_transport(self):
+        with tempfile.TemporaryDirectory() as work, patch.object(tools, "STUDIO", True), \
+                patch.object(tools, "emit") as emit, patch.object(tools, "fetch", side_effect=AssertionError):
+            dest = Path(work) / "test.zip"
+            partial = dest.with_name("payload.part")
+            pkg = dict(url="https://github.com/test", name=dest.name, sha256=hashlib.sha256(b"data").hexdigest())
+            with patch("builtins.input", return_value="dGVzdA=="):
+                self.assertEqual(tools.page(pkg["url"]), "test")
+            with patch("builtins.input", return_value="ok"):
+                partial.write_bytes(b"wrong")
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    tools.download(pkg, dest)
+                self.assertFalse(dest.exists())
+                partial.write_bytes(b"data")
+                tools.download(pkg, dest)
+                self.assertEqual(dest.read_bytes(), b"data")
+                emit.assert_called_with(github=pkg["url"], package=True)
+
     def test_rotate_and_recover(self):
         with tempfile.TemporaryDirectory() as work:
             home = Path(work).resolve()

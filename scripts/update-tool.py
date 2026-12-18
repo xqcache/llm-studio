@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent if "__file__" in globals() else Path.cwd()
@@ -32,7 +33,16 @@ def update(name, archive, version, expected):
     backup = BASE / "run/backups" / name
     backup.parent.mkdir(exist_ok=True)
     with (BASE / "run/splash.lock").open("a+b") as lock, tempfile.TemporaryDirectory(dir=BASE) as scratch:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Downloads run independently. Serialize the short-lived installer transactions.
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("等待其他安装任务完成超时")
+                time.sleep(0.2)
         if program.is_symlink() or backup.is_symlink():
             raise ValueError("拒绝修改链接目录")
         if program.exists() and (not (program / "release.json").is_file()

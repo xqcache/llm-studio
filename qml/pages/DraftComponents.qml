@@ -13,7 +13,7 @@ ColumnLayout {
     readonly property var target: models.find(m => m.id === targetId) || models[0] || ({})
     readonly property var drafts: library.drafts
     readonly property var preview: library.draftPreview
-    readonly property bool available: win.canModify && !library.busy && !transfer.status.id
+    readonly property bool available: win.canModify && !library.busy && !transfer.tasks.length
     readonly property bool canBind: available && !!target.id && (win.off || target.id !== studio.current.id)
     Component.onCompleted: library.refreshDrafts()
     Connections {
