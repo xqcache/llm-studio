@@ -74,8 +74,6 @@ class Studio : public QObject {
     Q_INVOKABLE void preferences(QString cache, bool reduced);
     Q_INVOKABLE bool setTariff(bool enabled, double flat, double peak, double valley, int start, int end);
     Q_INVOKABLE void setViewOption(const QString &name, QVariant value);
-    Q_INVOKABLE void setProxy(bool tools, bool enabled);
-    Q_INVOKABLE QString proxyInfo() const;
     Q_INVOKABLE void inspectCache();
     Q_INVOKABLE void clearCache(QString token);
     Q_INVOKABLE void copy(QString s);

@@ -4,7 +4,7 @@ import json
 
 home = Path(__file__).resolve().parents[2]
 settings = dict(defaultEngine="splash", active="qwen4-sc117", models=str(home/"models"), cache=str(home/"cache/kv"),
-                modelRepositoryProxy=False, inferenceToolProxy=True, reduceMotion=False)
+                reduceMotion=False)
 checks = json.loads((home/"cache/metadata/import.json").read_text())
 repo = "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF"
 files = [dict(path=p,role="vision" if "mmproj" in p else "weight",**v)

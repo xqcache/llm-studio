@@ -13,29 +13,8 @@ class NetworkChecks : public QObject {
         qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
         QDir().mkpath(path("config"));
         QDir().mkpath(path("cache/metadata"));
-        QVERIFY(
-            write("config/settings.json", {{"modelRepositoryProxy", false}, {"inferenceToolProxy", true}}));
-    }
-    void proxyRouting() {
-        QNetworkAccessManager client;
-        const auto hf = QUrl("https://hf-mirror.com/api/models"), gh = QUrl("https://api.github.com/"),
-                   resource = QUrl("https://github.com/");
-        QVERIFY(configureNetwork(client, Source::Models, hf));
-        QCOMPARE(client.proxy().type(), QNetworkProxy::NoProxy);
-        for (auto url : {gh, resource}) {
-            auto p = systemProxy(url);
-            qInfo() << url.host() << p.type() << p.hostName() << p.port();
-            QCOMPARE(configureNetwork(client, Source::Tools, url), p.type() != QNetworkProxy::NoProxy);
-            QCOMPARE(client.proxy().type(), p.type());
-        }
-        QVERIFY(
-            write("config/settings.json", {{"modelRepositoryProxy", true}, {"inferenceToolProxy", false}}));
-        QVERIFY(configureNetwork(client, Source::Tools, gh));
-        QCOMPARE(client.proxy().type(), QNetworkProxy::NoProxy);
-        QCOMPARE(configureNetwork(client, Source::Models, hf),
-                 systemProxy(hf).type() != QNetworkProxy::NoProxy);
-        QVERIFY(
-            write("config/settings.json", {{"modelRepositoryProxy", false}, {"inferenceToolProxy", true}}));
+        QNetworkProxyFactory::setUseSystemConfiguration(true);
+        QVERIFY(QNetworkProxyFactory::usesSystemConfiguration());
     }
     void discoverAuthor() {
         Library lib;
@@ -118,8 +97,6 @@ class NetworkChecks : public QObject {
             QCOMPARE(file.toMap().value("sha256").toString().size(), 64);
     }
     void mirror() {
-        QVERIFY(
-            write("config/settings.json", {{"modelRepositoryProxy", true}, {"inferenceToolProxy", true}}));
         Library lib;
         QSignalSpy result(&lib, &Library::showVariants);
         QSignalSpy errors(&lib, &Library::message);

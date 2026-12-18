@@ -112,13 +112,8 @@ Map settings() {
     prefs["models"] = path("models");
     if (!prefs.contains("cache"))
         prefs["cache"] = path("cache");
-    auto migrate = [&](QString key, QString old, bool fallback) {
-        if (!prefs.contains(key))
-            prefs[key] = prefs.value(old, fallback).toBool();
-        prefs.remove(old);
-    };
-    migrate("modelRepositoryProxy", "hfProxy", false);
-    migrate("inferenceToolProxy", "githubProxy", true);
+    for (auto key : {"modelRepositoryProxy", "inferenceToolProxy", "hfProxy", "githubProxy"})
+        prefs.remove(key);
     if (!prefs.contains("defaultEngine"))
         prefs["defaultEngine"] = Registry::defaultTool().id;
     return prefs;
@@ -179,42 +174,6 @@ bool validProfile(const Map &p) {
            in("expertMemory", {"auto", "12G", "16G", "18G", "off"}) &&
            in("pleMemory", {"auto", "256M", "512M", "1G"}) && p.value("maxConcurrentRequests").toInt() > 0 &&
            p.value("maxConcurrentRequests").toInt() <= 8;
-}
-QNetworkProxy systemProxy(const QUrl &url) {
-    for (auto p : QNetworkProxyFactory::systemProxyForQuery(QNetworkProxyQuery(url))) {
-        if ((p.type() == QNetworkProxy::HttpProxy || p.type() == QNetworkProxy::Socks5Proxy) &&
-            !p.hostName().isEmpty() && p.port())
-            return p;
-    }
-    // HTTP CONNECT can tunnel GitHub HTTPS even with an HTTP-only system entry.
-    if (url.scheme() == "https") {
-        QUrl http = url;
-        http.setScheme("http");
-        http.setPort(-1);
-        for (auto p : QNetworkProxyFactory::systemProxyForQuery(QNetworkProxyQuery(http)))
-            if (p.type() == QNetworkProxy::HttpProxy && !p.hostName().isEmpty() && p.port())
-                return p;
-    }
-    for (auto key : {"https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"}) {
-        const auto raw = qEnvironmentVariable(key).trimmed();
-        if (raw.isEmpty()) continue;
-        const QUrl proxy(raw.contains("://") ? raw : "http://" + raw);
-        if (proxy.host().isEmpty() || (proxy.scheme() != "socks5" && proxy.scheme() != "http")) continue;
-        const bool socks = proxy.scheme() == "socks5";
-        return QNetworkProxy(socks ? QNetworkProxy::Socks5Proxy : QNetworkProxy::HttpProxy,
-                             proxy.host(), proxy.port(socks ? 1080 : 80), proxy.userName(), proxy.password());
-    }
-    return QNetworkProxy::NoProxy;
-}
-bool configureNetwork(QNetworkAccessManager &net, Source source, const QUrl &url) {
-    const bool enabled =
-        settings().value(source == Source::Tools ? "inferenceToolProxy" : "modelRepositoryProxy").toBool();
-    auto p = enabled ? systemProxy(url) : QNetworkProxy(QNetworkProxy::NoProxy);
-    if (p != net.proxy()) {
-        net.clearConnectionCache();
-        net.setProxy(p);
-    }
-    return !enabled || p.type() != QNetworkProxy::NoProxy;
 }
 #ifdef Q_OS_WIN
 Guard::Guard() : lock(path("run/studio-windows/library.lock")) {

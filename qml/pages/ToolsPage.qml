@@ -10,25 +10,6 @@ ColumnLayout {
     }) : null
     ToolInstaller { id: installer }
     spacing: win.gap
-    Card {
-        Layout.fillWidth: true
-        Layout.preferredHeight: win.compact ? 52 : 66
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 20
-            SourceSwitch {
-                toolDownloads: true
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            LabelText {
-                text: toolsManager.platform
-                font.pixelSize: 13
-                color: "#687a90"
-            }
-        }
-    }
     Repeater {
         model: toolsManager.engines
         delegate: Card {

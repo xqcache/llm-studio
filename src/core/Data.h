@@ -28,9 +28,6 @@ List parse(const Map &metadata);
 List localVariants(const QString &repo, const List &files);
 QString idOf(const Map &m);
 bool validProfile(const Map &p);
-QNetworkProxy systemProxy(const QUrl &url);
-enum class Source { Models, Tools };
-bool configureNetwork(QNetworkAccessManager &net, Source source, const QUrl &url);
 class Guard {
 #ifdef Q_OS_WIN
     QLockFile lock;

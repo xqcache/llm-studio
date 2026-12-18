@@ -56,48 +56,6 @@ struct TestWindow {
 class StudioUi : public QObject {
     Q_OBJECT
     QTemporaryDir fixture;
-    void checkSwitches(bool toggle) {
-        TestWindow view;
-        auto *window = view.window();
-        QVERIFY(window);
-        auto visit = [window](int i) {
-            window->setProperty("page", i);
-            QTest::qWait(100);
-        };
-        auto expect = [window](const QString &key, bool value, bool click = false) {
-            auto *option = window->findChild<QQuickItem *>(key);
-            QVERIFY2(option && option->isVisible(), qPrintable(key));
-            QCOMPARE(option->property("label").toString(),
-                     key == "inferenceToolProxy" ? "推理工具代理" : "模型仓库代理");
-            QCOMPARE(option->property("value").toBool(), value);
-            if (!click)
-                return;
-            auto *item = option->findChild<QQuickItem *>(key + "Switch");
-            QVERIFY(item && item->isVisible());
-            auto position = item->mapToScene(item->boundingRect().center()).toPoint();
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, position);
-            QTRY_COMPARE(option->property("value").toBool(), !value);
-            QCOMPARE(settings().value(key).toBool(), !value);
-        };
-        QVERIFY(window->property("options").value<QObject *>());
-        visit(6);
-        expect("modelRepositoryProxy", !toggle, toggle);
-        expect("inferenceToolProxy", toggle, toggle);
-        visit(4);
-        expect("modelRepositoryProxy", true);
-        visit(5);
-        expect("modelRepositoryProxy", true);
-        visit(7);
-        expect("inferenceToolProxy", false);
-        if (!toggle) {
-            expect("inferenceToolProxy", false, true);
-            visit(4);
-            expect("modelRepositoryProxy", true, true);
-            visit(6);
-            expect("modelRepositoryProxy", false);
-            expect("inferenceToolProxy", true);
-        }
-    }
   private slots:
     void initTestCase() {
         QVERIFY(fixture.isValid());
@@ -110,12 +68,6 @@ class StudioUi : public QObject {
     }
 
     void concurrentToolDownloads() {
-        const auto original = settings();
-        auto restore = qScopeGuard([&] { write("config/settings.json", original); });
-        auto prefs = original;
-        prefs["inferenceToolProxy"] = false;
-        prefs["modelRepositoryProxy"] = false;
-        QVERIFY(write("config/settings.json", prefs));
         QVERIFY(QDir().mkpath(path("cache/downloads")));
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost,0));
@@ -1183,19 +1135,20 @@ class StudioUi : public QObject {
         QVERIFY(QFileInfo::exists(group + "lock"));
     }
 
-    void independentSettings() {
-        checkSwitches(true);
-        QVERIFY(settings()["modelRepositoryProxy"].toBool());
-        QVERIFY(!settings()["inferenceToolProxy"].toBool());
-        checkSwitches(false);
-        QVERIFY(!settings()["modelRepositoryProxy"].toBool());
-        QVERIFY(settings()["inferenceToolProxy"].toBool());
-        QVERIFY(settings()["reduceMotion"].toBool());
-        QVERIFY(write("config/settings.json", {{"hfProxy", true}, {"githubProxy", false}}));
-        auto prefs = settings();
-        QVERIFY(prefs["modelRepositoryProxy"].toBool());
-        QVERIFY(!prefs["inferenceToolProxy"].toBool());
-        QVERIFY(!prefs.contains("hfProxy") && !prefs.contains("githubProxy"));
+    void obsoleteNetworkSettings() {
+        QVERIFY(write("config/settings.json", {{"hfProxy", true}, {"githubProxy", false},
+                    {"modelRepositoryProxy",true},{"inferenceToolProxy",false},{"reduceMotion",true}}));
+        const auto prefs = settings();
+        for (auto key : {"hfProxy","githubProxy","modelRepositoryProxy","inferenceToolProxy"})
+            QVERIFY(!prefs.contains(key));
+        QVERIFY(prefs["reduceMotion"].toBool());
+        TestWindow view;
+        QVERIFY(view.window());
+        for (int page : {4,5,6,7}) {
+            view.window()->setProperty("page",page);
+            QVERIFY(!view.window()->findChild<QObject *>("modelRepositoryProxy"));
+            QVERIFY(!view.window()->findChild<QObject *>("inferenceToolProxy"));
+        }
     }
 };
 QTEST_MAIN(StudioUi)

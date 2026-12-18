@@ -385,21 +385,6 @@ void Studio::splashControl(QProcess *job, const QString &action) {
 }
 #endif
 
-QString Studio::proxyInfo() const {
-    QStringList addresses;
-    const auto &tool = engine ? *engine : Registry::defaultTool();
-    for (const auto &origin : {Registry::modelEndpoint, tool.endpoint, tool.release}) {
-        if (origin.isEmpty())
-            continue;
-        auto p = systemProxy(QUrl(origin));
-        auto str = p.type() == QNetworkProxy::NoProxy
-                       ? QStringLiteral("未检测到代理")
-                       : QString(p.type() == QNetworkProxy::Socks5Proxy ? "SOCKS5 " : "HTTP ") +
-                             p.hostName() + ":" + QString::number(p.port());
-        addresses << QUrl(origin).host() + "  ·  " + str;
-    }
-    return addresses.join("\n");
-}
 bool Studio::setTariff(bool enabled, double flat, double peak, double valley, int start, int end) {
     auto rates = viewSettings.value("timeTariff").toMap();
     if (enabled) {
@@ -456,20 +441,4 @@ void Studio::setViewOption(const QString &name, QVariant value) {
     emit viewSettingsChanged();
     if (name == "pricePerKWh")
         emit message("电价已保存");
-}
-
-void Studio::setProxy(bool tools, bool enabled) {
-    auto next = prefs;
-    next[tools ? "inferenceToolProxy" : "modelRepositoryProxy"] = enabled;
-    if (!write("config/settings.json", next)) {
-        emit message("无法保存代理设置");
-        emit changed();
-        return;
-    }
-    prefs = next;
-    emit changed();
-    if (enabled && systemProxy(QUrl(tools ? (engine ? engine->release : Registry::defaultTool().release)
-                                          : Registry::modelEndpoint))
-                           .type() == QNetworkProxy::NoProxy)
-        emit message("未检测到系统代理，请检查系统网络设置或关闭该开关");
 }

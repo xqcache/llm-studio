@@ -9,6 +9,7 @@
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QNetworkProxyFactory>
 #include <QLockFile>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -22,6 +23,7 @@ int main(int argc, char** argv)
     umask(0077);
 #endif
     QGuiApplication app(argc, argv);
+    QNetworkProxyFactory::setUseSystemConfiguration(true);
     QCoreApplication::setApplicationName("LLM Studio");
     QCoreApplication::setOrganizationName("Local");
     QQuickStyle::setStyle("Basic");
@@ -69,7 +71,7 @@ int main(int argc, char** argv)
             }
             if (++index >= root->property("pageCount").toInt()) {
                 timer->stop();
-                QCoreApplication::quit();
+                QCoreApplication::exit(0);
             } else
                 root->setProperty("page", index);
         });

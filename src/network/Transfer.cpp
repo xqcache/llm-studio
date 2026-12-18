@@ -158,10 +158,6 @@ void Transfer::next() {
     clock.start();
     setProperty("updated", QVariant());
     receivedHeaders = false;
-    if (!configureNetwork(net, Source::Models, QUrl(item["url"].toString()))) {
-        fail("未检测到系统代理，请检查网络设置");
-        return;
-    }
     QNetworkRequest r{QUrl(item["url"].toString())};
     r.setTransferTimeout(45000);
     r.setRawHeader("Accept-Encoding", "identity");

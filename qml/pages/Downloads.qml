@@ -6,8 +6,6 @@ import "../components"
 ColumnLayout {
     spacing: win.gap
     RowLayout {
-        SourceSwitch {}
-        SourceSwitch { toolDownloads: true }
         Item { Layout.fillWidth: true }
         Btn { text: "发现模型"; onClicked: win.page = 4 }
         Btn { text: "推理工具"; onClicked: win.page = 7 }

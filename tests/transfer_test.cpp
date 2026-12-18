@@ -11,7 +11,6 @@ class DownloadTest : public QObject {
         qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
         for (auto sub : {"cache/downloads","config/profiles","models","run/studio-windows"})
             QVERIFY(QDir().mkpath(path(sub)));
-        QVERIFY(write("config/settings.json",{{"modelRepositoryProxy",false}}));
         const QString rev(40,'b');
         const QString repo = "example/Model";
         const QString name = "Example-Q4.gguf";
@@ -47,7 +46,7 @@ class DownloadTest : public QObject {
         qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
         for (auto sub : {"cache/downloads","config/profiles","models","run/studio-windows"})
             QVERIFY(QDir().mkpath(path(sub)));
-        QVERIFY(write("config/settings.json",{{"models",path("models")},{"modelRepositoryProxy",false}}));
+        QVERIFY(write("config/settings.json",{{"models",path("models")}}));
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost,0));
         Library lib;
@@ -264,7 +263,7 @@ class DownloadTest : public QObject {
             QVERIFY(QDir().mkpath(path(s)));
         const auto record = Registry::defaultTool().record();
         QVERIFY(QDir().mkpath(QFileInfo(path(record)).absolutePath()));
-        QVERIFY(write("config/settings.json", {{"models", path("models")}, {"modelRepositoryProxy", false}}));
+        QVERIFY(write("config/settings.json", {{"models", path("models")}}));
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));
         bool range = false;
