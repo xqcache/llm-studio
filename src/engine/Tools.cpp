@@ -16,6 +16,11 @@ static QString installedVersion(const QString &id) {
 }
 Tools::Tools(QObject *p, int row) : QObject(p), workerRow(row) {
     connect(this, &Tools::changed, this, &Tools::progressChanged);
+    connect(&rate.timer, &QTimer::timeout, this, [this] {
+        if (!archive) return;
+        rate.sample(archive->size());
+        emit progressChanged();
+    });
 }
 Tools::Tools(QObject *p) : QObject(p) {
     for (int i = 0; i < specs.size(); ++i) {
@@ -288,6 +293,7 @@ void Tools::install(int row, bool rollback) {
     download(QUrl(meta["url"].toString()));
 }
 void Tools::stopReply() {
+    rate.stop();
     if (!payload) return;
     payload->disconnect(this);
     payload->abort();
@@ -352,6 +358,7 @@ void Tools::requestPackage() {
     payload = r;
     r->setReadBufferSize(4 * 1024 * 1024);
     paused = false;
+    rate.start(offset);
     status = "正在下载官方安装包";
     connect(r, &QNetworkReply::readyRead, this, [this,r,offset] {
         const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -362,6 +369,7 @@ void Tools::requestPackage() {
                 return downloadError("服务器返回的续传位置有误");
             if (code == 200 && offset && (!archive->resize(0) || !archive->seek(0)))
                 return downloadError("无法重置临时文件");
+            if (code == 200 && offset) rate.start(0);
             total = archive->size() + r->header(QNetworkRequest::ContentLengthHeader).toLongLong();
         }
         const auto block = r->readAll();
@@ -379,6 +387,7 @@ void Tools::requestPackage() {
         if (r->error() != QNetworkReply::NoError) return downloadError(r->errorString());
         if (!r->property("started").toBool() || !archive->flush())
             return downloadError("安装包为空或写入失败");
+        rate.stop();
         archive->close();
 #ifdef Q_OS_WIN
         if (!archive->rename(workspace->filePath("payload.part"))) {

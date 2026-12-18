@@ -5,6 +5,42 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
+    void restartDownloads() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
+        for (auto sub : {"cache/downloads","config/profiles","models","run/studio-windows"})
+            QVERIFY(QDir().mkpath(path(sub)));
+        QVERIFY(write("config/settings.json",{{"modelRepositoryProxy",false}}));
+        const QString rev(40,'b');
+        const QString repo = "example/Model";
+        const QString name = "Example-Q4.gguf";
+        const QString url = Registry::modelEndpoint + repo + "/resolve/" + rev + "/" + name;
+        Map file{{"rfilename",name},{"size",7},{"lfs",Map{{"sha256",digest("ABCDEFG")}}}};
+        const auto options = parse({{"id",repo},{"sha",rev},{"siblings",List{file}}});
+        QCOMPARE(options.size(),1);
+        const auto tmp = path("cache/downloads/"+digest(url)+".part");
+        {
+            Library lib;
+            const auto model = options.first().toMap();
+            auto part = model.value("files").toList().first().toMap();
+            part["url"] = url;
+            lib.transfer.begin(model,{part},true);
+            QFile f(tmp);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("ABC"),3);
+            lib.transfer.interruptAll();
+        }
+        Library restored;
+        QCOMPARE(restored.transfer.tasks().size(),1);
+        QCOMPARE(restored.transfer.status()["phase"].toString(),"已暂停");
+        QCOMPARE(restored.transfer.status()["done"].toLongLong(),3);
+        QCOMPARE(restored.transfer.status()["total"].toLongLong(),7);
+        restored.transfer.cancel();
+        QVERIFY(!QFileInfo::exists(tmp));
+        Library afterCancel;
+        QVERIFY(!afterCancel.transfer.busy());
+    }
     void parallelDownloads() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -30,6 +66,9 @@ class DownloadTest : public QObject {
         auto *second = server.nextPendingConnection();
         QTRY_VERIFY(first->bytesAvailable() && second->bytesAvailable());
         if (first->peek(64).contains("/two")) std::swap(first,second);
+        first->write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nte");
+        QTRY_VERIFY(lib.transfer.status()["speed"].toDouble() > 0);
+        QTRY_COMPARE(lib.transfer.status()["speed"].toDouble(),0.);
         lib.transfer.pause();
         QCOMPARE(lib.transfer.status()["phase"].toString(),"已暂停");
         second->write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest");

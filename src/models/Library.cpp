@@ -102,6 +102,68 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
     }
     if (!hits.isEmpty())
         notice = "上次检索的结果";
+    restoreDownloads();
+    connect(&transfer, &Transfer::tasksChanged, this, &Library::saveDownloads);
+}
+
+// Store only the selected repository metadata. Never persist signed redirect URLs,
+// absolute paths or connection details. Rebuild file names with the normal parser.
+static Map downloadMetadata(const Map &model) {
+    List siblings;
+    for (const auto &entry : model.value("files").toList()) {
+        const auto f = entry.toMap();
+        siblings << Map{{"rfilename", filePath(f).section('/',2)}, {"size",f.value("size")},
+                        {"lfs",Map{{"sha256",f.value("sha256")}}}, {"blobId",f.value("gitBlob")}};
+    }
+    return {{"id",model.value("repo")},{"sha",model.value("revision")},{"siblings",siblings},
+            {"cardData",Map{{"base_model",model.value("baseModels")}}}};
+}
+void Library::saveDownloads() {
+    List pending;
+    for (auto v : transfer.tasks()) {
+        const auto &model = v.value<Transfer *>()->job;
+        if (!idOf(model).startsWith("hf-") || model.value("componentOnly").toBool()) continue;
+        Map record{{"model",downloadMetadata(model)},{"key",idOf(model)},{"draft",model.value("draft")}};
+        if (model.contains("draftPackage"))
+            record["package"] = downloadMetadata(model.value("draftPackage").toMap());
+        pending << record;
+    }
+    if (!write("config/downloads.json", {{"pending",pending}}))
+        emit message("未能保存下载清单，重启后请重新选择相同版本续传");
+}
+void Library::restoreDownloads() {
+    restoring = true;
+    const auto pending = read("config/downloads.json").value("pending").toList();
+    for (const auto &entry : pending) {
+        const auto record = entry.toMap();
+        const auto parsed = parse(record.value("model").toMap());
+        if (parsed.size() != 1) continue;
+        auto model = parsed.first().toMap();
+        if (idOf(model) != record.value("key").toString()) continue;
+        const auto installed = find(idOf(model));
+        if (installed.value("revision") == model.value("revision")) continue;
+        model.remove("projectors");
+        if (model.value("family").toString().isEmpty())
+            model["family"] = model.value("repo").toString().section('/',-1);
+        const auto draft = record.value("draft").toString();
+        if (draft.isEmpty()) model.remove("draft");
+        else if (draftReady(draft)) model["draft"] = draft;
+        else {
+            const auto metadata = record.value("package").toMap();
+            const auto pkg = draftPackage(metadata,metadata.value("id").toString(),draft);
+            if (pkg.isEmpty() || !under(root(),draft) || QFileInfo::exists(root()+"/"+draft+"/studio-draft.json")) continue;
+            model["draft"] = draft;
+            model["draftPackage"] = pkg;
+        }
+        if (!installed.isEmpty()) {
+            auto update = installed;
+            update["files"] = model.value("files");
+            update["revision"] = model.value("revision");
+            model = update;
+        }
+        prepare(model);
+    }
+    restoring = false;
 }
 Map Library::find(const QString &id) const {
     for (auto m : models())
@@ -500,7 +562,7 @@ void Library::update(QString id) {
         prepare(updates[id].toMap()["model"].toMap());
 }
 void Library::prepare(Map m) {
-    if (transfer.contains(idOf(m)) || waiting || restricted(idOf(m))) {
+    if (transfer.contains(idOf(m)) || waiting || (!restoring && restricted(idOf(m)))) {
         emit message("请先结束当前任务或停止正在更新的模型");
         return;
     }
@@ -529,6 +591,10 @@ void Library::prepare(Map m) {
         f["url"] = mirror + m["repo"].toString() + "/resolve/" + m["revision"].toString() + "/" +
                    rel.section('/', 2);
         files << f;
+    }
+    if (restoring) {
+        enqueue(m, files + m.value("draftPackage").toMap().value("files").toList());
+        return;
     }
 #ifdef Q_OS_WIN
     m.remove("draft");
@@ -587,7 +653,7 @@ void Library::enqueue(Map model, List files) {
         }
     }
     if (!transfer.busy()) {
-        transfer.begin(model, files);
+        transfer.begin(model, files, restoring);
         return;
     }
     auto *task = new Transfer(&transfer);
@@ -601,7 +667,7 @@ void Library::enqueue(Map model, List files) {
         }
         emit transfer.tasksChanged();
     });
-    task->begin(model, files);
+    task->begin(model, files, restoring);
 }
 void Library::commit(Transfer &task, Map m, List staged, int retries) {
     Guard g;

@@ -10,6 +10,7 @@ class Tools : public QObject {
     Q_PROPERTY(QVariantList jobs READ jobs CONSTANT)
     Q_PROPERTY(bool paused READ isPaused NOTIFY changed)
     Q_PROPERTY(bool downloading READ downloading NOTIFY changed)
+    Q_PROPERTY(double speed READ speed NOTIFY progressChanged)
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
   public:
     explicit Tools(QObject *p = nullptr);
@@ -26,6 +27,7 @@ class Tools : public QObject {
     QString platform() const;
     QVariantList engines() const;
     double progress() const;
+    double speed() const { return rate.value; }
     Q_INVOKABLE void check(int row);
     Q_INVOKABLE void interruptForExit();
     Q_INVOKABLE void variant(int row, int index);
@@ -43,6 +45,7 @@ class Tools : public QObject {
     int workerRow = -1;
     QPointer<QNetworkReply> payload;
     std::unique_ptr<QTemporaryFile> archive;
+    DownloadRate rate;
     QUrl source;
     bool paused = false;
     void requestPackage();

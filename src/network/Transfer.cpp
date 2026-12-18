@@ -1,7 +1,12 @@
 #include "Transfer.h"
 #include <QtConcurrent>
 using namespace Data;
-Transfer::Transfer(QObject *p) : QObject(p) {}
+Transfer::Transfer(QObject *p) : QObject(p) {
+    connect(&rate.timer, &QTimer::timeout, this, [this] {
+        rate.sample(out.size());
+        emit changed();
+    });
+}
 List Transfer::tasks() const {
     List result;
     if (!job.isEmpty()) result << QVariant::fromValue(const_cast<Transfer *>(this));
@@ -19,14 +24,18 @@ void Transfer::interruptAll() {
     for (auto *t : others) t->interruptForExit();
 }
 Map Transfer::status() const {
-    auto size = done + (index < parts.size() ? QFileInfo(parts[index].toMap()["tmp"].toString()).size() : 0);
+    auto size = done;
+    for (int i = index; i < parts.size(); ++i) {
+        const auto part = parts[i].toMap();
+        size += qMin(QFileInfo(part["tmp"].toString()).size(), part["size"].toLongLong());
+    }
     return {{"name", job.value("repo")},
             {"quant", job.value("quant")},
             {"phase", phase},
             {"error", problem},
             {"done", size},
             {"total", total},
-            {"speed", speed},
+            {"speed", rate.value},
             {"index", index + 1},
             {"count", parts.size()},
             {"id", modelId()}};
@@ -39,7 +48,7 @@ void Transfer::detach() {
         reply.clear();
     }
     out.close();
-    speed = 0;
+    rate.stop();
 }
 void Transfer::fail(QString msg) {
     detach();
@@ -94,7 +103,7 @@ void Transfer::cancel() {
     emit changed();
     emit message("已取消下载");
 }
-void Transfer::begin(Map model, List files) {
+void Transfer::begin(Map model, List files, bool paused) {
     if (busy()) {
         emit message("请先完成当前任务");
         return;
@@ -112,8 +121,10 @@ void Transfer::begin(Map model, List files) {
         parts << f;
         total += f.value("size").toLongLong();
     }
+    phase = paused ? "已暂停" : "准备中";
     emit tasksChanged();
-    next();
+    if (!paused) next();
+    else emit changed();
 }
 void Transfer::next() {
     if (index >= parts.size()) {
@@ -145,6 +156,7 @@ void Transfer::next() {
     }
     base = out.size();
     clock.start();
+    setProperty("updated", QVariant());
     receivedHeaders = false;
     if (!configureNetwork(net, Source::Models, QUrl(item["url"].toString()))) {
         fail("未检测到系统代理，请检查网络设置");
@@ -157,6 +169,7 @@ void Transfer::next() {
         r.setRawHeader("Range", "bytes=" + QByteArray::number(base) + "-");
     reply = net.get(r);
     reply->setReadBufferSize(4 * 1024 * 1024);
+    rate.start(base);
     phase = "下载中";
     emit changed();
     connect(reply, &QNetworkReply::readyRead, this, &Transfer::consume);
@@ -193,6 +206,7 @@ void Transfer::consume() {
                 return;
             }
             base = 0;
+            rate.start(0);
         }
         if (code != 200 &&
             (code != 206 ||
@@ -207,7 +221,6 @@ void Transfer::consume() {
         fail("文件长度异常或写入失败");
         return;
     }
-    speed = (out.size() - base) * 1000. / qMax<qint64>(clock.elapsed(), 1);
     if (!property("updated").isValid() || clock.elapsed() - property("updated").toLongLong() > 220) {
         setProperty("updated", clock.elapsed());
         emit changed();
