@@ -21,7 +21,7 @@ RowLayout {
     LabelText {
         Layout.fillWidth: true
         font.pixelSize: 12
-        color: "#63758f"
+        color: win.colors.muted
         text: row.transferring ? row.current.status.phase + " · " + win.pretty(row.current.status.done) + " / " + win.pretty(row.current.status.total)
             : row.loading ? "正在匹配草稿模型…"
             : row.failed ? "版本查询失败，请检查网络连接"

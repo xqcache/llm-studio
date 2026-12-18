@@ -11,6 +11,8 @@ Canvas {
     onInferenceChanged: requestPaint()
     onFieldChanged: requestPaint()
     onPointsChanged: requestPaint()
+    readonly property bool darkMode: win.darkMode
+    onDarkModeChanged: requestPaint()
     onPaint: {
         const ctx = getContext("2d")
         ctx.reset()
@@ -19,7 +21,7 @@ Canvas {
         for (const p of points) for (const key of keys) max = Math.max(max, p[key] || 0)
         for (const key of keys) {
             ctx.beginPath()
-            ctx.strokeStyle = key === field ? "#3289ed" : "#0bac98"
+            ctx.strokeStyle = key === field ? win.colors.blueSeries : win.colors.greenSeries
             ctx.lineWidth = 2
             ctx.lineJoin = "round"
             let move = true

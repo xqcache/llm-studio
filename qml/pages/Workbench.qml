@@ -66,7 +66,7 @@ ColumnLayout {
         }
         LabelText {
             Layout.fillWidth: true
-            color: "#657794"
+            color: win.colors.muted
             horizontalAlignment: Text.AlignRight
             font.pixelSize: 12
             text: !bench.scanning ? (docs.busy ? docs.status : "") : !studio.chat.images ?
@@ -131,7 +131,7 @@ ColumnLayout {
         handle: Rectangle {
             implicitWidth: 10
             color: "transparent"
-            Rectangle { anchors.centerIn: parent; width: 3; height: 28; radius: 2; color: "#cbd7e9" }
+            Rectangle { anchors.centerIn: parent; width: 3; height: 28; radius: 2; color: win.colors.strongBorder }
         }
         Card {
             visible: !prefs.hideFiles
@@ -160,7 +160,7 @@ ColumnLayout {
                         Component.onCompleted: docs.requestThumb(index)
                         width: list.width
                         height: 66
-                        color: docs.index === index ? "#eaf3ff" : mouse.containsMouse ? "#f4f7fc" : "transparent"
+                        color: docs.index === index ? win.colors.selected : mouse.containsMouse ? win.colors.subtle : "transparent"
                         radius: 9
                         RowLayout {
                             anchors.fill: parent
@@ -169,8 +169,8 @@ ColumnLayout {
                                 Layout.preferredWidth: 34
                                 Layout.preferredHeight: 45
                                 radius: 4
-                                color: "#f5f8fc"; border.color: "#dfe6f2"
-                                LabelText { anchors.centerIn: parent; text: modelData.thumb.toString() ? "" : modelData.page; color: "#5884bd" }
+                                color: win.colors.subtle; border.color: win.colors.border
+                                LabelText { anchors.centerIn: parent; text: modelData.thumb.toString() ? "" : modelData.page; color: win.colors.accent }
                                 Image { anchors.fill: parent; anchors.margins: 2; source: modelData.thumb; fillMode: Image.PreserveAspectFit }
                             }
                             ColumnLayout {
@@ -179,7 +179,7 @@ ColumnLayout {
                                 LabelText {
                                     Layout.fillWidth: true
                                     text: modelData.page + "/" + modelData.count + " · " + (modelData.status || "待识别") + (modelData.dirty ? " *" : "")
-                                    color: modelData.status === "失败" ? "#bb3941" : modelData.result ? "#008775" : "#637b9c"
+                                    color: modelData.status === "失败" ? win.colors.danger : modelData.result ? win.colors.teal : win.colors.muted
                                     font.pixelSize: 11
                                 }
                             }
@@ -223,14 +223,14 @@ ColumnLayout {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: drop.containsDrag ? "#e6f2ff" : "#f3f6fb"
+                    color: drop.containsDrag ? win.colors.selected : win.colors.subtle
                     radius: 9
                     LabelText {
                         anchors.centerIn: parent
                         visible: !bench.hasPage
                         text: "拖入文件或文件夹\n\nPDF、TIFF、PNG、JPEG\nWebP、BMP"
                         horizontalAlignment: Text.AlignHCenter
-                        color: "#7289a9"
+                        color: win.colors.muted
                         lineHeight: 1.35
                     }
                     Flickable {
@@ -266,7 +266,7 @@ ColumnLayout {
                                     y: Math.min(cropper.start.y,cropper.mouseY)
                                     width: Math.abs(cropper.start.x-cropper.mouseX)
                                     height: Math.abs(cropper.start.y-cropper.mouseY)
-                                    color: "#300178ed"; border.color: "#0178ed"
+                                    color: "#300178ed"; border.color: win.colors.focus
                                 }
                             }
                         }
@@ -311,7 +311,8 @@ ColumnLayout {
                         wrapMode: TextEdit.Wrap
                         text: docs.text ? docs.html : ""
                         placeholderText: "识别完成后，在这里校对内容"
-                        color: "#192333"
+                        color: win.colors.text
+                        placeholderTextColor: win.colors.muted
                     }
                 }
                 ScrollView {
@@ -321,6 +322,10 @@ ColumnLayout {
                     contentWidth: availableWidth
                     TextArea {
                         id: editor
+                        objectName: "ocrSource"
+                        color: win.colors.text
+                        selectionColor: win.colors.primary
+                        selectedTextColor: "white"
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
                         readOnly: bench.resultMode !== 2 || docs.busy || !bench.hasPage
@@ -349,7 +354,7 @@ ColumnLayout {
         LabelText {
             Layout.fillWidth: true
             font.pixelSize: 13
-            color: "#52719a"
+            color: win.colors.muted
             text: docs.status || "添加文件开始识别 · 原件保持不变"
         }
         ProgressBar { visible: docs.busy; value: docs.progress; Layout.preferredWidth: 165 }
@@ -387,8 +392,8 @@ ColumnLayout {
         modal: true
         padding: 22
         width: 438
-        background: Rectangle { radius: 16; color: "white"; border.color: "#dce5f3" }
-        Overlay.modal: Rectangle { color: "#38203960" }
+        background: Rectangle { radius: 16; color: win.colors.panel; border.color: win.colors.border }
+        Overlay.modal: Rectangle { color: win.colors.overlay }
     }
     Panel {
         id: settingsPanel
@@ -453,7 +458,7 @@ ColumnLayout {
             LabelText {
                 Layout.fillWidth: true
                 font.pixelSize: 12
-                color: "#647a9a"
+                color: win.colors.muted
                 wrapMode: Text.Wrap
                 text: "按页序保存有结果的页面，跳过空白和未识别页。" + (bench.ext==="pdf" ? "双层 PDF 的文字位置为估算值，复杂版面可能偏移。" : "")
             }

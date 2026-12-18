@@ -43,7 +43,7 @@ Popup {
         }
     }
     background: Card { radius: 17 }
-    Overlay.modal: Rectangle { color: "#36203152" }
+    Overlay.modal: Rectangle { color: win.colors.overlay }
     contentItem: ColumnLayout {
         spacing: 16
         PanelTitle {
@@ -62,7 +62,7 @@ Popup {
             wrapMode: Text.Wrap
             elide: Text.ElideNone
             lineHeight: 1.45
-            color: "#60718b"
+            color: win.colors.muted
             text: box.phase === "choose" ? "迁移会复制模型、引擎、配置、缓存和历史记录到空文件夹。只切换会使用目标目录已有的数据。工作目录外的文件保持原位。\n下次启动生效。"
                 : box.phase === "done" ? "仅将已迁移的原数据移到废纸篓，保留源码、应用及其他文件。选择后应用将退出，下次启动使用新目录。" : ""
         }
@@ -81,7 +81,7 @@ Popup {
             Layout.fillWidth: true
             visible: !!text
             text: box.error
-            color: "#b74b34"
+            color: win.colors.danger
             wrapMode: Text.Wrap
         }
         RowLayout {

@@ -13,7 +13,24 @@ ApplicationWindow {
     visible: true
     title: "LLM Studio"
     flags: Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
-    color: "#f5f7fb"
+    readonly property string appearance: studio.viewSettings.appearance || "system"
+    readonly property bool darkMode: appearance === "dark" ||
+        (appearance === "system" && Application.styleHints.colorScheme === Qt.ColorScheme.Dark)
+    readonly property StudioColors colors: StudioColors { dark: win.darkMode }
+    color: win.colors.window
+    palette.window: colors.window
+    palette.windowText: colors.text
+    palette.base: colors.panel
+    palette.alternateBase: colors.subtle
+    palette.text: colors.text
+    palette.button: colors.panel
+    palette.buttonText: colors.text
+    palette.placeholderText: colors.muted
+    palette.highlight: colors.primary
+    palette.highlightedText: "white"
+    palette.link: colors.accent
+    palette.toolTipBase: colors.panel
+    palette.toolTipText: colors.text
     property int page: 0
     property bool showDrafts: false
     onPageChanged: if (page !== 3) showDrafts = false
@@ -310,18 +327,18 @@ ApplicationWindow {
         gradient: Gradient {
             GradientStop {
                 position: 0
-                color: "#e8f1fc"
+                color: win.colors.sidebar
             }
             GradientStop {
                 position: 1
-                color: "#e9edf6"
+                color: win.colors.sidebarEnd
             }
         }
         Rectangle {
             width: 1
             anchors.right: parent.right
             height: parent.height
-            color: "#d9e1ef"
+            color: win.colors.border
         }
         ColumnLayout {
             anchors.fill: parent
@@ -348,7 +365,7 @@ ApplicationWindow {
                         text: (win.engine.name || "推理工具") +
                               (win.windows && win.engine.name?.endsWith(win.engine.current || "—") ? "" : "   " + (win.engine.current || "—"))
                         width: win.windows ? parent.width : implicitWidth
-                        color: "#6e7d93"
+                        color: win.colors.muted
                         font.pixelSize: 12
                     }
                 }
@@ -369,7 +386,7 @@ ApplicationWindow {
                         anchors.bottomMargin: 5
                         font.pixelSize: 12
                         font.weight: Font.Medium
-                        color: "#768599"
+                        color: win.colors.muted
                         text: ({
                                 "-1": "服务",
                                 "-2": "模型",
@@ -381,7 +398,7 @@ ApplicationWindow {
                         visible: navRow.modelData >= 0
                         radius: 9
                         property bool active: win.page === navRow.modelData
-                        color: active ? "#0879ee" : hovered.hovered ? "#dae5f4" : "transparent"
+                        color: active ? win.colors.primary : hovered.hovered ? win.colors.hover : "transparent"
                         Behavior on color {
                             ColorAnimation {
                                 duration: win.motion ? 160 : 0
@@ -400,12 +417,12 @@ ApplicationWindow {
                             LabelText {
                                 Layout.fillWidth: true
                                 text: win.pages[navRow.modelData] || ""
-                                color: win.page === navRow.modelData ? "white" : "#1b293d"
+                                color: win.page === navRow.modelData ? "white" : win.colors.text
                                 font.weight: win.page === navRow.modelData ? Font.DemiBold : Font.Normal
                             }
                             LabelText {
                                 font.pixelSize: 12
-                                color: win.page === navRow.modelData ? "white" : "#67778a"
+                                color: win.page === navRow.modelData ? "white" : win.colors.muted
                                 text: navRow.modelData === 3 ? library.models.length : navRow.modelData === 5 && win.downloadCount ? String(win.downloadCount) : ""
                             }
                         }
@@ -439,14 +456,14 @@ ApplicationWindow {
                     }
                     LabelText {
                         text: studio.resources.ramFree !== undefined ? "可用内存  " + win.pretty(studio.resources.ramFree) : studio.memory + " " + win.memoryLabel
-                        color: "#69798d"
+                        color: win.colors.muted
                         font.pixelSize: 12
                     }
                     LabelText {
                         objectName: "freeVideoMemory"
                         visible: studio.resources.ramFree !== undefined
                         text: "剩余显存  " + win.pretty(studio.resources.gpuFree)
-                        color: "#69798d"
+                        color: win.colors.muted
                         font.pixelSize: 12
                     }
                 }
@@ -466,7 +483,7 @@ ApplicationWindow {
                 anchors.bottom: parent.bottom
                 height: 1
                 width: parent.width
-                color: "#dfe6f0"
+                color: win.colors.border
             }
             RowLayout {
                 anchors.fill: parent
@@ -483,7 +500,7 @@ ApplicationWindow {
                 RowLayout {
                     visible: win.page < 3
                     spacing: 10
-                    property color stateTint: win.ready ? "#10926b" : win.off ? "#8595aa" : studio.state === "waiting" ? "#ba780e" : "#0675e7"
+                    property color stateTint: win.ready ? win.colors.positive : win.off ? win.colors.muted : studio.state === "waiting" ? win.colors.warning : win.colors.accent
                     Equalizer {
                         ink: parent.stateTint
                     }
@@ -503,7 +520,7 @@ ApplicationWindow {
                     LabelText {
                         visible: !win.off
                         text: studio.uptime
-                        color: "#607087"
+                        color: win.colors.muted
                         font.pixelSize: 13
                     }
                     Btn {

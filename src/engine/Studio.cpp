@@ -502,6 +502,9 @@ void Studio::setViewOption(const QString &name, QVariant value) {
             return;
         }
         value = price;
+    } else if (name == "appearance") {
+        if (value != "system" && value != "light" && value != "dark")
+            return;
     } else if (name == "chartMinutes") {
         const auto minutes = value.toInt();
         if (minutes != 1 && minutes != 5 && minutes != 60)

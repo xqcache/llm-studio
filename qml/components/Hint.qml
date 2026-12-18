@@ -6,7 +6,7 @@ Rectangle {
     property string text
     Layout.fillWidth: true
     implicitHeight: desc.implicitHeight + 24
-    color: "#eff6ff"
+    color: win.colors.selected
     radius: 10
     Glyph {
         glyph: "info"
@@ -21,7 +21,7 @@ Rectangle {
         width: parent.width - 50
         anchors.verticalCenter: parent.verticalCenter
         text: hint.text
-        color: "#496580"
+        color: win.colors.secondary
         font.pixelSize: 13
         wrapMode: Text.Wrap
     }

@@ -21,7 +21,7 @@ Popup {
             toolsManager.check(row);
     }
     background: Card { radius: 17 }
-    Overlay.modal: Rectangle { color: "#36203152" }
+    Overlay.modal: Rectangle { color: win.colors.overlay }
     contentItem: ColumnLayout {
         spacing: 16
         PanelTitle { text: "安装推理工具"; font.pixelSize: 18 }
@@ -56,7 +56,7 @@ Popup {
             text: box.item.active ? box.item.task?.status || "" : box.item.custom ? (box.item.hint || "自定义路径由本机管理。") :
                   box.item.packages ? box.item.packages.map(p => p.name).join("\n") : box.item.task?.status || ""
             wrapMode: Text.WrapAnywhere
-            color: "#52637b"
+            color: win.colors.secondary
             font.pixelSize: 13
         }
         Hint {

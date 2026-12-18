@@ -9,15 +9,15 @@ Rectangle {
     signal pick(int pos)
     implicitHeight: 32
     radius: 9
-    color: "#edf1f7"
+    color: win.colors.track
     Rectangle {
         width: (parent.width - 6) / group.labels.length
         x: 3 + width * group.selected
         y: 3
         height: parent.height - 6
         radius: 7
-        color: "white"
-        border.color: "#dae1ec"
+        color: win.colors.panel
+        border.color: win.colors.border
         Behavior on x {
             NumberAnimation {
                 duration: win.motion ? 220 : 0
@@ -42,7 +42,7 @@ Rectangle {
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData
                     font.pixelSize: 12
-                    color: group.selected === index ? "#0875df" : "#65738a"
+                    color: group.selected === index ? win.colors.accent : win.colors.muted
                     font.weight: group.selected === index ? Font.DemiBold : Font.Normal
                 }
             }

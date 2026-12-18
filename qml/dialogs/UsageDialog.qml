@@ -28,7 +28,7 @@ Popup {
         radius: 19
     }
     Overlay.modal: Rectangle {
-        color: "#36203152"
+        color: win.colors.overlay
     }
     enter: Transition {
         NumberAnimation {
@@ -93,7 +93,7 @@ Popup {
             Layout.fillWidth: true
             Layout.preferredHeight: 93
             radius: 12
-            color: "#f3f7fd"
+            color: win.colors.subtle
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 16
@@ -113,12 +113,12 @@ Popup {
                                 width: 8
                                 height: 8
                                 radius: 4
-                                color: index === 1 ? "#2487f5" : "#8860ed"
+                                color: index === 1 ? win.colors.blueSeries : win.colors.purple
                             }
                             LabelText {
                                 text: ["总计", "输入", "输出", "输入中命中缓存"][index]
                                 font.pixelSize: 12
-                                color: "#60738e"
+                                color: win.colors.muted
                             }
                         }
                         LabelText {
@@ -141,7 +141,7 @@ Popup {
             LabelText {
                 text: sheet.count(sheet.report.requests) + " 次请求"
                 font.pixelSize: 13
-                color: "#647996"
+                color: win.colors.muted
             }
         }
         Item {
@@ -157,14 +157,14 @@ Popup {
                     width: parent.width - 60
                     y: index * chart.height / 2
                     height: 1
-                    color: "#e4ebf5"
+                    color: win.colors.line
                     LabelText {
                         anchors.right: parent.left
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         text: sheet.report.total ? win.shortCount(Math.round(sheet.report.peak * (1 - index / 2))) : "—"
                         font.pixelSize: 11
-                        color: "#8091a7"
+                        color: win.colors.muted
                     }
                 }
             }
@@ -190,7 +190,7 @@ Popup {
                                 id: outputBar
                                 width: parent.width
                                 height: bar.modelData.output ? Math.max(2, bar.modelData.output * bar.height / sheet.report.peak) : 0
-                                color: "#8860ed"
+                                color: win.colors.purple
                                 topLeftRadius: Math.min(4, height / 2)
                                 topRightRadius: topLeftRadius
                                 Behavior on height {
@@ -203,14 +203,14 @@ Popup {
                             Rectangle {
                                 width: parent.width
                                 height: Math.max(bar.modelData.input ? 1 : 0, bar.modelData.total * bar.height / sheet.report.peak - outputBar.height)
-                                color: "#2487f5"
+                                color: win.colors.blueSeries
                             }
                         }
                         LabelText {
                             anchors.horizontalCenter: parent.horizontalCenter
                             y: parent.height + 8
                             font.pixelSize: 11
-                            color: "#7488a1"
+                            color: win.colors.muted
                             visible: sheet.period !== 0 || bar.index % 3 === 0
                             text: bar.modelData.label
                         }
@@ -228,14 +228,14 @@ Popup {
                 anchors.centerIn: parent
                 text: "暂无用量记录"
                 visible: !sheet.report.total
-                color: "#8191a6"
+                color: win.colors.muted
             }
         }
         Rule {}
         LabelText {
             Layout.fillWidth: true
             text: studio.usageError || "按请求结束的本地时间统计，周一为每周起点。总计为输入加输出，缓存命中已包含在输入中。"
-            color: studio.usageError ? "#bd5f2b" : "#70839d"
+            color: studio.usageError ? win.colors.warning : win.colors.muted
             wrapMode: Text.Wrap
             font.pixelSize: 12
         }

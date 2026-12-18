@@ -5,7 +5,7 @@ Rectangle {
     property int side: 50
     implicitWidth: side
     implicitHeight: side
-    color: "#efedff"
+    color: win.colors.purpleBg
     radius: side * .25
     Canvas {
         anchors.fill: parent

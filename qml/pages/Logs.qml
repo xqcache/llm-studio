@@ -62,20 +62,20 @@ Card {
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
-                color: /failed|error|warn|waiting/i.test(text) ? "#bc6521" : "#384963"
+                color: /failed|error|warn|waiting/i.test(text) ? win.colors.warning : win.colors.secondary
             }
             LabelText {
                 visible: list.count === 0
                 anchors.centerIn: parent
                 text: studio.log ? "没有匹配的日志" : "启动服务后会在这里显示日志"
-                color: "#72829a"
+                color: win.colors.muted
             }
         }
         Rule {}
         RowLayout {
             LabelText {
                 Layout.fillWidth: true
-                color: "#70809a"
+                color: win.colors.muted
                 text: list.count + " 行 · 最近 1000 行"
             }
             Btn {

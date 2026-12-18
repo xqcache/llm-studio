@@ -38,8 +38,8 @@ RowLayout {
         onClicked: field.edited(!field.value)
         background: Rectangle {
             radius: 12
-            color: field.value ? "#21bb73" : "#c8d0dd"
-            border.color: sw.visualFocus ? "#007aff" : "transparent"
+            color: field.value ? "#21bb73" : win.colors.switchTrack
+            border.color: sw.visualFocus ? win.colors.focus : "transparent"
             Behavior on color {
                 ColorAnimation {
                     duration: 140

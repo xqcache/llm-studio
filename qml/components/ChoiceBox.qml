@@ -9,8 +9,8 @@ ComboBox {
     hoverEnabled: true
     background: Rectangle {
         radius: 8
-        color: choice.down ? "white" : choice.hovered ? "#f0f5fc" : "#f5f7fb"
-        border.color: choice.down || choice.activeFocus ? "#2284f4" : choice.hovered ? "#c4d5ec" : "#e4e9f1"
+        color: choice.down ? win.colors.panel : choice.hovered ? win.colors.hover : win.colors.window
+        border.color: choice.down || choice.activeFocus ? win.colors.focus : choice.hovered ? win.colors.strongBorder : win.colors.border
     }
     contentItem: LabelText {
         text: choice.displayText
@@ -47,12 +47,12 @@ ComboBox {
         hoverEnabled: true
         background: Rectangle {
             radius: 7
-            color: entry.down ? "#d8eaff" : entry.selected ? "#eaf3ff" : entry.highlighted ? "#f0f5fc" : "transparent"
-            border.color: entry.highlighted && choice.visualFocus ? "#7db5f8" : "transparent"
+            color: entry.down ? win.colors.pressed : entry.selected ? win.colors.selected : entry.highlighted ? win.colors.hover : "transparent"
+            border.color: entry.highlighted && choice.visualFocus ? win.colors.focus : "transparent"
         }
         contentItem: LabelText {
             text: entry.text
-            color: entry.selected ? "#086ed7" : "#253145"
+            color: entry.selected ? win.colors.accent : win.colors.text
             font.pixelSize: 13
             font.weight: entry.selected ? Font.Medium : Font.Normal
             elide: Text.ElideMiddle
@@ -97,8 +97,8 @@ ComboBox {
                 objectName: choice.objectName + "Surface"
                 anchors.fill: parent
                 radius: 11
-                color: "white"
-                border.color: "#dce5f2"
+                color: win.colors.panel
+                border.color: win.colors.border
             }
         }
         contentItem: ListView {
@@ -114,7 +114,7 @@ ComboBox {
                 contentItem: Rectangle {
                     implicitWidth: 3
                     radius: 2
-                    color: "#b6c9e0"
+                    color: win.colors.strongBorder
                 }
             }
         }

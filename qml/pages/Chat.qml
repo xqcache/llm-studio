@@ -113,7 +113,7 @@ ColumnLayout {
                     selectByMouse: true
                     textFormat: chat.markdown ? TextEdit.RichText : TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
-                    color: "#192333"
+                    color: win.colors.text
                     padding: 10
                     function refresh() {
                         text = chat.markdown ? inference.renderedChat() : inference.transcript +
@@ -162,6 +162,8 @@ ColumnLayout {
                 clip: true
                 TextArea {
                     id: prompt
+                    color: win.colors.text
+                    placeholderTextColor: win.colors.muted
                     objectName: "chatPrompt"
                     Accessible.name: "消息"
                     Keys.onPressed: event => {

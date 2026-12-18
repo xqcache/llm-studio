@@ -92,7 +92,7 @@ ColumnLayout {
             text: "匹配 " + results.count + " / " + browse.scoped.length +
                   (policy.currentIndex && browse.pending ? " · 待查 " + browse.pending : "") +
                   (policy.currentIndex && browse.failed ? " · 失败 " + browse.failed : "")
-            color: "#1473ce"
+            color: win.colors.accent
             font.pixelSize: 13
         }
         Btn {
@@ -113,7 +113,7 @@ ColumnLayout {
         LabelText {
             Layout.maximumWidth: browse.filtered ? 170 : 420
             Layout.minimumWidth: 0
-            color: "#647892"
+            color: win.colors.muted
             text: library.notice || "HF Mirror  ·  GGUF"
             font.pixelSize: 13
         }
@@ -157,7 +157,7 @@ ColumnLayout {
                             LabelText {
                                 Layout.fillWidth: true
                                 text: repo.modelData.repo
-                                color: "#657790"
+                                color: win.colors.muted
                                 font.pixelSize: 12
                                 elide: Text.ElideMiddle
                             }
@@ -166,8 +166,8 @@ ColumnLayout {
                     RowLayout {
                         Pill {
                             text: "GGUF"
-                            color: "#edf2fa"
-                            ink: "#62718a"
+                            color: win.colors.hover
+                            ink: win.colors.muted
                         }
                         Pill {
                             text: library.models.some(m => m.repo === repo.modelData.repo) ? "已安装" : "可选版本"
@@ -175,8 +175,8 @@ ColumnLayout {
                         Pill {
                             visible: !!repo.modelData.marker
                             text: "标注无审查"
-                            color: "#fff2df"
-                            ink: "#a25a19"
+                            color: win.colors.warningBg
+                            ink: win.colors.warning
                             HoverHandler { id: markerHover }
                             ToolTip.visible: markerHover.hovered
                             ToolTip.text: (repo.modelData.marker || "") + " · 未实测"
@@ -184,7 +184,7 @@ ColumnLayout {
                         LabelText {
                             Layout.fillWidth: true
                             text: "下载  " + Number(repo.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
-                            color: "#79899e"
+                            color: win.colors.muted
                             horizontalAlignment: Text.AlignRight
                             font.pixelSize: 12
                         }
@@ -193,7 +193,7 @@ ColumnLayout {
                     RowLayout {
                         LabelText {
                             Layout.fillWidth: true
-                            color: "#70809a"
+                            color: win.colors.muted
                             text: "选择权重与可选组件"
                             font.pixelSize: 12
                         }
@@ -283,7 +283,7 @@ ColumnLayout {
                 text: variants.entry.repo || ""
                 Layout.fillWidth: true
                 font.pixelSize: 13
-                color: "#6d7d91"
+                color: win.colors.muted
                 elide: Text.ElideMiddle
             }
             ListView {
@@ -301,7 +301,7 @@ ColumnLayout {
                     height: 47
                     highlighted: index === variants.selected
                     background: Rectangle {
-                        color: variant.highlighted ? "#edf5ff" : variant.hovered ? "#f4f8fe" : "white"
+                        color: variant.highlighted ? win.colors.selected : variant.hovered ? win.colors.hover : win.colors.panel
                         radius: 9
                     }
                     contentItem: RowLayout {

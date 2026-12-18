@@ -23,11 +23,11 @@ ColumnLayout {
             orientation: Gradient.Horizontal
             GradientStop {
                 position: .4
-                color: "white"
+                color: win.colors.panel
             }
             GradientStop {
                 position: 1
-                color: "#f0f6ff"
+                color: win.colors.selected
             }
         }
         Canvas {
@@ -96,14 +96,14 @@ ColumnLayout {
                     Pill {
                         visible: win.has && text !== ""
                         text: /abliterated/i.test(dash.m.repo) ? "Abliterated" : /uncensored/i.test(dash.m.repo) ? "Uncensored" : ""
-                        color: "#efeaff"
-                        ink: "#784bc7"
+                        color: win.colors.purpleBg
+                        ink: win.colors.purple
                     }
                 }
                 LabelText {
                     Layout.fillWidth: true
                     font.pixelSize: 13
-                    color: "#5c7087"
+                    color: win.colors.muted
                     text: win.has ? (dash.m.repo || "").split("/")[0] + "　·　" + (win.engine.name || "未接入的工具") + "　·　" + studio.visionStatus : "请先选择或添加模型"
                 }
                 RowLayout {
@@ -111,7 +111,7 @@ ColumnLayout {
                     spacing: 4
                     LabelText {
                         font.pixelSize: 13
-                        color: "#0675e4"
+                        color: win.colors.accent
                         text: win.options?.hostResources ? studio.detail : win.off || win.ready ? studio.apiAddress : studio.detail
                     }
                     Btn {
@@ -186,7 +186,7 @@ ColumnLayout {
                     }
                     Meter {
                         label: "活动 KV 页 · 约合上下文"
-                        ink: "#7860e1"
+                        ink: win.colors.purple
                         value: (dash.metrics.pages != null ? (dash.metrics.pages / 32).toFixed(1) + "K" : "—") + "  /  " + (studio.profile.maxContext || "—")
                         fraction: (dash.metrics.pages || 0) / 32 / (parseInt(studio.profile.maxContext) || 512)
                     }
@@ -194,7 +194,7 @@ ColumnLayout {
                         label: "SSD 缓存"
                         action: win.options?.diskCache ? "缓存管理" : ""
                         onActivated: cacheDialog.open()
-                        ink: "#089e97"
+                        ink: win.colors.teal
                         value: win.pretty(dash.metrics.disk) + "  /  " + (dash.metrics.limit ? win.pretty(dash.metrics.limit) : "自动")
                         fraction: (dash.metrics.disk || 0) / (dash.metrics.limit || 1)
                     }
@@ -251,7 +251,7 @@ ColumnLayout {
                         }
                         LabelText {
                             text: parseInt(win.draft.maxMemory || "27G") + " GiB"
-                            color: "#0676e7"
+                            color: win.colors.accent
                             font.weight: Font.DemiBold
                         }
                     }
@@ -270,12 +270,12 @@ ColumnLayout {
                             width: parent.width - 16
                             height: 5
                             radius: 3
-                            color: "#e0e7f1"
+                            color: win.colors.track
                             Rectangle {
                                 width: parent.width * mem.position
                                 height: 5
                                 radius: 3
-                                color: "#0b80f6"
+                                color: win.colors.blueSeries
                             }
                         }
                         handle: Rectangle {
@@ -284,8 +284,8 @@ ColumnLayout {
                             radius: 9
                             x: mem.visualPosition * (parent.width - 18)
                             anchors.verticalCenter: parent.verticalCenter
-                            color: "white"
-                            border.color: "#ccd7e5"
+                            color: win.colors.panel
+                            border.color: win.colors.strongBorder
                         }
                     }
                 }
@@ -349,7 +349,7 @@ ColumnLayout {
                             }
                             LabelText {
                                 font.pixelSize: 12
-                                color: "#66778c"
+                                color: win.colors.muted
                                 Layout.fillWidth: true
                                 text: modelData.repo
                             }

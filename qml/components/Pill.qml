@@ -3,10 +3,10 @@ import QtQuick
 Rectangle {
     id: box
     property string text
-    property color ink: "#156fc9"
+    property color ink: win.colors.accent
     implicitWidth: label.implicitWidth + 16
     implicitHeight: 23
-    color: "#eaf3ff"
+    color: win.colors.selected
     radius: 7
     LabelText {
         id: label

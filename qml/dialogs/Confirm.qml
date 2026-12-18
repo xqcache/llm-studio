@@ -19,7 +19,7 @@ Popup {
         radius: 17
     }
     Overlay.modal: Rectangle {
-        color: "#36203152"
+        color: win.colors.overlay
     }
     contentItem: ColumnLayout {
         spacing: 18
@@ -33,7 +33,7 @@ Popup {
             text: box.body
             elide: Text.ElideNone
             lineHeight: 1.4
-            color: "#52637b"
+            color: win.colors.secondary
             font.pixelSize: 13
         }
         RowLayout {

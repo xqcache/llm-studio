@@ -48,7 +48,7 @@ ColumnLayout {
                         LabelText {
                             text: tool.modelData.directory
                             font.pixelSize: 13
-                            color: "#637591"
+                            color: win.colors.muted
                         }
                     }
                     ChoiceBox {
@@ -78,7 +78,7 @@ ColumnLayout {
                 RowLayout {
                     LabelText {
                         text: "当前版本"
-                        color: "#698099"
+                        color: win.colors.muted
                     }
                     PanelTitle {
                         text: tool.modelData.current || "—"
@@ -88,7 +88,7 @@ ColumnLayout {
                     }
                     LabelText {
                         text: tool.packages ? "匹配版本" : "最新稳定版"
-                        color: "#698099"
+                        color: win.colors.muted
                     }
                     PanelTitle {
                         text: tool.modelData.version || "未检查"
@@ -98,7 +98,7 @@ ColumnLayout {
                     }
                     LabelText {
                         text: "本机备份"
-                        color: "#698099"
+                        color: win.colors.muted
                     }
                     PanelTitle {
                         text: tool.modelData.backup || "无"
@@ -124,7 +124,7 @@ ColumnLayout {
                         text: tool.packages && win.toolInUse(tool.modelData.id) ? "正在使用，停止服务后可更新或回退此工具。" :
                               tool.modelData.task.status || tool.modelData.hint || "更新来源  ·  " + tool.modelData.source
                         font.pixelSize: 13
-                        color: "#60748d"
+                        color: win.colors.muted
                     }
                     Btn {
                         objectName: "rollbackTool_" + tool.modelData.id

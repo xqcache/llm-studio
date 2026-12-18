@@ -25,7 +25,7 @@ Popup {
         open();
     }
     background: Card { radius: 17 }
-    Overlay.modal: Rectangle { color: "#36203152" }
+    Overlay.modal: Rectangle { color: win.colors.overlay }
     enter: Transition {
         NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: win.motion ? 165 : 0; easing.type: Easing.OutCubic }
     }
@@ -89,7 +89,7 @@ Popup {
             wrapMode: Text.Wrap
             elide: Text.ElideNone
             lineHeight: 1.4
-            color: box.timed && start.currentIndex === end.currentIndex ? "#cb4141" : "#52637b"
+            color: box.timed && start.currentIndex === end.currentIndex ? win.colors.danger : win.colors.secondary
             font.pixelSize: 13
             text: !box.timed ? "全天按同一单价估算电费，保存后用于所有统计时段。"
                   : start.currentIndex === end.currentIndex ? "谷时开始和结束时间不能相同。"

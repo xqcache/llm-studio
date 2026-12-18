@@ -27,13 +27,24 @@ ColumnLayout {
             }
             Rule {}
             RowLayout {
+                LabelText { text: "外观"; Layout.preferredWidth: 144 }
+                Segment {
+                    objectName: "appearanceSelector"
+                    Layout.preferredWidth: 270
+                    labels: ["跟随系统", "浅色", "深色"]
+                    readonly property var modes: ["system", "light", "dark"]
+                    selected: Math.max(0, modes.indexOf(win.appearance))
+                    onPick: pos => studio.setViewOption("appearance", modes[pos])
+                }
+            }
+            RowLayout {
                 LabelText { text: "LLM 工作目录"; Layout.preferredWidth: 144 }
                 LabelText {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     elide: Text.ElideMiddle
                     text: studio.base
-                    color: "#637891"
+                    color: win.colors.muted
                 }
                 Btn {
                     kind: "link"
@@ -56,7 +67,7 @@ ColumnLayout {
                 }
                 LabelText {
                     text: win.engine.directory || "未选择推理工具"
-                    color: "#637891"
+                    color: win.colors.muted
                     Layout.fillWidth: true
                 }
                 Btn {
@@ -103,7 +114,7 @@ ColumnLayout {
                     Layout.minimumWidth: 0
                     text: studio.nextHome !== studio.base ? "下次启动使用 " + studio.nextHome : "模型保存在工作目录的 models 下，缓存可单独设置。"
                     font.pixelSize: 12
-                    color: "#74869d"
+                    color: win.colors.muted
                 }
                 Btn {
                     text: "保存偏好"

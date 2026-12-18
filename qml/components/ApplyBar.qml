@@ -6,7 +6,7 @@ ColumnLayout {
     spacing: 7
     RowLayout {
         LabelText {
-            color: win.dirty ? "#0974db" : "#71819a"
+            color: win.dirty ? win.colors.accent : win.colors.muted
             font.pixelSize: 12
             text: win.dirty ? "参数尚未应用" : win.externalService ? "对话参数将在下次发送时生效" : "参数更改将在下次启动时生效"
             Layout.fillWidth: true

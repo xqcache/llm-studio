@@ -68,7 +68,7 @@ ColumnLayout {
                     LabelText {
                         text: libPage.filtered.length + " 个模型"
                         font.pixelSize: 13
-                        color: "#728296"
+                        color: win.colors.muted
                     }
                 }
                 ListView {
@@ -86,8 +86,8 @@ ColumnLayout {
                         width: localList.width
                         height: 100
                         radius: 10
-                        color: selected ? "#ecf5ff" : hover.hovered ? "#f6f8fc" : "white"
-                        border.color: selected ? "#bcdcff" : "transparent"
+                        color: selected ? win.colors.selected : hover.hovered ? win.colors.hover : win.colors.panel
+                        border.color: selected ? win.colors.strongBorder : "transparent"
                         RowLayout {
                             anchors.fill: parent
                             anchors.margins: 12
@@ -107,7 +107,7 @@ ColumnLayout {
                                 LabelText {
                                     Layout.fillWidth: true
                                     text: entry.modelData.repo.split("/")[0] + "  ·  " + win.pretty(entry.modelData.files.filter(x => x.role === "weight").reduce((sum, x) => sum + Number(x.size), 0))
-                                    color: "#657a92"
+                                    color: win.colors.muted
                                     font.pixelSize: 13
                                 }
                                 RowLayout {
@@ -117,8 +117,8 @@ ColumnLayout {
                                     Pill {
                                         visible: studio.current.id === entry.modelData.id
                                         text: win.off ? "已选中" : win.ready ? "运行中" : "使用中"
-                                        color: "#ddf7ed"
-                                        ink: "#08845c"
+                                        color: win.colors.positiveBg
+                                        ink: win.colors.positive
                                     }
                                 }
                             }
@@ -141,7 +141,7 @@ ColumnLayout {
                 visible: !libPage.item.id
                 anchors.centerIn: parent
                 text: "没有匹配的模型"
-                color: "#708198"
+                color: win.colors.muted
             }
             ColumnLayout {
                 anchors.fill: parent
@@ -169,7 +169,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: libPage.item.repo || ""
                     font.pixelSize: 13
-                    color: "#1376dd"
+                    color: win.colors.accent
                 }
                 Rule {}
                 RowLayout {
@@ -219,7 +219,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 text: (part.modelData.path || "").split("/").pop()
                                 elide: Text.ElideMiddle
-                                color: "#63758f"
+                                color: win.colors.muted
                                 font.pixelSize: 12
                             }
                             Rule {}

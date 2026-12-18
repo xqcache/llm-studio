@@ -140,7 +140,7 @@ ColumnLayout {
             LabelText {
                 Layout.fillWidth: true
                 font.pixelSize: 12
-                color: "#69798d"
+                color: win.colors.muted
                 text: panel.advanced ? "手动安装仅供已确认兼容的组件，可在下方切换或回退版本。"
                     : "自动匹配所选主模型，校验通过后关联。更新保留旧版，不影响其他模型。回退或手动选择请打开高级选项。"
             }
@@ -157,7 +157,7 @@ ColumnLayout {
         LabelText {
             anchors.centerIn: parent
             visible: !list.count
-            color: "#69798d"
+            color: win.colors.muted
             text: "暂无 DFlash2 组件，在上方查询仓库即可下载"
         }
         delegate: Card {
@@ -179,7 +179,7 @@ ColumnLayout {
                 }
                 LabelText {
                     Layout.fillWidth: true
-                    color: "#69798d"
+                    color: win.colors.muted
                     font.pixelSize: 12
                     wrapMode: Text.WrapAnywhere
                     text: row.modelData.references.length ? "引用模型  " + row.modelData.references.join("、") : "暂无模型引用"

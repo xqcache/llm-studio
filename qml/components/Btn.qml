@@ -9,7 +9,7 @@ AbstractButton {
     property string tip: ""
     property bool major: kind === "major"
     property bool compact: kind === "link" || kind === "icon"
-    property color ink: major ? "white" : kind === "danger" ? "#cb4141" : kind === "plain" ? "#253145" : kind === "icon" ? "#627087" : "#0773e8"
+    property color ink: major ? "white" : kind === "danger" ? win.colors.danger : kind === "plain" ? win.colors.text : kind === "icon" ? win.colors.muted : win.colors.accent
     padding: compact ? 5 : 13
     implicitHeight: compact ? 29 : 34
     implicitWidth: contentItem.implicitWidth + 2 * padding
@@ -27,8 +27,8 @@ AbstractButton {
     hoverEnabled: true
     background: Rectangle {
         radius: 8
-        border.color: control.visualFocus ? "#369cf9" : kind === "plain" ? "#dce2ec" : "transparent"
-        color: control.major ? (control.hovered ? "#0065dc" : "#0879eb") : kind === "danger" ? (control.hovered ? "#ffdcdc" : "#ffebeb") : kind === "soft" ? "#e9f3ff" : control.hovered ? "#edf2fa" : control.compact ? "transparent" : "white"
+        border.color: control.visualFocus ? win.colors.focus : kind === "plain" ? win.colors.border : "transparent"
+        color: control.major ? (control.hovered ? win.colors.primaryHover : win.colors.primary) : kind === "danger" ? (control.hovered ? win.colors.dangerHover : win.colors.dangerBg) : kind === "soft" ? win.colors.selected : control.hovered ? win.colors.hover : control.compact ? "transparent" : win.colors.panel
         Behavior on color {
             ColorAnimation {
                 duration: 140

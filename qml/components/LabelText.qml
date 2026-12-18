@@ -1,7 +1,7 @@
 import QtQuick
 
 Text {
-    color: "#192333"
+    color: win.colors.text
     font.pixelSize: 14
     textFormat: Text.PlainText
     elide: Text.ElideRight

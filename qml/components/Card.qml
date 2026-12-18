@@ -1,8 +1,8 @@
 import QtQuick
 
 Rectangle {
-    color: "white"
+    color: win.colors.panel
     radius: 15
-    border.color: "#e1e7f0"
+    border.color: win.colors.border
     clip: true
 }

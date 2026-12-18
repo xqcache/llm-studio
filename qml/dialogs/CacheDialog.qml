@@ -15,7 +15,7 @@ Popup {
         radius: 18
     }
     Overlay.modal: Rectangle {
-        color: "#36203152"
+        color: win.colors.overlay
     }
     readonly property var info: win.off ? studio.cacheFiles : win.ready ? studio.metrics : ({})
     readonly property real total: info.disk || 0
@@ -44,7 +44,7 @@ Popup {
         });
     }
     component Caption: LabelText {
-        color: "#677a94"
+        color: win.colors.muted
         font.pixelSize: 13
     }
     component Fact: RowLayout {
@@ -77,7 +77,7 @@ Popup {
         Layout.preferredWidth: 1
         implicitHeight: 72
         radius: 11
-        color: "#f4f8fd"
+        color: win.colors.subtle
         Column {
             x: 14
             anchors.verticalCenter: parent.verticalCenter
@@ -88,7 +88,7 @@ Popup {
             PanelTitle {
                 text: parent.parent.result
                 font.pixelSize: 20
-                color: "#146aba"
+                color: win.colors.accent
             }
         }
     }
@@ -136,6 +136,8 @@ Popup {
                     property real snapshots: (sheet.info.diskState || 0) / sheet.scaleBytes
                     onKvChanged: requestPaint()
                     onSnapshotsChanged: requestPaint()
+                    readonly property bool darkMode: win.darkMode
+                    onDarkModeChanged: requestPaint()
                     onPaint: {
                         const ctx = getContext("2d");
                         ctx.clearRect(0, 0, width, height);
@@ -151,9 +153,9 @@ Popup {
                             ctx.stroke();
                             angle = end;
                         }
-                        arc(1, "#e9eff6");
-                        arc(kv, "#2385ed");
-                        arc(snapshots, "#10ae99");
+                        arc(1, win.colors.track);
+                        arc(kv, win.colors.blueSeries);
+                        arc(snapshots, win.colors.greenSeries);
                     }
                 }
                 Column {
@@ -179,17 +181,17 @@ Popup {
                 }
                 Fact {
                     name: "KV 缓存"
-                    dot: "#2385ed"
+                    dot: win.colors.blueSeries
                     result: win.pretty(sheet.info.diskKv)
                 }
                 Fact {
                     name: "状态快照"
-                    dot: "#10ae99"
+                    dot: win.colors.greenSeries
                     result: win.pretty(sheet.info.diskState)
                 }
                 Fact {
                     name: "剩余配额"
-                    dot: "#dce6f0"
+                    dot: win.colors.strongBorder
                     result: sheet.limit ? win.pretty(Math.max(0, sheet.limit - sheet.total)) : "—"
                 }
                 Fact {
@@ -261,7 +263,7 @@ Popup {
         }
         RowLayout {
             Caption {
-                color: sheet.info.error ? "#bf4848" : "#63758e"
+                color: sheet.info.error ? win.colors.danger : win.colors.muted
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 maximumLineCount: 2

@@ -91,7 +91,7 @@ ColumnLayout {
                         }
                         LabelText {
                             Layout.fillWidth: true
-                            color: "#687c94"
+                            color: win.colors.muted
                             text: modelCard.task.error || "文件 " + Math.min(modelCard.task.index, modelCard.task.count) + " / " + modelCard.task.count +
                                 (modelCard.task.phase === "下载中" ? "    " + win.downloadSpeed(modelCard.task.speed) : "") +
                                 (modelCard.task.speed > 0 ? "    预计剩余 " + Math.ceil((modelCard.task.total - modelCard.task.done) / modelCard.task.speed) + " 秒" : "")

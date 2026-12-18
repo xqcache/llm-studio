@@ -7,7 +7,7 @@ ColumnLayout {
     property string action
     signal activated
     property string value
-    property color ink: "#097ef3"
+    property color ink: win.colors.blueSeries
     property real fraction
     Layout.fillWidth: true
     spacing: 8
@@ -31,14 +31,14 @@ ColumnLayout {
         LabelText {
             text: meter.value
             font.pixelSize: 13
-            color: "#63748b"
+            color: win.colors.muted
         }
     }
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: 7
         radius: 4
-        color: "#edf1f6"
+        color: win.colors.track
         Rectangle {
             height: parent.height
             radius: 4

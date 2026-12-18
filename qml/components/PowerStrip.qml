@@ -17,13 +17,13 @@ RowLayout {
             spacing: 0
             LabelText {
                 font.weight: Font.DemiBold
-                color: index ? "#058c7d" : "#1673d8"
+                color: index ? win.colors.teal : win.colors.accent
                 text: index ? "推理估算  " + strip.value(strip.live.watts) :
                       (strip.partial ? "仅 GPU  " : "整机  ") + strip.value(strip.live.systemW ?? strip.live.systemGpuW)
             }
             LabelText {
                 font.pixelSize: 11
-                color: "#63758e"
+                color: win.colors.muted
                 text: "今日 · " + strip.today(index ? strip.dataSet.reports?.[strip.key]?.today : strip.dataSet.machine?.today)
             }
         }
@@ -32,6 +32,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: 32
         points: strip.dataSet.series || []
+        inference: strip.live.systemBaselineW == null || strip.live.systemW == null
         field: strip.partial ? "systemGpuW" : "systemW"
     }
     Btn {

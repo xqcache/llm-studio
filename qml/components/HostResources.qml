@@ -14,12 +14,12 @@ ColumnLayout {
         label: "GPU 显存"
         value: win.pretty(m.gpuUsed) + "  /  " + win.pretty(m.gpuTotal)
         fraction: (m.gpuUsed || 0) / (m.gpuTotal || 1)
-        ink: "#7860e1"
+        ink: win.colors.purple
     }
     Meter {
         label: "已预填充 / API 上下文上限"
         value: (m.promptRead ?? "—") + "  /  " + (m.context ?? "—")
         fraction: (m.promptRead || 0) / (m.context || 1)
-        ink: "#089e97"
+        ink: win.colors.teal
     }
 }

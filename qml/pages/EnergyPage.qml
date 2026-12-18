@@ -25,8 +25,8 @@ ColumnLayout {
     readonly property bool current: meter.running === key && !!meter.sessionId
     readonly property var live: current ? meter.live || ({}) : ({})
     readonly property var price: studio.viewSettings.pricePerKWh
-    readonly property color gpuColor: "#0bac98"
-    readonly property color cpuColor: "#3289ed"
+    readonly property color gpuColor: win.colors.greenSeries
+    readonly property color cpuColor: win.colors.blueSeries
     readonly property bool incremental: live.systemBaselineW != null
     readonly property bool incomplete: !incremental && (live.cpuW == null || live.gpuW == null)
     property int currentBand: localBand()
@@ -100,7 +100,7 @@ ColumnLayout {
         return row && row.seconds ? win.electricity(row.wh) : "—";
     }
     component Caption: LabelText {
-        color: "#63758e"
+        color: win.colors.muted
         font.pixelSize: 13
     }
     component Metric: LabelText {
@@ -109,9 +109,11 @@ ColumnLayout {
     }
     component Series: RowLayout {
         property string name
+        property bool marker: true
         property color ink
         spacing: 6
         Rectangle {
+            visible: parent.marker
             width: 9
             height: 9
             radius: 3
@@ -153,8 +155,8 @@ ColumnLayout {
         Pill {
             objectName: "rateMode"
             text: energyPage.timed ? "峰谷电价" : "统一电价"
-            color: energyPage.timed ? "#e5f1ff" : "#e9edf4"
-            ink: energyPage.timed ? "#0879ee" : "#53637b"
+            color: energyPage.timed ? win.colors.selected : win.colors.track
+            ink: energyPage.timed ? win.colors.accent : win.colors.secondary
             implicitHeight: 28
         }
         RowLayout {
@@ -182,7 +184,7 @@ ColumnLayout {
                 id: bandLabel
                 objectName: "ratePeriod"
                 text: energyPage.valleyNow ? "当前谷时" : "当前峰时"
-                color: energyPage.valleyNow ? "#098454" : "#b05a09"
+                color: energyPage.valleyNow ? win.colors.positive : win.colors.warning
                 font.weight: Font.Medium
             }
         }
@@ -193,8 +195,8 @@ ColumnLayout {
             text: "电价设置"
             background: Rectangle {
                 radius: 8
-                color: parent.hovered ? "#eaf3ff" : "white"
-                border.color: parent.visualFocus ? "#0879ee" : "#bed2ed"
+                color: parent.hovered ? win.colors.selected : win.colors.panel
+                border.color: parent.visualFocus ? win.colors.accent : win.colors.strongBorder
             }
             onClicked: editor.edit(energyPage.rates, energyPage.price)
         }
@@ -221,8 +223,8 @@ ColumnLayout {
                     }
                     Pill {
                         text: !energyPage.current || energyPage.scope === 1 ? (energyPage.meter.live?.systemW != null ? "整机采集中" : "整机读数不可用") : energyPage.live.watts == null ? "推理读数暂缺" : energyPage.incomplete ? "部分数据" : energyPage.live.active ? "推理中" : "空闲"
-                        ink: energyPage.live.active ? "#007a6d" : "#53718d"
-                        color: energyPage.live.active ? "#e3f8f2" : "#eff3f8"
+                        ink: energyPage.live.active ? win.colors.teal : win.colors.muted
+                        color: energyPage.live.active ? win.colors.positiveBg : win.colors.track
                     }
                 }
                 RowLayout {
@@ -235,13 +237,13 @@ ColumnLayout {
                         font.pixelSize: win.compact ? 20 : 24
                         text: energyPage.watts(energyPage.meter.live?.systemW)
                     }
-                    Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; name: "推理" }
+                    Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; marker: liveCurve.inference; name: "推理估算" }
                     Metric {
                         visible: energyPage.scope !== 1
                         objectName: "modelWatts"
                         font.pixelSize: win.compact ? 20 : 24
                         text: energyPage.watts(energyPage.live.watts)
-                        color: "#058c7d"
+                        color: win.colors.teal
                     }
                 }
                 PowerCurve {
@@ -249,7 +251,10 @@ ColumnLayout {
                     Layout.fillHeight: true
                     points: energyPage.meter.series || []
                     machine: energyPage.scope !== 2
-                    inference: energyPage.scope !== 1 && energyPage.current
+                    id: liveCurve
+                    objectName: "livePowerCurve"
+                    inference: energyPage.current && (energyPage.scope === 2 ||
+                        (energyPage.scope === 0 && (!energyPage.incremental || energyPage.live.systemW == null)))
                     HoverHandler { id: curveHover }
                     ToolTip.visible: curveHover.hovered
                     ToolTip.text: "CPU  " + energyPage.watts(energyPage.live.cpuW) + "    整机 GPU  " + energyPage.watts(energyPage.live.systemGpuW)
@@ -258,7 +263,8 @@ ColumnLayout {
                 Caption {
                     visible: energyPage.current && energyPage.scope !== 1
                     font.pixelSize: 12
-                    text: energyPage.incremental ? "空闲基线  " + energyPage.watts(energyPage.live.systemBaselineW)
+                    text: energyPage.incremental ? (energyPage.scope === 0 && energyPage.live.systemW != null ? "整机曲线  ·  " : "") +
+                          "推理估算按整机减去空闲基线 " + energyPage.watts(energyPage.live.systemBaselineW)
                         : energyPage.live.watts != null ? "CPU + GPU 估算" : "等待采样"
                 }
             }
@@ -288,7 +294,7 @@ ColumnLayout {
                     Metric {
                         objectName: "sessionEnergy"
                         text: energyPage.amount(energyPage.session)
-                        color: "#0879ee"
+                        color: win.colors.accent
                     }
                     Caption {
                         visible: !!energyPage.session.seconds
@@ -334,7 +340,7 @@ ColumnLayout {
                         Caption {
                             visible: period.totals.pending || period.totals.partial > 0
                             font.pixelSize: 12
-                            color: "#ae6d1d"
+                            color: win.colors.warning
                             text: period.totals.pending ? "待校准" : "采样不全"
                         }
                     }
@@ -352,14 +358,14 @@ ColumnLayout {
                             Caption {
                                 text: ["整机电费", "整机功耗", "推理电费", "推理功耗"][metricRow.modelData]
                                 font.pixelSize: win.compact ? 12 : 13
-                                color: metricRow.system ? "#1673d8" : "#058c7d"
+                                color: metricRow.system ? win.colors.accent : win.colors.teal
                             }
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 12
                                 implicitHeight: 6
                                 radius: 3
-                                color: "#edf2f7"
+                                color: win.colors.track
                                 readonly property real ratio: {
                                     const metric = r => metricRow.power ? r?.wh : energyPage.bill(r).value;
                                     const key = period.modelData;
@@ -437,7 +443,7 @@ ColumnLayout {
                         width: parent.width
                         height: 1
                         y: 23 + (parent.height - 48) * index / 2
-                        color: "#edf2f7"
+                        color: win.colors.track
                     }
                 }
                 Row {
@@ -485,7 +491,7 @@ ColumnLayout {
                                             minimumPixelSize: 9
                                             font.pixelSize: 12
                                             text: energyPage.trendLabel(column.row)
-                                            color: column.row?.seconds ? "#253c56" : "#a3b2c6"
+                                            color: column.row?.seconds ? win.colors.text : win.colors.muted
                                         }
                                         HoverHandler { id: pointer }
                                         ToolTip.visible: pointer.hovered && !!column.row?.seconds
@@ -499,7 +505,7 @@ ColumnLayout {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
                                 text: energyPage.stats.bars?.[day.index]?.date || ""
-                                color: day.index === 6 ? "#0879ee" : "#63758e"
+                                color: day.index === 6 ? win.colors.accent : win.colors.muted
                             }
                         }
                     }

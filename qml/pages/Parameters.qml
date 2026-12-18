@@ -51,7 +51,7 @@ ColumnLayout {
                                     bottom: modelData === "port" ? 1024 : modelData === "maxMemory" ? 8 : (win.options?.minContextK || 1)
                                     top: modelData === "port" ? 65535 : modelData === "maxMemory" ? 28 : (win.options?.maxContextK || 1024)
                                 }
-                                color: acceptableInput ? "#192333" : "#cc453f"
+                                color: acceptableInput ? win.colors.text : win.colors.danger
                                 onTextEdited: {
                                     if (acceptableInput || win.options?.hostResources)
                                         win.edit(modelData, !text ? "" : modelData === "port" ? parseInt(text) :
@@ -76,7 +76,7 @@ ColumnLayout {
                     LabelText {
                         visible: form.index === 1 && !!win.options?.hostResources
                         text: win.editorProfile.mutablePort ? "http://127.0.0.1:" + win.draft.port + "/v1" : win.editorProfile.apiBase || ""
-                        color: "#637891"
+                        color: win.colors.muted
                         Layout.fillWidth: true
                     }
                     Repeater {

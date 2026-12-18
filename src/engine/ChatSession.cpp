@@ -15,7 +15,7 @@ class ChatDocument final : public QTextDocument {
 
 QString messageHtml(const QString &label, const QString &text, bool markdown) {
     if (text.isEmpty()) return {};
-    const auto heading = "<p style='color:#2864ac; margin-top:12px'><b>" + label + "</b></p>";
+    const auto heading = "<p style='margin-top:12px'><b>" + label + "</b></p>";
     if (!markdown)
         return heading + "<p style='white-space:pre-wrap'>" + text.toHtmlEscaped().replace("\n","<br>") + "</p>";
     ChatDocument doc;

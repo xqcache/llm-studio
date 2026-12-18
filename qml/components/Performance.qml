@@ -74,14 +74,14 @@ Card {
                 objectName: "liveRate"
                 text: !win.ready || plot.currentRate == null ? "—" : plot.idle ? "空闲" : plot.displayed.toFixed(plot.prefill ? 0 : 1)
                 font.pixelSize: plot.idle ? 24 : 35
-                color: plot.idle ? "#788ba3" : "#192333"
+                color: plot.idle ? win.colors.muted : win.colors.text
                 font.weight: Font.DemiBold
                 Layout.alignment: Qt.AlignBaseline
             }
             LabelText {
                 text: "tok/s"
                 visible: !plot.idle
-                color: "#677990"
+                color: win.colors.muted
                 Layout.alignment: Qt.AlignBaseline
             }
             LabelText {
@@ -92,7 +92,7 @@ Card {
                       (plot.mean != null ? Number(plot.mean).toFixed(plot.prefill ? 0 : 1) + " tok/s" : "—")
                 font.pixelSize: 13
                 font.weight: Font.Medium
-                color: "#087aec"
+                color: win.colors.accent
                 Layout.alignment: Qt.AlignBaseline
                 MouseArea {
                     anchors.fill: parent
@@ -104,7 +104,7 @@ Card {
             LabelText {
                 text: (win.options?.hostResources ? "最近首 Token 延迟　" : "首字延迟 P50　") +
                       (studio.metrics.ttft != null ? (studio.metrics.ttft / 1000).toFixed(2) + " s" : "—")
-                color: "#687b93"
+                color: win.colors.muted
                 font.pixelSize: 12
             }
         }
@@ -125,14 +125,14 @@ Card {
                     Rectangle {
                         width: parent.width
                         height: 1
-                        color: "#e5ebf3"
+                        color: win.colors.line
                     }
                     LabelText {
                         anchors.right: parent.left
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         font.pixelSize: 11
-                        color: "#8291a7"
+                        color: win.colors.muted
                         text: Math.round(plot.ceiling * (1 - index / 2))
                     }
                 }
@@ -141,6 +141,8 @@ Card {
                 id: curve
                 anchors.fill: parent
                 antialiasing: true
+                readonly property bool darkMode: win.darkMode
+                onDarkModeChanged: requestPaint()
                 onPaint: {
                     const c = getContext("2d"), v = plot.values;
                     c.reset();
@@ -156,7 +158,7 @@ Card {
                         let x = j * step;
                         c.bezierCurveTo(x - step * .48, pos(j - 1), x - step * .48, pos(j), x, pos(j));
                     }
-                    c.strokeStyle = "#0b83f6";
+                    c.strokeStyle = win.colors.blueSeries;
                     c.lineWidth = 2.4;
                     c.stroke();
                     c.lineTo(width, height);
@@ -180,7 +182,7 @@ Card {
                     width: 8
                     height: 8
                     radius: 4
-                    color: "#007af8"
+                    color: win.colors.accent
                     anchors.centerIn: parent
                 }
             }
@@ -188,7 +190,7 @@ Card {
                 model: 5
                 LabelText {
                     required property int index
-                    color: "#8190a5"
+                    color: win.colors.muted
                     font.pixelSize: 11
                     y: grid.height + 9
                     x: Math.max(0, Math.min(grid.width - width, index * grid.width / 4 - width / 2))
@@ -197,7 +199,7 @@ Card {
             }
             LabelText {
                 anchors.centerIn: parent
-                color: "#8394aa"
+                color: win.colors.muted
                 visible: !win.ready
                 text: win.off ? "服务启动后显示实时曲线" : studio.detail
             }
@@ -233,7 +235,7 @@ Card {
                     onClicked: usageDetails.showReport(index)
                     background: Rectangle {
                         radius: 8
-                        color: periodButton.hovered || periodButton.visualFocus ? "#edf5ff" : "transparent"
+                        color: periodButton.hovered || periodButton.visualFocus ? win.colors.selected : "transparent"
                         Behavior on color {
                             ColorAnimation {
                                 duration: win.motion ? 120 : 0
@@ -249,7 +251,7 @@ Card {
                             LabelText {
                                 font.pixelSize: 12
                                 text: ["今日", "本周", "今年"][periodButton.index] + " Token"
-                                color: "#637793"
+                                color: win.colors.muted
                             }
                             LabelText {
                                 Layout.fillWidth: true
@@ -275,7 +277,7 @@ Card {
         LabelText {
             Layout.fillWidth: true
             visible: false
-            color: "#637793"
+            color: win.colors.muted
             font.pixelSize: 12
             text: "本次服务 · 输入 " + (studio.metrics.promptTokens ?? "—") +
                   " · 输出 " + (studio.metrics.outputTokens ?? "—") + " · 请求 " + (studio.metrics.requests ?? "—")

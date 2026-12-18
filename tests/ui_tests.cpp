@@ -8,6 +8,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QPalette>
+#include <QStyleHints>
 #include <QClipboard>
 #include <QQuickWindow>
 #include <QQuickItem>
@@ -500,6 +501,66 @@ class StudioUi : public QObject {
         QCOMPARE(settings(), prefs);
     }
 
+    void appearanceModes() {
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        const auto shots = qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS");
+        w->setProperty("page", 6);
+        QTRY_VERIFY(findVisual(w->contentItem(), "appearanceSelector"));
+        auto *selector = findVisual(w->contentItem(), "appearanceSelector");
+        auto pick = [&](int i) {
+            QVERIFY(QMetaObject::invokeMethod(selector, "pick", Q_ARG(int, i)));
+        };
+        pick(2);
+        QTRY_VERIFY(w->property("darkMode").toBool());
+        QCOMPARE(read("config/interface.json").value("appearance").toString(), QString("dark"));
+        {
+            TestWindow reopened;
+            QVERIFY(reopened.window() && reopened.window()->property("darkMode").toBool());
+        }
+        pick(1);
+        QTRY_VERIFY(!w->property("darkMode").toBool());
+        view.studio.setViewOption("appearance", "invalid");
+        QCOMPARE(w->property("appearance").toString(), QString("light"));
+        pick(0);
+        QCOMPARE(w->property("darkMode").toBool(), QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+        if (!shots.isEmpty()) {
+            for (QString mode : {"light", "dark"}) {
+                view.studio.setViewOption("appearance", mode);
+                for (int page = 0; page < w->property("pageCount").toInt(); ++page) {
+                    w->setProperty("page", page);
+                    QTest::qWait(160);
+                    QVERIFY(w->grabWindow().save(shots + "/" + mode + QString::number(page) + ".png"));
+                }
+            }
+            view.studio.setViewOption("appearance", "system");
+        }
+    }
+
+    void livePowerCurve() {
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->setProperty("page", 8);
+        QTRY_VERIFY(findVisual(w->contentItem(), "livePowerCurve"));
+        auto *curve = findVisual(w->contentItem(), "livePowerCurve");
+        auto *page = findVisual(w->contentItem(), "energyPage");
+        QVERIFY(page);
+        Map live{{"systemW",44.}, {"systemBaselineW",18.5}, {"watts",25.5}};
+        Map data{{"ids",List{"demo"}}, {"running","demo"}, {"sessionId","test"}, {"live",live}};
+        QVERIFY(view.studio.setProperty("energy", data));
+        QTRY_VERIFY(curve->property("machine").toBool() && !curve->property("inference").toBool());
+        QCOMPARE(findVisual(w->contentItem(), "modelWatts")->property("text").toString(), QString("25.5 W"));
+        page->setProperty("scope",2);
+        QTRY_VERIFY(!curve->property("machine").toBool() && curve->property("inference").toBool());
+        page->setProperty("scope",0);
+        live.remove("systemBaselineW");
+        data["live"] = live;
+        QVERIFY(view.studio.setProperty("energy", data));
+        QTRY_VERIFY(curve->property("machine").toBool() && curve->property("inference").toBool());
+    }
+
     void lightDropdownOnDarkSystem() {
         const auto original = QGuiApplication::palette();
         const auto restore = qScopeGuard([&] { QGuiApplication::setPalette(original); });
@@ -510,6 +571,8 @@ class StudioUi : public QObject {
         dark.setColor(QPalette::Text, Qt::white);
         QGuiApplication::setPalette(dark);
         TestWindow view;
+        view.studio.setViewOption("appearance", "light");
+        const auto reset = qScopeGuard([&] { view.studio.setViewOption("appearance", "system"); });
         auto *window = view.window();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         window->setProperty("page", 2);
@@ -910,6 +973,23 @@ class StudioUi : public QObject {
         d->edit("# Project Aurora\n\nQuarterly review / 2026\n\nTeam progress and delivery milestones\n\n| Region | Orders | Growth |\n| --- | --- | --- |\n| North | 7124 | 18% |\n| South | 3280 | 12% |\n| West | 1820 | 9% |\n\nNext review: October 2026");
         QVERIFY(d->dirty());
         QVERIFY(d->html().contains("<table"));
+        const auto content = d->text();
+        auto *editor = findVisual(root->contentItem(), "ocrSource");
+        QVERIFY(editor);
+        for (QString mode : {"light", "dark"}) {
+            view.studio.setViewOption("appearance", mode);
+            for (int tab : {0, 1, 2}) {
+                bench->setProperty("resultMode",tab);
+                QCOMPARE(editor->property("color").value<QColor>(), QColor(mode == "dark" ? "#edf3fc" : "#192333"));
+                QCOMPARE(d->text(), content);
+                if (!shots.isEmpty()) {
+                    QTest::qWait(120);
+                    QVERIFY(root->grabWindow().save(shots + "/ocr-" + mode + QString::number(tab) + ".png"));
+                }
+            }
+        }
+        bench->setProperty("resultMode",0);
+        view.studio.setViewOption("appearance", "system");
         if(!shots.isEmpty()) {
             QTest::qWait(350);
             QVERIFY(root->grabWindow().save(shots+"/workbench.png"));
