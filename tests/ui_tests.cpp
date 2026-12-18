@@ -974,6 +974,26 @@ class StudioUi : public QObject {
         QVERIFY(d->dirty());
         QVERIFY(d->html().contains("<table"));
         const auto content = d->text();
+        const QString code = "#include <iostream>\nint main() {\n    std::cout << \"$foo_bar$\";\n}";
+        const auto raw = "<md>><code><loc_0><loc_0><loc_500><loc_500><_C++_>" + code + "</md>";
+        d->edit(raw);
+        QCOMPARE(d->text(), raw);
+        const auto preview = d->html();
+        QVERIFY(!preview.contains("loc_0"));
+        QVERIFY(preview.contains("<pre"));
+        QTextDocument decoded;
+        decoded.setHtml(preview);
+        QCOMPARE(decoded.toPlainText().trimmed(), code);
+        if (!shots.isEmpty()) {
+            QTest::qWait(200);
+            QVERIFY(root->grabWindow().save(shots+"/code.png"));
+        }
+        const auto markdown = tmp.filePath("code.md");
+        d->save(QUrl::fromLocalFile(markdown), "md", false, false, false);
+        QFile source(markdown);
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(source.readAll()).startsWith("```cpp\n" + code + "\n```\n"));
+        d->edit(content);
         auto *editor = findVisual(root->contentItem(), "ocrSource");
         QVERIFY(editor);
         for (QString mode : {"light", "dark"}) {

@@ -1,12 +1,15 @@
 #include "Documents.h"
 #include <QFontMetricsF>
+#include <QFontDatabase>
+#include <QTextBlock>
+#include <QTextCursor>
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QTextDocument>
 
 namespace {
-QString normalized(QString text) {
+QString normalizeTables(QString text) {
     // OTSL rows use cell tokens and <nl>. Keep the raw source untouched.
     static const QRegularExpression table(R"((?:<(?:fcel|ecel|lcel|ucel|xcel)>[^\n]*?<nl>\s*)+)");
     static const QRegularExpression cell(R"(<(?:fcel|ecel|lcel|ucel|xcel)>)");
@@ -31,20 +34,71 @@ QString normalized(QString text) {
     }
     return out + text.mid(last);
 }
+// OCR layout markers are metadata, not HTML. Only unwrap a complete OCR envelope.
+QString normalized(QString text) {
+    static const QRegularExpression envelope(R"(^\s*<md>>?([\s\S]*)</md>\s*$)");
+    const auto wrapped = envelope.match(text);
+    if (wrapped.hasMatch())
+        text = wrapped.captured(1);
+    static const QRegularExpression marker(
+        R"(<code>\s*(?:<loc_\d+>){4}\s*<_([\w+#. -]{1,48})_>)");
+    auto matches = marker.globalMatch(text);
+    QString out;
+    qsizetype last = 0;
+    while (matches.hasNext()) {
+        const auto block = matches.next();
+        if (block.capturedStart() < last)
+            continue;
+        out += normalizeTables(text.mid(last, block.capturedStart() - last));
+        const auto start = block.capturedEnd();
+        const auto next = matches.hasNext() ? matches.peekNext().capturedStart() : text.size();
+        const auto offset = QStringView(text).mid(start, next - start).indexOf(u"</code>");
+        auto end = offset < 0 ? next : start + offset;
+        const bool closed = offset >= 0;
+        auto code = text.mid(start, end - start);
+        if (code.startsWith("\r\n")) code.remove(0, 2);
+        else if (code.startsWith('\n')) code.remove(0, 1);
+        auto language = block.captured(1).trimmed().toLower();
+        if (language == "c++") language = "cpp";
+        if (language == "c#") language = "csharp";
+        // A literal Markdown fence inside source must not close our code block.
+        qsizetype longest = 2, run = 0;
+        for (auto c : std::as_const(code)) {
+            run = c == QChar(96) ? run + 1 : 0;
+            longest = qMax(longest, run);
+        }
+        const QString fence(longest + 1, QChar(96));
+        if (!out.isEmpty()) out += "\n\n";
+        out += fence + language + "\n" + code;
+        if (!code.endsWith('\n')) out += '\n';
+        out += fence + "\n\n";
+        last = closed ? end + 7 : end;
+    }
+    return out + normalizeTables(text.mid(last));
+}
 class SafeDocument : public QTextDocument {
     QVariant loadResource(int, const QUrl &) override { return {}; }
 };
 QString formatted(const QString &text, bool plain = false) {
     SafeDocument doc;
-    doc.setMarkdown(normalized(text), QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) |
+    doc.setMarkdown(text, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) |
                                           QTextDocument::MarkdownNoHTML);
     if (plain)
         return doc.toPlainText();
+    QTextCharFormat mono;
+    mono.setFontFamilies({QFontDatabase::systemFont(QFontDatabase::FixedFont).family()});
+    for (auto block = doc.begin(); block.isValid(); block = block.next()) {
+        if (!block.blockFormat().hasProperty(QTextFormat::BlockCodeFence))
+            continue;
+        QTextCursor cursor(block);
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        cursor.mergeCharFormat(mono);
+    }
     auto html = doc.toHtml();
     html.replace(QRegularExpression("<img\\b[^>]*>"), "[图片]");
     html.replace(QRegularExpression(R"( href="[^"]*")"), "");
     // Simple inline TeX; preserve unsupported commands verbatim.
-    static const QRegularExpression formula(R"(\${1,2}([^$<\n]+)\${1,2})");
+    static const QRegularExpression formula(R"(<pre\b[^>]*>[\s\S]*?</pre>(*SKIP)(*F)|\${1,2}([^$<\n]+)\${1,2})");
     auto matches = formula.globalMatch(html);
     QString out;
     qsizetype pos = 0;
@@ -116,7 +170,25 @@ bool office(QIODevice &out, QString text, bool word) {
         return QString("<w:p><w:r>") + (heading ? "<w:rPr><w:b/><w:sz w:val=\"30\"/></w:rPr>" : "") +
                "<w:t xml:space=\"preserve\">" + xml(t) + "</w:t></w:r></w:p>";
     };
-    for (auto line : normalized(text).split('\n')) {
+    QString fence;
+    static const QRegularExpression opening(R"(^(`{3,}|~{3,}))");
+    for (auto line : text.split('\n')) {
+        if (fence.isEmpty()) {
+            fence = opening.match(line).captured(1);
+            if (!fence.isEmpty()) {
+                if (word && inTable) body += "</w:tbl>";
+                inTable = false;
+                continue;
+            }
+        } else {
+            if (line.trimmed() == fence)
+                fence.clear();
+            else if (word)
+                body += paragraph(line, false);
+            else
+                body += "<row><c t=\"inlineStr\"><is><t xml:space=\"preserve\">" + xml(line) + "</t></is></c></row>";
+            continue;
+        }
         line = line.trimmed();
         if (line.contains('|') && !line.contains(QRegularExpression("[^ |:\\-]")))
             continue;
@@ -179,7 +251,7 @@ bool searchable(QIODevice &out, const QList<const ScanPage *> &pages, int dpi) {
                 return false;
         } else if (!pdf.newPage())
             return false;
-        const auto lines = formatted(page->text, true).split('\n', Qt::SkipEmptyParts);
+        const auto lines = formatted(normalized(page->text), true).split('\n', Qt::SkipEmptyParts);
         // Estimate line bands from ink density when the model supplies no boxes.
         const auto gray = image.convertToFormat(QImage::Format_Grayscale8);
         QList<QRect> bands;
@@ -227,7 +299,7 @@ bool searchable(QIODevice &out, const QList<const ScanPage *> &pages, int dpi) {
     return paint.end();
 }
 } // namespace
-QString Documents::html() const { return formatted(text()); }
+QString Documents::html() const { return formatted(normalized(text())); }
 QUrl Documents::destination(QString ext) const {
     auto folder =
         options.value("folder", QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
@@ -295,7 +367,7 @@ void Documents::save(QUrl target, QString ext, bool batch, bool split, bool over
         QList<const ScanPage *> group;
         for (auto i : it.value()) {
             group << &items[i];
-            parts << items[i].text;
+            if (ext != "pdf") parts << normalized(items[i].text);
         }
         const auto content = parts.join(options.value("merge").toBool() ? "\n" : "\n\n");
         QSaveFile file(it.key());
@@ -309,7 +381,7 @@ void Documents::save(QUrl target, QString ext, bool batch, bool split, bool over
         else {
             auto data = (ext == "html"  ? formatted(content)
                          : ext == "txt" ? formatted(content, true)
-                                        : normalized(content))
+                                        : content)
                             .toUtf8();
             ok = file.write(data) == data.size();
         }
