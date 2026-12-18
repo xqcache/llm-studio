@@ -165,6 +165,14 @@ ColumnLayout {
                     objectName: "chatPrompt"
                     Accessible.name: "消息"
                     Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            if (prompt.inputMethodComposing || (event.modifiers & Qt.ShiftModifier))
+                                return
+                            event.accepted = true
+                            if (!event.isAutoRepeat && sendButton.enabled)
+                                chat.submit()
+                            return
+                        }
                         if (event.matches(StandardKey.Paste))
                             event.accepted = inference.pasteImage()
                     }
@@ -209,10 +217,12 @@ ColumnLayout {
                     onClicked: inference.cancel()
                 }
                 Btn {
+                    id: sendButton
                     text: "发送"
+                    tip: "回车发送，Shift + 回车换行"
                     kind: "major"
                     enabled: inference.ready && !inference.generating &&
-                             (prompt.length > 0 || chat.attachment.toString() !== "")
+                             (prompt.text.trim().length > 0 || chat.attachment.toString() !== "")
                     onClicked: chat.submit()
                 }
             }

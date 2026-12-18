@@ -766,6 +766,40 @@ class StudioUi : public QObject {
         QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));
         QVERIFY(doc->toHtml().contains("<table"));
     }
+    void chatEnter() {
+        TestWindow view;
+        auto *root = view.window();
+        QVERIFY(root);
+        root->setProperty("page",9);
+        QTRY_VERIFY(root->findChild<QQuickItem *>("chatPrompt"));
+        auto *prompt = root->findChild<QQuickItem *>("chatPrompt");
+        auto *session = view.studio.chat();
+        prompt->forceActiveFocus();
+        prompt->setProperty("text","first");
+        prompt->setProperty("cursorPosition",5);
+        QTest::keyClick(root,Qt::Key_Return,Qt::ShiftModifier);
+        QCOMPARE(prompt->property("text").toString(),QString("first\n"));
+        session->setProperty("ready",false);
+        QTest::keyClick(root,Qt::Key_Return);
+        QCOMPARE(prompt->property("text").toString(),QString("first\n"));
+        session->setProperty("ready",true);
+        QInputMethodEvent preedit("ni",{});
+        QCoreApplication::sendEvent(prompt,&preedit);
+        QVERIFY(prompt->property("inputMethodComposing").toBool());
+        QTest::keyClick(root,Qt::Key_Return);
+        QVERIFY(!session->property("generating").toBool());
+        QInputMethodEvent commit;
+        commit.setCommitString("你");
+        QCoreApplication::sendEvent(prompt,&commit);
+        for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+            prompt->setProperty("text","hello");
+            session->setProperty("ready",true);
+            QTest::keyClick(root,key);
+            QVERIFY(session->property("generating").toBool());
+            QVERIFY(prompt->property("text").toString().isEmpty());
+            QVERIFY(QMetaObject::invokeMethod(session,"cancel"));
+        }
+    }
     void pasteIntoChat() {
         if (QGuiApplication::platformName() != "offscreen") QSKIP("Use only the isolated clipboard");
         TestWindow view;
