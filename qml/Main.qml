@@ -15,6 +15,8 @@ ApplicationWindow {
     flags: Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
     color: "#f5f7fb"
     property int page: 0
+    property bool showDrafts: false
+    onPageChanged: if (page !== 3) showDrafts = false
     readonly property string engineId: studio.profile.engine || studio.settings.defaultEngine || ""
     readonly property var engine: toolsManager.engines.find(item => item.id === engineId) || ({})
     readonly property var options: engineOptions.item

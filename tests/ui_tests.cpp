@@ -100,6 +100,66 @@ class StudioUi : public QObject {
         QVERIFY(write("config/settings.json", {{"models", path("models")}, {"reduceMotion", true}}));
     }
 
+    void draftComponents() {
+        const auto original = settings();
+        auto restore = qScopeGuard([&] {
+            write("config/settings.json", original);
+            QFile::remove(path("config/models.json"));
+        });
+        auto demo = original;
+        demo["active"] = "sample";
+        QVERIFY(write("config/settings.json",demo));
+        const QString folder = "_shared/DFlash2/Example-8B";
+        const auto base = path("models/" + folder);
+        QVERIFY(QDir().mkpath(base));
+        for (QString name : {"config.json", "model.safetensors"}) {
+            QFile file(base + "/" + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("{}");
+        }
+        Map model{{"id","sample"},{"family","Example-8B"},{"repo","example/Example-8B-GGUF"},
+                  {"quant","Q4_K_M"},{"files",List{}},{"draft",folder}};
+        QVERIFY(write("config/models.json",{{"models",List{model}}}));
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->resize(1060,710);
+        w->setProperty("page",3);
+        w->setProperty("showDrafts",true);
+        QTRY_VERIFY(findVisual(w->contentItem(),"bindDraft"));
+        auto *bind = findVisual(w->contentItem(),"bindDraft");
+        QVERIFY(!bind->isEnabled());
+        const auto shots = qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS");
+        if (!shots.isEmpty()) {
+            QTest::qWait(220);
+            QVERIFY(w->grabWindow().save(shots + "/drafts.png"));
+        }
+        view.library.bindDraft("sample",{});
+        QTRY_VERIFY(findVisual(w->contentItem(),"bindDraft") && findVisual(w->contentItem(),"bindDraft")->isEnabled());
+        view.library.bindDraft("sample",folder);
+        w->setProperty("page",1);
+        QTRY_VERIFY(findVisual(w->contentItem(),"draftEnabledSwitch"));
+        QTest::qWait(230);
+        auto *toggle = findVisual(w->contentItem(),"draftEnabledSwitch");
+        QVERIFY(toggle->isVisible() && toggle->isEnabled());
+        if (!shots.isEmpty()) QVERIFY(w->grabWindow().save(shots + "/splashparams.png"));
+        QTest::mouseClick(w,Qt::LeftButton,Qt::NoModifier,toggle->mapToScene(toggle->boundingRect().center()).toPoint());
+        QTRY_VERIFY(w->property("dirty").toBool());
+        QVERIFY(!w->property("draft").toMap().value("draftEnabled",true).toBool());
+        QVERIFY(QDir().mkpath(path("config/profiles")));
+        QVERIFY(view.studio.save(w->property("draft").toMap()));
+        QVERIFY(!profile(model).value("draftEnabled", true).toBool());
+        QVERIFY(QFile::remove(base + "/model.safetensors"));
+        QSignalSpy messages(&view.studio,&Studio::message);
+        auto incomplete = profile(model);
+        incomplete["draftEnabled"] = true;
+        incomplete["engine"] = "splash";
+        view.studio.launch(incomplete);
+        QVERIFY(!messages.isEmpty() && messages.last().first().toString().contains("DFlash2"));
+        QVERIFY(!profile(model).value("draftEnabled",true).toBool());
+        QVERIFY(QFile::remove(path("config/profiles/sample.json")));
+    }
+
     void genericDownloadPreview() {
         const auto original = settings();
         auto restore = qScopeGuard([&] { write("config/settings.json", original); });

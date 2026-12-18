@@ -238,7 +238,7 @@ def command():
         args += ["--mmproj",str(projection)]
     else:
         args.append("--language-only")
-    if model.get("draft"):
+    if model.get("draft") and options.get("draftEnabled", True):
         draft = model["draft"]
         for f in ("config.json","model.safetensors"):
             file(draft + "/" + f)

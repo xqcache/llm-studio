@@ -5,6 +5,70 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
+    void draftComponents() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
+        for (QString d : {"run", "config/profiles", "models", "cache/downloads"})
+            QVERIFY(QDir().mkpath(path(d)));
+        QVERIFY(write("config/settings.json", {{"models",path("models")},{"active","first"}}));
+        List models{Map{{"repo","demo/model"},{"id","first"},{"quant","Q4"}},
+                    Map{{"repo","demo/model"},{"id","second"},{"quant","Q8"}}};
+        QVERIFY(write("config/models.json",{{"models",models}}));
+        Library lib;
+        const QString repo = "example/test-DFlash2";
+        Map metadata{{"id",repo},{"sha",QString(40,'c')}};
+        QVERIFY(Library::draftPackage(metadata,repo).isEmpty());
+        const QByteArray config = "{}";
+        const auto blob = QCryptographicHash::hash(QByteArray("blob 2") + '\0' + config,QCryptographicHash::Sha1).toHex();
+        metadata["siblings"] = List{Map{{"rfilename","config.json"},{"size",2},{"blobId",QString::fromLatin1(blob)}},
+                                    Map{{"rfilename","model.safetensors"},{"size",4},{"lfs",Map{{"sha256",digest("demo")}}}}};
+        const auto pkg = Library::draftPackage(metadata,repo);
+        QVERIFY(!pkg.isEmpty());
+        const auto folder = pkg.value("folder").toString();
+        metadata["sha"] = QString(40,'d');
+        QVERIFY(Library::draftPackage(metadata,repo).value("folder") != folder);
+        QVERIFY(Library::draftPackage(metadata,repo,"_shared/DFlash2/../test").isEmpty());
+        for (const auto &v : pkg.value("files").toList()) {
+            const auto url = v.toMap().value("url").toString();
+            QFile f(path("cache/downloads/" + digest(url) + ".part"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(url.endsWith("json") ? config : QByteArray("demo"));
+        }
+        lib.transfer.begin({{"id","draft-demo"},{"componentOnly",true},{"draftPackage",pkg}},pkg.value("files").toList());
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.transfer.busy(),5000);
+        QCOMPARE(lib.models(),models);
+        QCOMPARE(settings()["active"].toString(),"first");
+        QVERIFY(Library::draftReady(folder));
+        QVERIFY(!Library::draftReady("../models/" + folder));
+        QCOMPARE(lib.drafts().size(),1);
+        const auto record = Registry::defaultTool().record();
+        QVERIFY(QDir().mkpath(QFileInfo(path(record)).absolutePath()));
+        QVERIFY(write(record,{{"key","first"}}));
+        lib.bindDraft("first",folder);
+        QVERIFY(!lib.find("first").contains("draft"));
+        QVERIFY(QFile::remove(path(record)));
+        lib.bindDraft("first",folder);
+        lib.bindDraft("second",folder);
+        QCOMPARE(lib.drafts().first().toMap()["references"].toStringList().size(),2);
+        lib.bindDraft("first",{});
+        lib.removeDraft(folder);
+        QVERIFY(Library::draftReady(folder));
+        QCOMPARE(lib.find("second")["draft"].toString(),folder);
+        QSignalSpy messages(&lib,&Library::message);
+        lib.verifyDraft(folder);
+        QTRY_VERIFY(!messages.isEmpty());
+        QVERIFY(messages.last().first().toString().contains("通过"));
+        QFile f(path("models/" + folder + "/model.safetensors"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("oops");
+        f.close();
+        messages.clear();
+        lib.verifyDraft(folder);
+        QTRY_VERIFY(!messages.isEmpty());
+        QVERIFY(messages.last().first().toString().contains("不一致"));
+    }
+
     void downloadWhileRunning_data() {
         QTest::addColumn<QString>("repo");
         QTest::addColumn<int>("projection");

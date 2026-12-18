@@ -13,7 +13,17 @@ ColumnLayout {
     property bool inUse: !win.off && item.id === studio.current.id
     property bool openActions: !transfer.status.id && !library.busy && win.canModify
     RowLayout {
+        Segment {
+            objectName: "libraryTabs"
+            visible: !win.windows
+            Layout.preferredWidth: 210
+            labels: ["主模型", "模型组件"]
+            selected: win.showDrafts ? 1 : 0
+            onPick: pos => win.showDrafts = pos === 1
+        }
+        Item { visible: win.showDrafts; Layout.fillWidth: true }
         Field {
+            visible: !win.showDrafts
             id: keyword
             Layout.fillWidth: true
             placeholderText: "搜索本地模型、作者或量化版本"
@@ -24,7 +34,15 @@ ColumnLayout {
             onClicked: studio.reveal("models")
         }
     }
+    Loader {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: active
+        active: win.showDrafts && !win.windows
+        source: "DraftComponents.qml"
+    }
     RowLayout {
+        visible: !win.showDrafts
         Layout.fillWidth: true
         Layout.fillHeight: true
         spacing: win.gap

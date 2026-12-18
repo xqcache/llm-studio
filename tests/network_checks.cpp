@@ -46,6 +46,21 @@ class NetworkChecks : public QObject {
         qInfo() << spy.first() << e["url"];
         QVERIFY(e["sha256"].toString().size() == 64);
     }
+    void draftMetadata() {
+        Library lib;
+        QSignalSpy results(&lib,&Library::draftResults);
+        QSignalSpy errors(&lib,&Library::message);
+        lib.searchDrafts("Qwen4");
+        QTRY_VERIFY_WITH_TIMEOUT(results.count() || errors.count(),27000);
+        QCOMPARE(results.size(),1);
+        const auto repo = lib.suggestedDraft("Qwen4-35B-A3B");
+        QVERIFY(results.first().first().toStringList().contains(repo));
+        lib.inspectDraft(repo);
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.draftPreview().isEmpty() || errors.count(),27000);
+        QCOMPARE(lib.draftPreview().value("repo").toString(),repo);
+        QCOMPARE(lib.draftPreview().value("files").toList().size(),2);
+        QVERIFY(!lib.transfer.busy());
+    }
     void xiaomiMetadata() {
         Library lib;
         QSignalSpy result(&lib, &Library::showVariants);

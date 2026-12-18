@@ -71,6 +71,28 @@ if __name__ == '__main__':
             self.call("stop",check=False)
         self.temp.cleanup()
 
+    def test_draft_switch(self):
+        registry = "config/models.json"
+        models = json.loads((self.base/registry).read_text())
+        folder = "_shared/DFlash2/demo"
+        models["models"][0]["draft"] = folder
+        self.save(registry, models)
+        directory = self.base/"models"/folder
+        directory.mkdir(parents=True)
+        for name in ("model.safetensors", "config.json"):
+            (directory/name).write_bytes(b"{}")
+        args = json.loads(self.call("check").stdout)
+        self.assertEqual(args[args.index("--draft-model")+1], str(directory.resolve()))
+        key = "config/profiles/test.json"
+        profile = json.loads((self.base/key).read_text())
+        profile["draftEnabled"] = False
+        self.save(key, profile)
+        (directory/"model.safetensors").unlink()
+        self.assertNotIn("--draft-model", json.loads(self.call("check").stdout))
+        profile["draftEnabled"] = True
+        self.save(key, profile)
+        self.assertNotEqual(self.call("check", check=False).returncode, 0)
+
     def test_cache_options(self):
         name = "config/profiles/test.json"
         profile = json.loads((self.base/name).read_text())

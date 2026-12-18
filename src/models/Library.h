@@ -8,7 +8,21 @@ class Library : public QObject {
     Q_PROPERTY(QString notice MEMBER notice NOTIFY noticeChanged)
     Q_PROPERTY(bool busy MEMBER waiting NOTIFY noticeChanged)
     Q_PROPERTY(QVariantMap updates MEMBER updates NOTIFY changed)
+    Q_PROPERTY(QVariantList drafts READ drafts NOTIFY draftsChanged)
+    Q_PROPERTY(QVariantMap draftPreview READ draftPreview NOTIFY draftsChanged)
   public:
+    QVariantList drafts() const;
+    QVariantMap draftPreview() const { return preview; }
+    Q_INVOKABLE void inspectDraft(QString repo);
+    Q_INVOKABLE void searchDrafts(QString query);
+    Q_INVOKABLE void installDraft();
+    Q_INVOKABLE void verifyDraft(QString folder);
+    Q_INVOKABLE void bindDraft(QString id, QString folder);
+    Q_INVOKABLE void removeDraft(QString folder);
+    Q_INVOKABLE void refreshDrafts() { emit draftsChanged(); }
+    Q_INVOKABLE QString suggestedDraft(QString family) const;
+    static QVariantMap draftPackage(const QVariantMap &metadata, const QString &repo, QString folder = {});
+    static bool draftReady(const QString &folder);
     explicit Library(QObject *p = nullptr);
     QVariantList models() const { return external + items; }
     QVariantMap find(const QString &id) const;
@@ -24,6 +38,8 @@ class Library : public QObject {
   signals:
     void message(QString text);
     void changed();
+    void draftsChanged();
+    void draftResults(QStringList repos);
     void searchChanged();
     void variantsChanged();
     void noticeChanged();
@@ -32,7 +48,7 @@ class Library : public QObject {
   private:
     QNetworkAccessManager net;
     QVariantList external, items, hits, options;
-    QVariantMap updates;
+    QVariantMap updates, preview;
     QString notice;
     bool waiting = false;
     void note(QString s, bool pending = false);

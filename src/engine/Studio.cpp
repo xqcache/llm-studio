@@ -18,6 +18,7 @@ static QString llamaFile(const Map &model) {
 }
 Map Studio::profiles() const {
     auto splash = profile(current);
+    if (!splash.contains("draftEnabled")) splash["draftEnabled"] = true;
     bool vision = false;
     for (auto file : current.value("files").toList())
         vision |= file.toMap().value("role") == "vision";
@@ -275,6 +276,12 @@ bool Studio::save(Map draft) {
     return true;
 }
 void Studio::launch(Map draft) {
+    const auto folder = current.value("draft").toString();
+    if (engine && engine->id == "splash" && !folder.isEmpty() && draft.value("draftEnabled",true).toBool() &&
+        !Library::draftReady(folder)) {
+        emit message("DFlash2 组件不完整，请修复组件或关闭推测解码");
+        return;
+    }
     if (!engine || draft.value("engine") != engine->id || !save(draft))
         return;
     if (state == "off")
@@ -294,6 +301,14 @@ void Studio::choose(QString id) {
         return;
     }
     bool restart = state != "off";
+    if (restart && engine && engine->id == "splash") {
+        const auto target = library->find(id);
+        const auto folder = target.value("draft").toString();
+        if (!folder.isEmpty() && profile(target).value("draftEnabled",true).toBool() && !Library::draftReady(folder)) {
+            emit message("目标模型的 DFlash2 组件不完整，已取消切换");
+            return;
+        }
+    }
     auto select = [this, id, restart] {
         {
             Guard g;

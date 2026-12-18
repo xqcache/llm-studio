@@ -6,7 +6,7 @@ QtObject {
     readonly property bool sparse: q4 || studio.current.family === "Qwen3.8-Flash-Next"
     readonly property bool experts: !["Qwen3.8-27B", "Flint"].includes(studio.current.family)
     readonly property bool vision: (studio.current.files || []).some(f => f.role === "vision")
-    readonly property string hint: "仅监听 127.0.0.1。" + (studio.current.draft ? "DFlash2 使用当前模型对应的草稿权重。" : "")
+    readonly property string hint: "仅监听 127.0.0.1。" + (studio.current.draft && win.draft.draftEnabled !== false ? "草稿模型：" + (library.drafts.find(d => d.folder === studio.current.draft)?.name || studio.current.draft) : "")
     readonly property var quickFields: ["vision", "kvFormat", "expertMemory", "sparseKvMemory", "idleRelease"].filter(k => k === "sparseKvMemory" || supported(k))
     readonly property var memoryFields: ["kvFormat", "sparseKvMemory", "expertMemory", "pleMemory", "persistentCache"].filter(k => k === "sparseKvMemory" || supported(k))
     readonly property var serviceFields: ["maxConcurrentRequests", "verifyRows", "vision", "idleRelease", "offline", "replyLimit", "temperature"].filter(k => k === "sparseKvMemory" || supported(k))
@@ -16,7 +16,7 @@ QtObject {
         if (key === "expertMemory")
             return experts;
         if (key === "verifyRows")
-            return !!studio.current.draft;
+            return !!studio.current.draft && win.draft.draftEnabled !== false;
         if (key === "vision")
             return vision;
         return true;

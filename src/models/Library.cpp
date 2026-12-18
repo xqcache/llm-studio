@@ -86,6 +86,7 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
         if (!backend.entry.isEmpty() && find(idOf(backend.entry)).isEmpty())
             external << backend.entry;
 #endif
+    connect(this, &Library::changed, this, &Library::draftsChanged);
     connect(&transfer, &Transfer::validated, this, &Library::commit);
     connect(&transfer, &Transfer::message, this, &Library::message);
     hits = read("cache/metadata/results.json").value("results").toList();
@@ -424,51 +425,41 @@ void Library::prepare(Map m) {
 }
 void Library::fetchDraft(Map m, List files) {
     const auto folder = m["draft"].toString();
-    if (QFileInfo(root() + "/" + folder + "/model.safetensors").size() > 0 &&
-        QFileInfo(root() + "/" + folder + "/config.json").size() > 0) {
+    if (draftReady(folder)) {
         transfer.begin(m, files);
         return;
     }
-    QString repo = "incoai/" + m["family"].toString() + "-DFlash2";
-    if (m["family"] == "Qwen3.5-122B-A10B")
-        repo = "incoai/Ornith-1.5-122B-DFlash2";
+    const auto repo = suggestedDraft(m["family"].toString());
+    if (!safeRepo(repo)) {
+        emit message("请在模型组件中指定草稿模型仓库");
+        return;
+    }
     get("/" + repo + "?blobs=true", [this, m, files, folder, repo](QJsonDocument d) mutable {
-        auto meta = d.object();
-        auto rev = meta["sha"].toString();
-        if (meta["id"] != repo || !QRegularExpression("^[a-f0-9]{40}$").match(rev).hasMatch()) {
-            emit message("缺少对应的 DFlash2 仓库");
+        const auto package = draftPackage(d.object().toVariantMap(), repo, folder);
+        for (const auto &v : drafts()) {
+            const auto local = v.toMap();
+            if (!package.isEmpty() && local.value("ready").toBool() && local.value("repo") == repo &&
+                local.value("revision") == package.value("revision")) {
+                m["draft"] = local.value("folder");
+                transfer.begin(m, files);
+                return;
+            }
+        }
+        if (package.isEmpty() || !under(root(), folder) || QFileInfo::exists(root() + "/" + folder + "/config.json")
+            || QFileInfo::exists(root() + "/" + folder + "/model.safetensors")) {
+            emit message("草稿模型不完整，请检查组件或取消附带 DFlash2");
             return;
         }
-        QSet<QString> missing{"config.json", "model.safetensors"};
-        for (auto v : meta["siblings"].toArray()) {
-            const auto obj = v.toObject();
-            const auto name = obj["rfilename"].toString();
-            if (!missing.contains(name))
-                continue;
-            QString hash = obj["lfs"].toObject()["sha256"].toString(), git = obj["blobId"].toString();
-            if (hash.size() != 64 && (name != "config.json" || git.size() != 40))
-                continue;
-            QString rel = folder + "/" + name;
-            if (!under(root(), rel) || QFileInfo::exists(root() + "/" + rel) || obj["size"].toInteger() <= 0)
-                continue;
-            files << Map{{"path", rel},
-                         {"size", obj["size"].toInteger()},
-                         {"sha256", hash},
-                         {"gitBlob", hash.isEmpty() ? git : QString()},
-                         {"url", mirror + repo + "/resolve/" + rev + "/" + name}};
-            missing.remove(name);
-        }
-        if (!missing.isEmpty()) {
-            emit message("草稿模型不完整，请核对 " + folder);
-            return;
-        }
-        transfer.begin(m, files);
+        m["draftPackage"] = package;
+        transfer.begin(m, files + package.value("files").toList());
     });
 }
 void Library::commit(Map m, List staged) {
     Guard g;
     const auto id = idOf(m);
-    if (!g.locked || restricted(id)) {
+    const bool standalone = m.value("componentOnly").toBool();
+    const auto package = m.take("draftPackage").toMap();
+    if (!g.locked || (!standalone && restricted(id))) {
         transfer.complete(false, "模型正在使用，停止后重试");
         return;
     }
@@ -519,9 +510,33 @@ void Library::commit(Map m, List staged) {
         }
         installed << dest;
     }
+    QString manifest;
+    if (!package.isEmpty()) {
+        const auto relative = package.value("folder").toString() + "/studio-draft.json";
+        manifest = dir + "/" + relative;
+        QFile out(manifest);
+        const auto bytes = QJsonDocument::fromVariant(package).toJson();
+        if (!under(dir, relative) || !out.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            rollback();
+            return;
+        }
+        if (out.write(bytes) != bytes.size() || !out.flush()) {
+            out.remove();
+            rollback();
+            return;
+        }
+        out.close();
+    }
+    if (standalone) {
+        preview.clear();
+        transfer.complete(true);
+        emit draftsChanged();
+        return;
+    }
     auto prefs = settings();
     if (!previous.publish() || !write("config/profiles/" + id + ".json", profile(m)) ||
         !write("config/models.json", {{"models", next}})) {
+        if (!manifest.isEmpty()) QFile::remove(manifest);
         rollback();
         return;
     }

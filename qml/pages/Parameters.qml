@@ -103,8 +103,25 @@ ColumnLayout {
                         visible: form.index === 0 && !!win.options?.memoryHint
                         text: win.options?.memoryHint || ""
                     }
+                    RowLayout {
+                        visible: form.index === 1 && win.engineId === "splash"
+                        Option {
+                            objectName: form.index === 1 ? "draftEnabled" : ""
+                            Layout.fillWidth: true
+                            enabled: !!studio.current.draft
+                            toggle: true
+                            label: "DFlash2 推测解码"
+                            value: !!studio.current.draft && win.draft.draftEnabled !== false
+                            onEdited: v => win.edit("draftEnabled", v)
+                        }
+                        Btn {
+                            text: studio.current.draft ? "管理组件" : "关联组件"
+                            kind: "link"
+                            onClicked: { win.showDrafts = true; win.page = 3; }
+                        }
+                    }
                     Hint {
-                        visible: form.index === 1 && !!win.options?.diskCache
+                        visible: form.index === 1 && !!win.options?.diskCache && !win.compact
                         text: "容量过低或写入额度耗尽可能缩短可用上下文。持久化开关控制重启后是否保留缓存。"
                     }
                     Hint {
