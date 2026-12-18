@@ -17,9 +17,11 @@ jobs:
         include:
           - os: macos-latest
             arch: clang_64
+            qt: 6.12.1
             label: macOS-arm64
           - os: windows-2022
             arch: win64_msvc2022_64
+            qt: 6.8.3
             label: Windows-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
@@ -29,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: ${{ matrix.qt }}
           arch: ${{ matrix.arch }}
           modules: qtpdf qtimageformats
           cache: true
@@ -43,7 +45,7 @@ jobs:
           for license in LGPL-3.0-only GPL-3.0-only; do
             curl -fsSL --retry 3 "https://raw.githubusercontent.com/qt/qtbase/v6.8.3/LICENSES/$license.txt" -o "portable/licenses/$license.txt"
           done
-          echo 'Qt 6.8.3, Copyright The Qt Company Ltd. and other contributors. Dynamically linked under LGPLv3. Sources: https://download.qt.io/archive/qt/6.8/6.8.3/submodules/ Third-party notices: https://doc.qt.io/qt-6.8/licenses-used-in-qt.html' > portable/licenses/Qt.txt
+          echo 'Qt ${{ matrix.qt }}, Copyright The Qt Company Ltd. and other contributors. Dynamically linked under LGPLv3. Sources: https://download.qt.io/archive/qt/ Third-party notices: https://doc.qt.io/qt-6/licenses-used-in-qt.html' > portable/licenses/Qt.txt
       - name: Build, sign and verify macOS bundle
         if: runner.os == 'macOS'
         run: |
