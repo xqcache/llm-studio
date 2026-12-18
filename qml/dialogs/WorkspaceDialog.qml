@@ -25,7 +25,7 @@ Popup {
         open()
     }
     function apply(migrate) {
-        if (toolsManager.busy || transfer.status.id) {
+        if (toolsManager.busy || transfer.tasks.length) {
             error = "请先完成下载或安装任务"
             return
         }

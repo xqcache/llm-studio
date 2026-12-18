@@ -32,7 +32,7 @@ Popup {
                 Layout.preferredHeight: 36
                 model: toolsManager.engines.map(t => t.name)
                 currentIndex: box.row
-                enabled: !toolsManager.busy
+                enabled: !box.item.active
                 onActivated: index => box.show(index)
             }
             ChoiceBox {
@@ -40,7 +40,7 @@ Popup {
                 Layout.preferredHeight: 36
                 model: box.item.choices || []
                 currentIndex: box.item.choice || 0
-                enabled: !toolsManager.busy && !box.item.custom
+                enabled: !box.item.active && !box.item.custom
                 onActivated: index => {
                     toolsManager.variant(box.row, index);
                     toolsManager.check(box.row);
@@ -53,8 +53,8 @@ Popup {
         }
         LabelText {
             Layout.fillWidth: true
-            text: toolsManager.busy ? toolsManager.status : box.item.custom ? (box.item.hint || "自定义路径由本机管理。") :
-                  box.item.packages ? box.item.packages.map(p => p.name).join("\n") : toolsManager.status
+            text: box.item.active ? box.item.task?.status || "" : box.item.custom ? (box.item.hint || "自定义路径由本机管理。") :
+                  box.item.packages ? box.item.packages.map(p => p.name).join("\n") : box.item.task?.status || ""
             wrapMode: Text.WrapAnywhere
             color: "#52637b"
             font.pixelSize: 13
@@ -69,7 +69,7 @@ Popup {
             Btn { text: "取消"; onClicked: box.close() }
             Btn {
                 text: "重新检查"
-                enabled: !toolsManager.busy && !box.item.custom
+                enabled: !box.item.active && !box.item.custom
                 onClicked: toolsManager.check(box.row)
             }
             Btn {

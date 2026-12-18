@@ -5,6 +5,47 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
+    void parallelDownloads() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
+        for (auto sub : {"cache/downloads","config/profiles","models","run/studio-windows"})
+            QVERIFY(QDir().mkpath(path(sub)));
+        QVERIFY(write("config/settings.json",{{"models",path("models")},{"modelRepositoryProxy",false}}));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        Library lib;
+        auto enqueue = [&](const QString &id) {
+            Map f{{"url",QString("http://127.0.0.1:%1/").arg(server.serverPort())+id},
+                  {"path","demo/"+id+"/file.gguf"},{"role","weight"},{"size",4},{"sha256",digest("test")}};
+            lib.enqueue({{"id",id},{"repo","demo/"+id},{"files",List{f}}},{f});
+        };
+        enqueue("one");
+        enqueue("two");
+        enqueue("two");
+        QCOMPARE(lib.transfer.tasks().size(),2);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *first = server.nextPendingConnection();
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *second = server.nextPendingConnection();
+        QTRY_VERIFY(first->bytesAvailable() && second->bytesAvailable());
+        if (first->peek(64).contains("/two")) std::swap(first,second);
+        lib.transfer.pause();
+        QCOMPARE(lib.transfer.status()["phase"].toString(),"已暂停");
+        second->write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest");
+        second->disconnectFromHost();
+        QTRY_VERIFY(!lib.find("two").isEmpty());
+        QCOMPARE(lib.transfer.tasks().size(),1);
+        enqueue("three");
+        lib.transfer.cancel();
+        QVERIFY(lib.transfer.busy());
+        QCOMPARE(lib.transfer.tasks().size(),1);
+        auto *third = lib.transfer.tasks().first().value<Transfer *>();
+        QCOMPARE(third->modelId(),"three");
+        third->cancel();
+        QVERIFY(!lib.transfer.busy());
+        QVERIFY(!lib.find("two").isEmpty());
+    }
     void draftMatching() {
         const QString repo = "incoai/Example-8B-DFlash2";
         const List files{Map{{"rfilename","config.json"}},Map{{"rfilename","model.safetensors"}}};

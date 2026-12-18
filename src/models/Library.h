@@ -82,7 +82,8 @@ class Library : public QObject {
     bool waiting = false;
     void note(QString s, bool pending = false);
     void get(QString url, std::function<void(QJsonDocument)> done);
-    void commit(QVariantMap m, QVariantList files);
+    void enqueue(QVariantMap model, QVariantList files);
+    void commit(Transfer &task, QVariantMap m, QVariantList files, int retries = 480);
     void prepare(QVariantMap m);
     bool registered(const QString &relative, QString except = {}) const;
     void fetchDraft(QVariantMap m, QVariantList files);

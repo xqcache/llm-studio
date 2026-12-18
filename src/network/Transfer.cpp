@@ -2,6 +2,22 @@
 #include <QtConcurrent>
 using namespace Data;
 Transfer::Transfer(QObject *p) : QObject(p) {}
+List Transfer::tasks() const {
+    List result;
+    if (!job.isEmpty()) result << QVariant::fromValue(const_cast<Transfer *>(this));
+    for (auto *t : others) result << QVariant::fromValue(t);
+    return result;
+}
+bool Transfer::contains(const QString &id) const {
+    if (!job.isEmpty() && modelId() == id) return true;
+    for (auto *t : others)
+        if (t->modelId() == id) return true;
+    return false;
+}
+void Transfer::interruptAll() {
+    interruptForExit();
+    for (auto *t : others) t->interruptForExit();
+}
 Map Transfer::status() const {
     auto size = done + (index < parts.size() ? QFileInfo(parts[index].toMap()["tmp"].toString()).size() : 0);
     return {{"name", job.value("repo")},
@@ -65,7 +81,7 @@ void Transfer::interruptForExit() {
 }
 
 void Transfer::cancel() {
-    if (phase == "校验中" || !busy())
+    if (phase == "校验中" || phase == "安装中" || job.isEmpty())
         return;
     detach();
     for (auto v : parts)

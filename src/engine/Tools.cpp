@@ -14,7 +14,21 @@ static const QMap<QString, QStringList> labels{{"atomic", {"r5 · CUDA 13", "最
 static QString installedVersion(const QString &id) {
     return read(id + "/release.json")["version"].toString();
 }
-Tools::Tools(QObject *p) : QObject(p) {}
+Tools::Tools(QObject *p, int row) : QObject(p), workerRow(row) {
+    connect(this, &Tools::changed, this, &Tools::progressChanged);
+}
+Tools::Tools(QObject *p) : QObject(p) {
+    for (int i = 0; i < specs.size(); ++i) {
+        auto *worker = new Tools(this, i);
+        workers << worker;
+        connect(worker, &Tools::message, this, &Tools::message);
+        connect(worker, &Tools::changed, this, [this, worker] {
+            busy = std::any_of(workers.cbegin(), workers.cend(), [](Tools *w) { return w->busy; });
+            status = worker->status;
+            emit changed();
+        });
+    }
+}
 QString Tools::platform() const {
 #ifdef Q_OS_WIN
     return "GitHub Releases  ·  Windows x64";
@@ -29,7 +43,9 @@ List Tools::engines() const {
     const auto backends = LocalBackend::configured();
 #endif
     for (const auto &spec : specs) {
-        auto m = releases.value(spec.id);
+        auto *task = workers.isEmpty() ? const_cast<Tools *>(this) : workers.at(l.size());
+        auto m = task->releases.value(spec.id);
+        m["task"] = QVariant::fromValue(task);
         m["name"] = spec.display;
         m["id"] = spec.id;
         m["directory"] = path(spec.directory());
@@ -38,8 +54,8 @@ List Tools::engines() const {
 #ifdef Q_OS_WIN
         const auto dir = spec.directory();
         m["choices"] = labels.value(spec.id);
-        m["choice"] = variants.value(spec.id);
-        m["active"] = activeRow == l.size();
+        m["choice"] = task->variants.value(spec.id);
+        m["active"] = task->activeRow == l.size();
         m["current"] = read(dir + "/studio-release.json").value("version");
         m["backup"] = read("run/backups/" + spec.id + "/studio-release.json").value("version");
         m["available"] = !m.value("version").toString().isEmpty() && m["version"] != m["current"];
@@ -62,7 +78,7 @@ List Tools::engines() const {
         const bool llama = spec.id == "llama";
         m["choices"] = QStringList{llama ? "Metal / CPU · ARM64" : "Apple Silicon"};
         m["choice"] = 0;
-        m["active"] = activeRow == l.size();
+        m["active"] = task->activeRow == l.size();
         m["custom"] = QFileInfo::exists(path(spec.directory())) && (current.isEmpty() ||
                       (llama && read(spec.directory() + "/release.json").value("tool") != "llama"));
         if (!current.isEmpty()) m["modelEntry"] = QVariantMap{{"id",spec.id}};
@@ -79,6 +95,11 @@ List Tools::engines() const {
     return l;
 }
 void Tools::interruptForExit() {
+    if (!workers.isEmpty()) {
+        for (auto *task : workers) task->interruptForExit();
+        return;
+    }
+    if (archive) return cancel();
     if (!busy)
         return;
 #ifdef Q_OS_WIN
@@ -96,6 +117,9 @@ void Tools::interruptForExit() {
 }
 
 void Tools::finish(QString msg) {
+    stopReply();
+    archive.reset();
+    paused = false;
     activeRow = -1;
 #ifdef Q_OS_WIN
     installer.clear();
@@ -112,6 +136,9 @@ void Tools::finish(QString msg) {
     emit message(msg);
 }
 void Tools::notes(int row) {
+    if (row < 0 || row >= specs.size()) return;
+    if (!workers.isEmpty()) return workers.at(row)->notes(row);
+    if (row != workerRow) return;
     if (row < 0 || row >= specs.size())
         return;
     auto s = specs[row];
@@ -119,6 +146,9 @@ void Tools::notes(int row) {
     QDesktopServices::openUrl(QUrl(s.release + (ver.isEmpty() ? "" : "tag/" + ver)));
 }
 void Tools::check(int row) {
+    if (row < 0 || row >= specs.size()) return;
+    if (!workers.isEmpty()) return workers.at(row)->check(row);
+    if (row != workerRow) return;
     if (busy || row < 0 || row >= specs.size())
         return;
     auto spec = specs[row];
@@ -227,6 +257,9 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
     });
 }
 void Tools::install(int row, bool rollback) {
+    if (row < 0 || row >= specs.size()) return;
+    if (!workers.isEmpty()) return workers.at(row)->install(row, rollback);
+    if (row != workerRow) return;
     if (busy || row < 0 || row >= specs.size())
         return;
     if (QFileInfo::exists(path(specs[row].record()))) {
@@ -252,43 +285,117 @@ void Tools::install(int row, bool rollback) {
         stage(spec, "", true);
         return;
     }
-    auto *f = new QTemporaryFile(path("cache/downloads/" + spec.id + "-XXXXXX"), this);
-    if (!f->open()) {
-        finish(f->errorString());
-        f->deleteLater();
+    download(QUrl(meta["url"].toString()));
+}
+void Tools::stopReply() {
+    if (!payload) return;
+    payload->disconnect(this);
+    payload->abort();
+    payload->deleteLater();
+    payload.clear();
+}
+void Tools::pause() {
+    if (!archive || paused) return;
+    stopReply();
+    bytes = archive->size();
+    paused = true;
+    status = "已暂停";
+    emit changed();
+}
+void Tools::resume() {
+    if (archive && paused) requestPackage();
+}
+void Tools::cancel() {
+    if (!archive) return;
+    stopReply();
+    archive.reset();
+#ifdef Q_OS_WIN
+    helperError = "已取消下载";
+    installer->kill();
+#else
+    finish("已取消下载");
+#endif
+}
+void Tools::downloadError(QString error) {
+    stopReply();
+    if (archive) {
+        paused = true;
+        status = error;
+        emit changed();
+        emit message(error);
         return;
     }
-    if (!configureNetwork(net, Source::Tools, QUrl(meta["url"].toString()))) {
-        f->deleteLater();
-        finish("下载地址未检测到系统代理");
-        return;
-    }
-    QNetworkRequest req{QUrl(meta["url"].toString())};
+#ifdef Q_OS_WIN
+    helperError = error;
+    installer->kill();
+#else
+    finish(error);
+#endif
+}
+void Tools::download(QUrl url) {
+    source = url;
+    auto tmp = std::make_unique<QTemporaryFile>(path("cache/downloads/tool-XXXXXX"));
+    if (!tmp->open()) return downloadError(tmp->errorString());
+    archive = std::move(tmp);
+    total = bytes = 0;
+    requestPackage();
+}
+void Tools::requestPackage() {
+    if (!configureNetwork(net, Source::Tools, source))
+        return downloadError("未检测到系统代理，请设置代理或关闭推理工具代理后继续");
+    const qint64 offset = archive->size();
+    QNetworkRequest req(source);
+    req.setRawHeader("Accept-Encoding", "identity");
+    if (offset) req.setRawHeader("Range", "bytes=" + QByteArray::number(offset) + "-");
     req.setTransferTimeout(45000);
     auto *r = net.get(req);
+    payload = r;
     r->setReadBufferSize(4 * 1024 * 1024);
-    connect(r, &QNetworkReply::downloadProgress, this, [this](qint64 n, qint64 size) {
-        bytes = n;
-        total = size;
-        emit changed();
-    });
-    connect(r, &QNetworkReply::readyRead, this, [f, r] {
-        auto data = r->readAll();
-        if (f->size() > 4LL * 1024 * 1024 * 1024 || f->write(data) != data.size())
-            r->abort();
-    });
-    connect(r, &QNetworkReply::finished, this, [=, this] {
-        r->deleteLater();
-        f->close();
-        if (r->error() != QNetworkReply::NoError) {
-            f->deleteLater();
-            finish(r->errorString());
-            return;
+    paused = false;
+    status = "正在下载官方安装包";
+    connect(r, &QNetworkReply::readyRead, this, [this,r,offset] {
+        const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (code != 200 && code != 206) { r->readAll(); return; }
+        if (!r->property("started").toBool()) {
+            r->setProperty("started",true);
+            if (code == 206 && !r->rawHeader("Content-Range").startsWith("bytes " + QByteArray::number(offset) + "-"))
+                return downloadError("服务器返回的续传位置有误");
+            if (code == 200 && offset && (!archive->resize(0) || !archive->seek(0)))
+                return downloadError("无法重置临时文件");
+            total = archive->size() + r->header(QNetworkRequest::ContentLengthHeader).toLongLong();
         }
-        f->setAutoRemove(false);
-        stage(spec, f->fileName(), false);
-        f->deleteLater();
+        const auto block = r->readAll();
+        if (archive->size() + block.size() > 4LL * 1024 * 1024 * 1024 ||
+            archive->write(block) != block.size())
+            return downloadError("写入失败或安装包超过 4 GiB");
     });
+    connect(r, &QNetworkReply::downloadProgress, this, [this](qint64, qint64) {
+        bytes = archive->size();
+        emit progressChanged();
+    });
+    connect(r, &QNetworkReply::finished, this, [this,r] {
+        payload.clear();
+        r->deleteLater();
+        if (r->error() != QNetworkReply::NoError) return downloadError(r->errorString());
+        if (!r->property("started").toBool() || !archive->flush())
+            return downloadError("安装包为空或写入失败");
+        archive->close();
+#ifdef Q_OS_WIN
+        if (!archive->rename(workspace->filePath("payload.part")))
+            return downloadError("保存安装包失败");
+#endif
+        const auto file = archive->fileName();
+        archive->setAutoRemove(false);
+        archive.reset();
+#ifdef Q_OS_WIN
+        status = "正在校验 SHA-256";
+        emit changed();
+        installer->write("ok\n");
+#else
+        stage(specs.at(workerRow), file, false);
+#endif
+    });
+    emit changed();
 }
 void Tools::stage(ToolSpec spec, QString archive, bool rollback) {
     status = rollback ? "正在校验并回退…" : "正在验证 SHA-256 与启动参数…";
@@ -429,6 +536,9 @@ void Tools::fromReleasePage(ToolSpec spec) {
 }
 
 void Tools::variant(int row, int index) {
+    if (row < 0 || row >= specs.size()) return;
+    if (!workers.isEmpty()) return workers.at(row)->variant(row, index);
+    if (row != workerRow) return;
 #ifdef Q_OS_WIN
     if (busy || row < 0 || row >= specs.size())
         return;
@@ -443,7 +553,35 @@ void Tools::variant(int row, int index) {
 }
 
 #ifdef Q_OS_WIN
+// Python parses release pages and verifies archives. All requests use Qt's
+// proxy selection, TLS backend and per-tool network manager on both systems.
+void Tools::githubRequest(const QJsonObject &request) {
+    const QUrl url(request.value("github").toString());
+    if (url.scheme() != "https" || url.host() != "github.com" || url.port(443) != 443 ||
+        !url.userInfo().isEmpty() || payload || archive)
+        return downloadError("发布请求无效");
+    if (request.value("package").toBool()) {
+        if (!workspace) return downloadError("缺少安装暂存目录");
+        return download(url);
+    }
+    if (!configureNetwork(net, Source::Tools, url))
+        return downloadError("未检测到系统代理，请设置代理或关闭推理工具代理后重试");
+    QNetworkRequest req(url);
+    req.setTransferTimeout(30000);
+    auto *r = net.get(req);
+    payload = r;
+    connect(r, &QNetworkReply::readyRead, this, [this,r] {
+        if (r->bytesAvailable() > 8 * 1024 * 1024) downloadError("发布清单过大");
+    });
+    connect(r, &QNetworkReply::finished, this, [this,r] {
+        payload.clear();
+        r->deleteLater();
+        if (r->error() != QNetworkReply::NoError) return downloadError(r->errorString());
+        installer->write(r->readAll().toBase64() + "\n");
+    });
+}
 void Tools::windowsTool(int row, const QString &action) {
+    helperError.clear();
     const auto spec = specs[row];
     const auto python = QStandardPaths::findExecutable("python.exe");
     QFile script(":/scripts/windows-tools.py");
@@ -479,6 +617,10 @@ void Tools::windowsTool(int row, const QString &action) {
         while (p->canReadLine()) {
             const auto line = p->readLine();
             const auto data = QJsonDocument::fromJson(line).object();
+            if (data.contains("github")) {
+                githubRequest(data);
+                continue;
+            }
             if (!data.contains("status")) {
                 *response = data.isEmpty() ? QJsonObject{{"error", QString::fromUtf8(line).trimmed()}} : data;
                 continue;
@@ -503,6 +645,7 @@ void Tools::windowsTool(int row, const QString &action) {
         if (lock->isLocked())
             lock->unlock();
         p->deleteLater();
+        if (!helperError.isEmpty()) return finish(helperError);
         const auto result = response->value("result").toObject().toVariantMap();
         if (code || state != QProcess::NormalExit || result.value("tool") != spec.id) {
             finish(spec.display + " 操作失败 · " + response->value("error").toString("请检查网络与安装目录").right(260));
@@ -514,13 +657,12 @@ void Tools::windowsTool(int row, const QString &action) {
         } else
             finish(spec.display + " 已切换到 " + result.value("version").toString());
     });
-    const auto proxy = settings().value("inferenceToolProxy").toBool() ? "system" : "direct";
-    QStringList args{"-I", "-B", "-X", "utf8", "-", action, spec.id,
-                     channels[spec.id].at(variants.value(spec.id)), tag, proxy};
+    // Keep stdin open for release metadata and download acknowledgements.
+    QStringList args{"-I", "-B", "-X", "utf8", "-c", QString::fromUtf8(script.readAll()), action, spec.id,
+                     channels[spec.id].at(variants.value(spec.id)), tag, "studio"};
     if (workspace)
         args << workspace->path();
     p->start(python, args);
-    p->write(script.readAll());
-    p->closeWriteChannel();
+
 }
 #endif

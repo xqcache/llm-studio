@@ -76,7 +76,7 @@ ColumnLayout {
                         Layout.preferredHeight: 34
                         model: tool.modelData.choices || []
                         currentIndex: tool.modelData.choice || 0
-                        enabled: !toolsManager.busy && !tool.modelData.custom
+                        enabled: !tool.modelData.active && !tool.modelData.custom
                         onActivated: index => toolsManager.variant(tool.index, index)
                     }
                     Btn {
@@ -89,7 +89,7 @@ ColumnLayout {
                         objectName: "checkTools"
                         text: "检查更新"
                         glyph: "restart"
-                        enabled: !toolsManager.busy && !tool.modelData.custom
+                        enabled: !tool.modelData.active && !tool.modelData.custom
                         onClicked: toolsManager.check(tool.index)
                     }
                 }
@@ -127,18 +127,21 @@ ColumnLayout {
                     visible: !tool.packages
                     text: "更新前请停止服务。安装前会校验 SHA-256 和启动参数，保留模型、配置及上一个工具版本。"
                 }
-                Meter {
-                    visible: toolsManager.busy && (!tool.packages || !!tool.modelData.active)
-                    label: toolsManager.status
-                    value: toolsManager.progress > 0 ? Math.round(toolsManager.progress * 100) + "%" : ""
-                    fraction: toolsManager.progress
+                RowLayout {
+                    visible: !!tool.modelData.active
+                    Meter {
+                        label: tool.modelData.task.status
+                        value: Math.round(tool.modelData.task.progress * 100) + "%"
+                        fraction: tool.modelData.task.progress
+                    }
+                    ToolActions { job: tool.modelData.task }
                 }
                 RowLayout {
                     visible: !tool.packages || !tool.modelData.active
                     LabelText {
                         Layout.fillWidth: true
                         text: tool.packages && win.toolInUse(tool.modelData.id) ? "正在使用，停止服务后可更新或回退此工具。" :
-                              tool.modelData.hint || (toolsManager.busy ? "" : toolsManager.status || "更新来源  ·  " + tool.modelData.source)
+                              tool.modelData.hint || (tool.modelData.active ? "" : tool.modelData.task.status || "更新来源  ·  " + tool.modelData.source)
                         font.pixelSize: 13
                         color: "#60748d"
                     }

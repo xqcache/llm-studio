@@ -6,10 +6,15 @@
 class Transfer : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
+    Q_PROPERTY(QVariantList tasks READ tasks NOTIFY changed)
   public:
+    QVariantList tasks() const;
+    bool contains(const QString &id) const;
+    Q_INVOKABLE void interruptAll();
+    friend class Library;
     explicit Transfer(QObject *p = nullptr);
     QVariantMap status() const;
-    bool busy() const { return !job.isEmpty(); }
+    bool busy() const { return !job.isEmpty() || !others.isEmpty(); }
     QString modelId() const { return Data::idOf(job); }
     void begin(QVariantMap model, QVariantList files);
     Q_INVOKABLE void pause();
@@ -23,6 +28,7 @@ class Transfer : public QObject {
     void validated(QVariantMap model, QVariantList staged);
 
   private:
+    QList<Transfer *> others;
     QNetworkAccessManager net;
     QPointer<QNetworkReply> reply;
     QFile out;

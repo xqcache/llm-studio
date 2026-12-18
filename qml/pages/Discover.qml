@@ -363,7 +363,7 @@ ColumnLayout {
                 elide: Text.ElideMiddle
             }
             Hint {
-                text: transfer.status.id ? "请先完成下载管理中的任务。" : variants.draft ? "草稿模型优先复用，额外下载量另计。" : "下载后校验 SHA-256。运行前请确认推理工具支持所选模型。"
+                text: variants.draft ? "草稿模型优先复用，额外下载量另计。" : "下载后校验 SHA-256。运行前请确认推理工具支持所选模型。"
             }
             RowLayout {
                 LabelText {
@@ -376,7 +376,7 @@ ColumnLayout {
                     glyph: "download"
                     kind: "major"
                     objectName: "startDownload"
-                    enabled: !!variants.entry.id && !variants.entry.installed && !transfer.status.id && !library.busy
+                    enabled: !!variants.entry.id && !variants.entry.installed && !transfer.tasks.some(t => t.status.id === variants.entry.id) && !library.busy
                     onClicked: {
                         library.install(variants.selected, variants.vision, variants.projector, variants.draft);
                         variants.close();

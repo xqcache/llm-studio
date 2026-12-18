@@ -8,9 +8,9 @@ RowLayout {
     readonly property bool loading: library.catalogStatus === "loading"
     readonly property bool failed: library.catalogStatus === "error"
     readonly property bool inUse: !win.off && modelEntry.id === studio.current.id
-    readonly property bool transferring: !!transfer.status.id && transfer.status.id === modelEntry.id
+    readonly property bool transferring: !!transfer.tasks.length && transfer.status.id === modelEntry.id
     readonly property bool linked: !!modelEntry.draft
-    readonly property bool canChange: !row.inUse && !library.busy && !transfer.status.id && win.canModify
+    readonly property bool canChange: !row.inUse && !library.busy && !transfer.tasks.length && win.canModify
     Layout.fillWidth: true
     visible: !win.windows && !!modelEntry.id && !modelEntry.managedExternally
     LabelText {
