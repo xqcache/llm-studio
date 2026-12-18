@@ -6,18 +6,18 @@
 
 ## 功能与运行截图
 
-![运行总览显示模型选择、服务启停、实时速度曲线、内存占用和快捷参数](docs/screenshots/overview.png)
+![运行总览显示模型选择、服务启停、实时速度曲线、内存占用和快捷参数](docs/screenshots/studio/overview.png)
 
 - **模型与推理工具**　搜索 GGUF 模型，选择量化版本和视觉投影。支持并行下载、模型断点续传、文件校验和推理工具版本回退。
 - **运行总览**　切换模型、启停服务，调整上下文长度等常用参数。查看首字延迟、生成速度、Token 用量和运行日志。
-- **工作台**　支持流式对话、粘贴图片和 Markdown 渲染。使用视觉模型识别图片或 PDF，校对后可导出 Markdown、Word、Excel 或可搜索 PDF。
+- **工作台**　「对话」支持流式回答、粘贴图片和 Markdown 渲染。「文档识别」可用视觉模型识别图片或 PDF，校对后可导出 Markdown、Word、Excel 或可搜索 PDF。
 - **能耗统计**　分别查看整机与推理工具的用电量和电费，支持固定电价和峰谷电价。推理功耗为估算值。
 
 | 工作台 · 对照原文校对识别结果 | 能耗统计 · 查看近七天用电与电费 |
 | --- | --- |
-| [![PDF 原件与识别表格并排显示](docs/screenshots/workbench.png)](docs/screenshots/workbench.png) | [![整机与推理工具的能耗统计](docs/screenshots/energy.png)](docs/screenshots/energy.png) |
+| [![PDF 原件与识别表格并排显示](docs/screenshots/studio/workbench.png)](docs/screenshots/studio/workbench.png) | [![整机与推理工具的能耗统计](docs/screenshots/studio/energy.png)](docs/screenshots/studio/energy.png) |
 | **启动参数 · 按模型保存引擎配置** | **Token 用量 · 查看输入、输出与缓存复用** |
-| [![Splash 上下文、内存和 KV 缓存设置](docs/screenshots/parameters.png)](docs/screenshots/parameters.png) | [![按小时查看 Token 用量](docs/screenshots/tokens.png)](docs/screenshots/tokens.png) |
+| [![Splash 上下文、内存和 KV 缓存设置](docs/screenshots/studio/parameters.png)](docs/screenshots/studio/parameters.png) | [![按小时查看 Token 用量](docs/screenshots/studio/tokens.png)](docs/screenshots/studio/tokens.png) |
 
 截图由应用使用演示数据生成，点击可查看大图。图中读数仅用于展示界面。
 
