@@ -4,6 +4,43 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QImage>
+#include <QTextDocument>
+#include <utility>
+
+namespace {
+// Responses may contain untrusted Markdown. Never fetch local or remote images.
+class ChatDocument final : public QTextDocument {
+    QVariant loadResource(int, const QUrl &) override { return {}; }
+};
+
+QString messageHtml(const QString &label, const QString &text, bool markdown) {
+    if (text.isEmpty()) return {};
+    const auto heading = "<p style='color:#2864ac; margin-top:12px'><b>" + label + "</b></p>";
+    if (!markdown)
+        return heading + "<p style='white-space:pre-wrap'>" + text.toHtmlEscaped().replace("\n","<br>") + "</p>";
+    ChatDocument doc;
+    doc.setMarkdown(text, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
+    auto html = doc.toHtml();
+    const auto start = html.indexOf('>',html.indexOf("<body")) + 1;
+    html = html.mid(start,html.lastIndexOf("</body>") - start);
+    static const QRegularExpression image("<img\\b[^>]*>");
+    html.replace(image, "[图片]");
+    return heading + html;
+}
+}
+
+void ChatSession::appendHistory(bool assistant, const QString &text) {
+    transcript += (assistant ? "回答\n" : "你\n") + text + "\n\n";
+    unrendered.append({assistant,text});
+}
+
+QString ChatSession::renderedChat() {
+    for (const auto &[assistant,text] : std::as_const(unrendered))
+        renderedHistory += messageHtml(assistant ? "回答" : "你",text,assistant);
+    unrendered.clear();
+    return renderedHistory + messageHtml("你",question,false) +
+           messageHtml("推理",reasoning,false) + messageHtml("回答",answer,true);
+}
 
 static constexpr int imageLimit = 16 * 1024 * 1024;
 static const QUrl pasteUrl("clipboard:/image.png");
@@ -107,8 +144,10 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
     turn = {{"role", "user"}, {"content", content}};
     auto messages = ocr && !attachment.isEmpty() ? QJsonArray{} : conversation;
     messages.append(turn);
-    if (completed)
-        transcript += "你\n" + question + "\n\n回答\n" + answer + "\n\n";
+    if (completed) {
+        appendHistory(false,question);
+        appendHistory(true,answer);
+    }
     completed = false;
     question = prompt.size() > 4000 ? prompt.left(4000) + "\n…（仅缩略显示输入）" : prompt;
     imageTurn = !imageName.isEmpty();
@@ -265,7 +304,7 @@ void ChatSession::openChat(int index) {
     for (const auto &row : rows) {
         auto m=row.toMap();
         auto role=m.value("role").toString(), text=m.value("content").toString();
-        transcript += (role=="user" ? "你\n" : "回答\n") + text + "\n\n";
+        appendHistory(role=="assistant",text);
         conversation.append(QJsonObject{{"role",role},{"content",text}});
     }
     result="已恢复文字记录";
@@ -281,6 +320,8 @@ void ChatSession::newChat() {
     emit archivesChanged();
     conversation = {};
     transcript.clear();
+    unrendered.clear();
+    renderedHistory.clear();
     completed = false;
     question.clear();
     answer.clear();

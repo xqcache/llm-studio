@@ -6,6 +6,8 @@
 #include <QClipboard>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QQuickTextDocument>
+#include <QTextDocument>
 #include <QQuickStyle>
 #include <QtTest>
 
@@ -736,6 +738,33 @@ class StudioUi : public QObject {
         QTRY_COMPARE(field()->property("value").toString(), QString("768M"));
         view.studio.setProperty("current", Map{{"id", "other"}, {"family", "Flint"}});
         QTRY_VERIFY(field() && field()->isVisible() && !field()->isEnabled());
+    }
+    void markdownChat() {
+        TestWindow view;
+        auto *root = view.window();
+        QVERIFY(root);
+        root->setProperty("page",9);
+        QTRY_VERIFY(root->findChild<QObject *>("chatOutput"));
+        auto *output = root->findChild<QObject *>("chatOutput");
+        auto *toggle = root->findChild<QObject *>("toggleMarkdown");
+        auto *session = view.studio.chat();
+        const QString raw = "# Title\n\n**Strong**\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n"
+                            "```cpp\nint x = 1;\n```\n\n![test](https://example.invalid/image.png)";
+        QVERIFY(session->setProperty("question",QString("**literal**")));
+        QVERIFY(session->setProperty("answer",raw));
+        auto *quick = output->property("textDocument").value<QQuickTextDocument *>();
+        QVERIFY(quick && toggle);
+        auto *doc = quick->textDocument();
+        QVERIFY(doc->toPlainText().contains("**literal**"));
+        QVERIFY(doc->toPlainText().contains("Strong"));
+        QVERIFY(!doc->toPlainText().contains("**Strong**"));
+        QVERIFY(doc->toPlainText().contains("int x = 1;"));
+        QVERIFY(doc->toHtml().contains("<table"));
+        QVERIFY(!doc->toHtml().contains("<img"));
+        QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));
+        QVERIFY(doc->toPlainText().contains(raw));
+        QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));
+        QVERIFY(doc->toHtml().contains("<table"));
     }
     void pasteIntoChat() {
         if (QGuiApplication::platformName() != "offscreen") QSKIP("Use only the isolated clipboard");

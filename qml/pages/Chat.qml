@@ -8,6 +8,7 @@ ColumnLayout {
     id: chat
     objectName: "localChat"
     readonly property var inference: studio.chat
+    property bool markdown: true
     property url attachment: ""
     property url preview: ""
     spacing: win.gap
@@ -62,6 +63,13 @@ ColumnLayout {
                     text: inference.result || "完成的问答仅保存在本机"
                     elide: Text.ElideRight
                 }
+                Btn {
+                    objectName: "toggleMarkdown"
+                    text: chat.markdown ? "查看原文" : "渲染 Markdown"
+                    kind: "link"
+                    enabled: !!(inference.answer || inference.transcript)
+                    onClicked: { response.clear(); chat.markdown = !chat.markdown }
+                }
                 ChoiceBox {
                     objectName: "chatHistory"
                     Layout.preferredHeight: 34
@@ -99,17 +107,38 @@ ColumnLayout {
                 contentWidth: availableWidth
                 TextArea {
                     id: response
+                    objectName: "chatOutput"
                     Accessible.name: "模型输出"
                     readOnly: true
                     selectByMouse: true
-                    textFormat: TextEdit.PlainText
+                    textFormat: chat.markdown ? TextEdit.RichText : TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                     color: "#192333"
                     padding: 10
-                    text: inference.transcript +
-                          (inference.question ? "你\n" + inference.question + "\n\n" : "") +
-                          (inference.reasoning ? "推理\n" + inference.reasoning + "\n\n" : "") +
-                          (inference.answer ? "回答\n" + inference.answer : "")
+                    function refresh() {
+                        text = chat.markdown ? inference.renderedChat() : inference.transcript +
+                            (inference.question ? "你\n" + inference.question + "\n\n" : "") +
+                            (inference.reasoning ? "推理\n" + inference.reasoning + "\n\n" : "") +
+                            (inference.answer ? "回答\n" + inference.answer : "")
+                    }
+                    Component.onCompleted: refresh()
+                    onTextFormatChanged: refresh()
+                    Timer {
+                        id: renderTimer
+                        interval: 100
+                        onTriggered: response.refresh()
+                    }
+                    Connections {
+                        target: chat.inference
+                        function onResponseChanged() {
+                            if (inference.generating) {
+                                if (!renderTimer.running) renderTimer.start()
+                            } else {
+                                renderTimer.stop()
+                                response.refresh()
+                            }
+                        }
+                    }
                     onContentHeightChanged: {
                         if (inference.generating)
                             output.contentItem.contentY = Math.max(0, contentHeight + topPadding + bottomPadding - output.availableHeight);
