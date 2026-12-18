@@ -1,5 +1,6 @@
 """Invoked from the signed Qt resource with cwd set to LLM_STUDIO_HOME."""
 import ctypes
+import errno
 import fcntl
 import json
 import os
@@ -62,6 +63,19 @@ def command(model, cfg, root):
     return args + (["--mmproj", str(projector)] if projector else ["--no-mmproj"])
 
 
+def check_port(port):
+    # Match the server's reuse policy after a stop. Never share a live listener.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as check:
+        check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            check.bind(("127.0.0.1", port))
+            check.listen(1)
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                raise RuntimeError(f"本机端口 {port} 已被占用，请稍后重试，或在「启动参数」中更换端口。") from exc
+            raise RuntimeError(f"无法使用本机端口 {port}：{exc.strerror}") from exc
+
+
 def run(action):
     if RECORD.exists():
         old = json.loads(RECORD.read_text())
@@ -86,8 +100,7 @@ def run(action):
     model = next(m for m in json.loads(Path("config/models.json").read_text())["models"] if m["id"] == key)
     cfg = json.loads(Path("config/profiles/llama", key + ".json").read_text())
     args = command(model, cfg, (ROOT / "models").resolve())
-    with socket.socket() as check:
-        check.bind(("127.0.0.1", cfg["port"]))
+    check_port(cfg["port"])
     with Path("run/logs/llama.log").open("wb") as log:
         worker = subprocess.Popen(args, start_new_session=True, stdin=subprocess.DEVNULL,
                                   stdout=log, stderr=subprocess.STDOUT)
@@ -106,6 +119,11 @@ def run(action):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    with Path("run/splash.lock").open("a+b") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        run(sys.argv[1])
+    try:
+        with Path("run/splash.lock").open("a+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            run(sys.argv[1])
+    except BlockingIOError:
+        sys.exit("服务正在执行其他操作，请稍后重试。")
+    except (RuntimeError, ValueError, OSError) as exc:
+        sys.exit(str(exc))

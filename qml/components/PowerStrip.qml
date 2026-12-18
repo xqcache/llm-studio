@@ -32,7 +32,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: 32
         points: strip.dataSet.series || []
-        inference: strip.live.systemBaselineW == null || strip.live.systemW == null
+        inference: strip.live.watts != null && (strip.live.systemBaselineW == null || strip.live.systemW == null)
         field: strip.partial ? "systemGpuW" : "systemW"
     }
     Btn {

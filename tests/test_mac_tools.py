@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import socket
 import tarfile
 import tempfile
 import unittest
@@ -23,6 +24,21 @@ llama = module("mac-llama")
 
 
 class MacTools(unittest.TestCase):
+    def test_port_reuse(self):
+        with socket.socket() as server:
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            addr = server.getsockname()
+            with self.assertRaisesRegex(RuntimeError, f"{addr[1]} 已被占用"):
+                llama.check_port(addr[1])
+            with socket.create_connection(addr, timeout=2) as client:
+                conn, _ = server.accept()
+                conn.close()
+                self.assertEqual(client.recv(1), b"")
+        # The server closed first. Its accepted connection can still be in TIME_WAIT.
+        llama.check_port(addr[1])
+
     def test_arguments(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
