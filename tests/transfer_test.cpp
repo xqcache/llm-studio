@@ -5,7 +5,16 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
-    void xiaomiWhileRunning() {
+    void downloadWhileRunning_data() {
+        QTest::addColumn<QString>("repo");
+        QTest::addColumn<int>("projection");
+        QTest::newRow("unknown") << QString("example/Document-Vision-GGUF") << 1;
+        QTest::newRow("ocr") << QString("prithivMLmods/Xiaomi-OCR-0-GGUF") << 0;
+        QTest::newRow("optional-draft") << QString("example/Qwen4-35B-A3B-GGUF") << -1;
+    }
+    void downloadWhileRunning() {
+        QFETCH(QString, repo);
+        QFETCH(int, projection);
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
@@ -16,14 +25,16 @@ class DownloadTest : public QObject {
         QVERIFY(write(record, {{"key", "qwen4"}}));
         QVERIFY(write("config/settings.json", {{"models", path("models")}, {"active", "qwen4"}}));
         QVERIFY(write("config/models.json", {{"models", List{Map{{"id", "qwen4"}}}}}));
-        const QString repo = "prithivMLmods/Xiaomi-OCR-0-GGUF", rev(40, 'a');
+        const QString rev(40, 'a');
         List siblings;
         for (QString name : {"Xiaomi-OCR-0.Q4_K_M.gguf", "Xiaomi-OCR-0.mmproj-f16.gguf",
                              "Xiaomi-OCR-0.mmproj-bf16.gguf", "Xiaomi-OCR-0.imatrix.gguf",
                              "Xiaomi-OCR-0.BF16.gguf"}) {
+            if (projection != 0)
+                name.replace("Xiaomi-OCR-0", "Document");
             const auto payload = name.contains("Q4") ? QString("q") : name;
             siblings << Map{{"rfilename", name}, {"size", payload.size()}, {"lfs", Map{{"sha256", digest(payload)}}}};
-            if (name.contains("bf16", Qt::CaseInsensitive)) {
+            if (!name.contains("Q4")) {
                 const auto url = Registry::modelEndpoint + repo + "/resolve/" + rev + "/" + name;
                 QFile f(path("cache/downloads/" + digest(url) + ".part"));
                 QVERIFY(f.open(QIODevice::WriteOnly));
@@ -32,19 +43,25 @@ class DownloadTest : public QObject {
         }
         const auto variants = parse({{"id", repo}, {"sha", rev}, {"siblings", siblings}});
         QCOMPARE(variants.size(), 2);
-        auto m = variants.first().toMap();
+        auto m = variants.last().toMap();
         QCOMPARE(m["quant"].toString(), "BF16");
-        QVERIFY(isXiaomiOcr(m) && !m.contains("draft"));
+        QCOMPARE(isXiaomiOcr(m), projection == 0);
+        QCOMPARE(m.contains("draft"), projection == -1);
+        QCOMPARE(m.value("projectors").toList().size(), 2);
         Library lib;
         QVERIFY(lib.setProperty("variants", variants));
         QSignalSpy installed(&lib, &Library::changed);
-        lib.install(0, false);
+        lib.install(1, true, 99);
         QVERIFY(!lib.transfer.busy());
-        lib.install(0, true);
+        lib.install(1, projection >= 0, projection);
         QTRY_COMPARE_WITH_TIMEOUT(installed.count(), 1, 5000);
         const auto files = lib.find(idOf(m)).value("files").toList();
-        QCOMPARE(files.size(), 2);
-        QCOMPARE(files.last().toMap().value("role").toString(), "vision");
+        QCOMPARE(files.size(), projection >= 0 ? 2 : 1);
+        const auto saved = lib.find(idOf(m));
+        QVERIFY(!saved.contains("draft") && !saved.contains("projectors"));
+        QVERIFY(!saved.value("family").toString().isEmpty());
+        if (projection >= 0)
+            QCOMPARE(files.last(), m.value("projectors").toList().at(projection));
         for (const auto &file : files) {
             const auto rel = file.toMap().value("path").toString();
             QCOMPARE(sha(path("models/" + rel)), digest(rel.section('/', -1)));

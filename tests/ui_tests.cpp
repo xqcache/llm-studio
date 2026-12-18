@@ -100,7 +100,7 @@ class StudioUi : public QObject {
         QVERIFY(write("config/settings.json", {{"models", path("models")}, {"reduceMotion", true}}));
     }
 
-    void xiaomiPreview() {
+    void genericDownloadPreview() {
         const auto original = settings();
         auto restore = qScopeGuard([&] { write("config/settings.json", original); });
         auto demo = original;
@@ -111,14 +111,19 @@ class StudioUi : public QObject {
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         window->resize(1060,710);
         window->setProperty("page",4);
-        QTRY_VERIFY(findVisual(window->contentItem(),"xiaomiOcr"));
+        QTRY_VERIFY(findVisual(window->contentItem(),"search"));
+        auto *term = findVisual(window->contentItem(),"search");
+        QVERIFY(term->property("text").toString().isEmpty());
+        term->setProperty("text","example/Document-Vision-GGUF");
         List list;
-        const QList<QPair<QString,int>> weights{{"BF16",1557660960}, {"Q4_K_M",547314592},
-            {"Q5_K_M",595426208}, {"Q6_K",646544800}, {"Q8_0",833590560}, {"F16",1557660960}};
+        const QList<QPair<QString,int>> weights{{"Q4_K_M",547314592}, {"Q5_K_M",595426208},
+            {"Q6_K",646544800}, {"Q8_0",833590560}, {"F16",1557660960}, {"BF16",1557660960}};
+        const List projectors{Map{{"path","example/Document-Vision-GGUF/mmproj-f16.gguf"},
+                                  {"role","vision"},{"size",207346624}}};
         for (const auto &[quant, bytes] : weights)
-            list << Map{{"family","Xiaomi-OCR-0"},{"repo","prithivMLmods/Xiaomi-OCR-0-GGUF"},
+            list << Map{{"family",""},{"repo","example/Document-Vision-GGUF"},{"id",quant},{"projectors",projectors},
                         {"quant",quant},{"parts",1},{"bytes",bytes},
-                        {"image",true},{"files",List{Map{{"size",bytes}}, Map{{"size",207346624},{"role","vision"}}}}};
+                        {"image",true},{"files",List{Map{{"size",bytes},{"role","weight"}}, projectors.first()}}};
         QVERIFY(view.library.setProperty("variants",list));
         view.library.showVariants();
         auto *popup = window->findChild<QObject *>("modelVariants");
@@ -126,12 +131,14 @@ class StudioUi : public QObject {
         QTRY_VERIFY(popup->property("visible").toBool());
         QTRY_VERIFY(popup->property("vision").toBool());
         auto *option = findVisual(window->contentItem(),"downloadVision");
-        QVERIFY(option && !option->isEnabled());
+        QVERIFY(option && option->isEnabled());
+        auto *download = findVisual(window->contentItem(),"startDownload");
+        QVERIFY(download && download->isEnabled());
         QVERIFY(popup->property("height").toInt() <= window->height());
         QVERIFY(!view.library.transfer.busy());
         if (qEnvironmentVariableIsSet("LLM_STUDIO_TEST_SHOTS")) {
             QTest::qWait(250);
-            QVERIFY(window->grabWindow().save(qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS") + "/ocr.png"));
+            QVERIFY(window->grabWindow().save(qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS") + "/download.png"));
         }
     }
 

@@ -55,7 +55,10 @@ class NetworkChecks : public QObject {
         if (!errors.isEmpty())
             qInfo() << errors.first();
         QCOMPARE(result.size(), 1);
-        auto m = lib.property("variants").toList().value(0).toMap();
+        Map m;
+        for (const auto &option : lib.property("variants").toList())
+            if (option.toMap().value("quant") == "BF16")
+                m = option.toMap();
         QCOMPARE(m.value("quant").toString(), "BF16");
         QVERIFY(!m.contains("draft"));
         auto files = m.value("files").toList();

@@ -205,7 +205,9 @@ void Library::check(QString id) {
             for (auto x : local.value("files").toList()) {
                 auto old = x.toMap();
                 bool matched = false;
-                for (auto y : candidate.value("files").toList()) {
+                const auto available = old.value("role") == "vision" ? candidate.value("projectors").toList()
+                                                                     : candidate.value("files").toList();
+                for (auto y : available) {
                     auto cur = y.toMap();
                     if (filePath(old) != filePath(cur))
                         continue;
@@ -348,7 +350,7 @@ void Library::remove(QString id) {
         emit message("模型已移到废纸篓，保留共享组件");
     emit changed();
 }
-void Library::install(int index, bool vision) {
+void Library::install(int index, bool vision, int projector, bool draft) {
     if (index < 0 || index >= options.size())
         return;
     auto m = options.at(index).toMap();
@@ -356,12 +358,23 @@ void Library::install(int index, bool vision) {
         emit message("此版本已经安装");
         return;
     }
+    const auto choices = m.take("projectors").toList();
+    if (vision && (projector < 0 || projector >= choices.size()))
+        return;
     List files;
-    for (auto v : m["files"].toList())
-        if (vision || v.toMap()["role"] != "vision")
+    for (const auto &v : m.value("files").toList())
+        if (v.toMap().value("role") == "weight")
             files << v;
+    if (files.isEmpty())
+        return;
+    if (vision)
+        files << choices.at(projector);
     m["files"] = files;
-    m["image"] = vision && m["image"].toBool();
+    m["image"] = vision;
+    if (!draft)
+        m.remove("draft");
+    if (m.value("family").toString().isEmpty())
+        m["family"] = m.value("repo").toString().section('/', -1);
     prepare(m);
 }
 void Library::update(QString id) {
@@ -371,14 +384,6 @@ void Library::update(QString id) {
 void Library::prepare(Map m) {
     if (transfer.busy() || waiting || restricted(idOf(m))) {
         emit message("请先结束当前任务或停止正在更新的模型");
-        return;
-    }
-    if (isXiaomiOcr(m) && !m.value("image").toBool()) {
-        emit message("小米 OCR 需要配套视觉投影");
-        return;
-    }
-    if (m["family"].toString().isEmpty()) {
-        emit message("当前推理工具尚未适配此模型家族");
         return;
     }
     List files;
@@ -411,7 +416,7 @@ void Library::prepare(Map m) {
     m.remove("draft");
     transfer.begin(m, files);
 #else
-    if (isXiaomiOcr(m))
+    if (m.value("draft").toString().isEmpty())
         transfer.begin(m, files);
     else
         fetchDraft(m, files);

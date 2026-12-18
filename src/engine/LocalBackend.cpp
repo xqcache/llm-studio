@@ -14,6 +14,13 @@ QString absolute(const QString &value) { return QDir(LocalBackend::home()).absol
 QVariantList localModels(const QString &root) {
     const auto folders = QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks;
     QVariantList result;
+    // A repository may contain several projections shared by different weights.
+    // Prefer the selection saved at installation over the scanner's default.
+    QHash<QString, QVariantMap> registered;
+    for (const auto &v : Data::read("config/models.json").value("models").toList()) {
+        const auto m = v.toMap();
+        registered.insert(Data::idOf(m), m);
+    }
     for (const auto &author : QDir(root).entryList(folders)) {
         if (!Data::under(root, author) || author.startsWith('_'))
             continue;
@@ -31,11 +38,13 @@ QVariantList localModels(const QString &root) {
                 const QDir folder(dir.filePath(sub));
                 for (const auto &file : folder.entryInfoList({"*.gguf"}, QDir::Files | QDir::NoSymLinks)) {
                     const auto rel = dir.relativeFilePath(file.filePath());
-                    if (sub.isEmpty() || !file.fileName().startsWith("mmproj", Qt::CaseInsensitive))
-                        files << QVariantMap{{"rfilename", rel}, {"size", file.size()}};
+                    files << QVariantMap{{"rfilename", rel}, {"size", file.size()}};
                 }
             }
-            result += Data::localVariants(repo, files);
+            for (const auto &v : Data::localVariants(repo, files)) {
+                const auto discovered = v.toMap();
+                result << registered.value(Data::idOf(discovered), discovered);
+            }
         }
     }
     return result;
@@ -323,7 +332,7 @@ QList<LocalBackend> LocalBackend::configured() {
             }
             const bool ocr = llama && Data::isXiaomiOcr(b.entry);
             b.context = values.value("context").toInt(ocr ? 8192 : 524288);
-            b.vision = values.value("vision").toBool(true);
+            b.vision = values.value("vision").toBool(stem.isEmpty() || b.entry.value("image").toBool());
             b.apiKey = qgetenv(atomic ? "LLM_STUDIO_ATOMIC_API_KEY" :
                                 llama ? "LLM_STUDIO_LLAMA_API_KEY" : "LLM_STUDIO_STRATA_API_KEY");
             b.error = readError;

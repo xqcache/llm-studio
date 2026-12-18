@@ -231,7 +231,7 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
                                       QRegularExpression::CaseInsensitiveOption);
     QMap<QString, QMap<int, Map>> groups;
     QMap<QString, int> counts;
-    Map projector;
+    List projectors;
     for (const auto &v : siblings) {
         auto file = v.toMap();
         const QString name = file.value("rfilename").toString();
@@ -243,12 +243,14 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
             continue;
         Map item{{"role", "weight"}, {"path", repo + "/" + name}, {"size", size}, {"sha256", hash}};
         auto base = name.section('/', -1);
-        if (base.startsWith("mmproj", Qt::CaseInsensitive) ||
-            base.contains(".mmproj-", Qt::CaseInsensitive)) {
-            if (projector.isEmpty() || base.contains("BF16", Qt::CaseInsensitive)) {
-                item["role"] = "vision";
-                projector = item;
-            }
+        static const QRegularExpression projection(R"((?:^|[-_.])mmproj(?:[-_.]|$))",
+                                                   QRegularExpression::CaseInsensitiveOption);
+        if (projection.match(base).hasMatch() || base.startsWith("mmproj", Qt::CaseInsensitive)) {
+            item["role"] = "vision";
+            if (base.contains("BF16", Qt::CaseInsensitive))
+                projectors.prepend(item);
+            else
+                projectors.append(item);
             continue;
         }
         if (name.startsWith("MTP/", Qt::CaseInsensitive) || base.contains("dflash", Qt::CaseInsensitive) ||
@@ -280,8 +282,8 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
             files << f;
             bytes += f.value("size").toLongLong();
         }
-        if (!projector.isEmpty())
-            files << projector;
+        if (!projectors.isEmpty())
+            files << projectors.first();
         Map m{{"repo", repo},
               {"family", familyName},
               {"quant", quant},
@@ -290,18 +292,16 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
               {"files", files},
               {"revision", rev},
               {"bytes", bytes},
-              {"image", !projector.isEmpty()},
+              {"image", !projectors.isEmpty()},
               {"parts", it.value().size()}};
+        if (!rev.isEmpty() && !projectors.isEmpty())
+            m["projectors"] = projectors;
         if (!familyName.isEmpty() && !isXiaomiOcr(m))
             m["draft"] = "_shared/DFlash2/" + familyName;
         result << m;
     }
     std::sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap().value("bytes").toLongLong() < b.toMap().value("bytes").toLongLong();
-    });
-    std::stable_partition(result.begin(), result.end(), [](const QVariant &v) {
-        const auto m = v.toMap();
-        return isXiaomiOcr(m) && m.value("quant").toString().toUpper() == "BF16";
     });
     return result;
 }

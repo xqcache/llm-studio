@@ -16,7 +16,7 @@ class Library : public QObject {
     Q_INVOKABLE void inspect(QString repo);
     Q_INVOKABLE void check(QString id);
     Q_INVOKABLE void verify(QString id);
-    Q_INVOKABLE void install(int index, bool vision);
+    Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false);
     Q_INVOKABLE void update(QString id);
     Q_INVOKABLE void remove(QString id);
     Q_INVOKABLE qint64 bytesToRemove(QString id) const;

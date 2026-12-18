@@ -18,7 +18,6 @@ ColumnLayout {
             id: term
             objectName: "search"
             placeholderText: "输入模型名称或完整的 作者/仓库"
-            text: studio.current.family || ""
             Layout.fillWidth: true
             onAccepted: browse.search()
         }
@@ -28,13 +27,6 @@ ColumnLayout {
             glyph: "search"
             enabled: !library.busy
             onClicked: browse.search()
-        }
-        Btn {
-            objectName: "xiaomiOcr"
-            text: "小米 OCR · 0.8B"
-            kind: "soft"
-            enabled: !library.busy
-            onClicked: library.inspect("prithivMLmods/Xiaomi-OCR-0-GGUF")
         }
     }
     RowLayout {
@@ -81,7 +73,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             PanelTitle {
                                 Layout.fillWidth: true
-                                text: repo.modelData.family || repo.modelData.repo.split("/")[0]
+                                text: repo.modelData.family || repo.modelData.repo.split("/").pop()
                             }
                             LabelText {
                                 Layout.fillWidth: true
@@ -100,7 +92,6 @@ ColumnLayout {
                         }
                         Pill {
                             text: library.models.some(m => m.repo === repo.modelData.repo) ? "已安装" : "可选版本"
-                            visible: repo.modelData.family !== ""
                         }
                         LabelText {
                             Layout.fillWidth: true
@@ -115,7 +106,7 @@ ColumnLayout {
                         LabelText {
                             Layout.fillWidth: true
                             color: "#70809a"
-                            text: repo.modelData.family ? "选择权重与视觉组件" : "未识别的模型家族"
+                            text: "选择权重与可选组件"
                             font.pixelSize: 12
                         }
                         Btn {
@@ -145,19 +136,18 @@ ColumnLayout {
             }
             Btn {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: studio.current.repo ? "查看当前模型的其他量化版本" : "浏览热门模型"
+                text: "浏览热门模型"
                 kind: "link"
                 enabled: !library.busy
-                onClicked: studio.current.repo ? library.inspect(studio.current.repo) : library.search("GGUF")
+                onClicked: library.search("GGUF")
             }
         }
     }
     Connections {
         target: library
         function onShowVariants() {
-            variants.selected = 0;
+            variants.selectVersion(0);
             quants.positionViewAtBeginning();
-            variants.vision = !!variants.entry.image;
             variants.open();
         }
     }
@@ -172,7 +162,16 @@ ColumnLayout {
         property int selected: 0
         property var entry: library.variants[selected] || ({})
         property bool vision: true
-        readonly property bool ocr: entry.family === "Xiaomi-OCR-0"
+        property int projector: 0
+        property bool draft: false
+        readonly property var projections: entry.projectors || []
+        readonly property bool offerDraft: !win.windows && !!entry.draft
+        function selectVersion(i) {
+            selected = i;
+            projector = 0;
+            vision = !!entry.image;
+            draft = false;
+        }
         background: Card {}
         contentItem: ColumnLayout {
             spacing: 13
@@ -197,7 +196,7 @@ ColumnLayout {
             ListView {
                 id: quants
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(variants.ocr ? 230 : 286, count * 48)
+                Layout.preferredHeight: Math.min(variants.offerDraft ? 186 : 230, count * 48)
                 clip: true
                 model: library.variants
                 ScrollBar.vertical: ScrollBar {}
@@ -232,45 +231,60 @@ ColumnLayout {
                         }
                     }
                     onClicked: {
-                        variants.selected = index;
-                        variants.vision = !!modelData.image;
+                        variants.selectVersion(index);
                     }
                 }
             }
             Option {
                 Layout.fillWidth: true
                 objectName: "downloadVision"
-                enabled: !!variants.entry.image && !variants.ocr
-                label: variants.ocr ? "视觉投影（必需）" : "附带视觉投影"
+                enabled: !!variants.entry.image
+                label: "附带视觉投影"
                 toggle: true
                 value: variants.vision
                 onEdited: function (v) {
                     variants.vision = v;
                 }
             }
+            ChoiceBox {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 31
+                visible: variants.vision && variants.projections.length > 0
+                model: variants.projections.map(f => f.path.split("/").slice(2).join("/"))
+                currentIndex: variants.projector
+                onActivated: i => variants.projector = i
+            }
+            Option {
+                Layout.fillWidth: true
+                visible: variants.offerDraft
+                label: "附带 Splash 草稿模型（DFlash2）"
+                toggle: true
+                value: variants.draft
+                onEdited: v => variants.draft = v
+            }
             LabelText {
-                visible: variants.ocr
                 Layout.fillWidth: true
                 text: "保存到  " + studio.settings.models + "/" + (variants.entry.repo || "")
                 font.pixelSize: 12
                 elide: Text.ElideMiddle
             }
             Hint {
-                text: variants.ocr ? (variants.entry.image ? "使用 llama.cpp，包含视觉投影。下载不会切换当前模型。" : "缺少配套视觉投影，无法安装。") : !variants.entry.family ? "不支持此模型家族，无法安装。" : transfer.status.id ? "请先完成下载管理中的任务。" : "将校验所有下载文件。推理工具需要的草稿模型会优先复用，缺少时一并下载。"
+                text: transfer.status.id ? "请先完成下载管理中的任务。" : variants.draft ? "草稿模型优先复用，额外下载量另计。" : "下载后校验 SHA-256。运行前请确认推理工具支持所选模型。"
             }
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: "所选文件　" + win.pretty((variants.entry.files || []).filter(f => variants.vision || f.role !== "vision").reduce((n, x) => n + Number(x.size), 0))
+                    text: "所选文件　" + win.pretty((variants.entry.files || []).filter(f => f.role === "weight").reduce((n, x) => n + Number(x.size), 0) + (variants.vision ? Number(variants.projections[variants.projector]?.size || 0) : 0))
                     font.pixelSize: 13
                 }
                 Btn {
                     text: variants.entry.installed ? "已安装" : "开始下载"
                     glyph: "download"
                     kind: "major"
-                    enabled: !!variants.entry.family && (!variants.ocr || !!variants.entry.image) && !variants.entry.installed && !transfer.status.id && !library.busy
+                    objectName: "startDownload"
+                    enabled: !!variants.entry.id && !variants.entry.installed && !transfer.status.id && !library.busy
                     onClicked: {
-                        library.install(variants.selected, variants.vision);
+                        library.install(variants.selected, variants.vision, variants.projector, variants.draft);
                         variants.close();
                         win.page = 5;
                     }
