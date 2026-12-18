@@ -11,6 +11,22 @@ class Checks : public QObject {
     Q_OBJECT
   private slots:
 #ifdef Q_OS_MACOS
+    void llamaReleasePage() {
+        const auto spec = *Registry::find("llama");
+        const QByteArray link = R"(<li><a href="/ggml-org/llama.cpp/releases/download/v1.2.0/nightly-tag.txt">tag</a>)";
+        const auto hash = "<span>sha256:" + QCryptographicHash::hash("b1234",QCryptographicHash::Sha256).toHex() + "</span></li>";
+        auto parse = [&](QByteArray row) { return LlamaRelease::pageAsset(spec,"v1.2.0",row); };
+        auto marker = parse(link + hash);
+        QCOMPARE(LlamaRelease::pinnedTag(marker,"b1234"),QString("b1234"));
+        QVERIFY(LlamaRelease::pinnedTag(marker,"b1235").isEmpty());
+        QVERIFY(parse(link + "</li><li>" + hash).isEmpty());
+        QVERIFY(parse(link + hash + link + hash).isEmpty());
+        QVERIFY(parse(link + "</li>").isEmpty());
+        const QByteArray pkg = R"(<li><a href="/ggml-org/llama.cpp/releases/download/b1234/llama-b1234-bin-macos-arm64.tar.gz">pkg</a>)";
+        QVERIFY(!LlamaRelease::pageAsset(spec,"b1234",pkg + hash).isEmpty());
+        QVERIFY(LlamaRelease::pageAsset(spec,"b1235",pkg + hash).isEmpty());
+        QVERIFY(LlamaRelease::pageAsset(spec,"b1234",QByteArray(pkg).replace("arm64","x64") + hash).isEmpty());
+    }
     void llamaStableBuild() {
         const auto spec = *Registry::find("llama");
         const auto makeRelease = [&](QString tag, QString name, QByteArray data, bool pre) {

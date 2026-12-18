@@ -125,7 +125,7 @@ Copy-Item "$env:QT_ROOT/plugins/platforms/qoffscreen.dll" 'bin/LLM Studio/platfo
 
 ## macOS 日常使用
 
-「安装推理工具」提供 Splash 和 llama.cpp 的 ARM64 安装包。优先使用 Splash 自带 Python，否则使用 /usr/bin/python3，解压需支持 tarfile 的 data 过滤器。Splash 安装到工作目录的 `engines/splash/`，llama.cpp 安装到 `engines/llama.cpp/`。llama.cpp 使用 Metal，GPU 卸载层数为 0 时使用 CPU。默认端口 9931。配置保存在 config/profiles/llama/，原有 Splash 配置路径不变。只有由管理器登记的 llama.cpp 目录允许更新。
+「安装推理工具」提供 Splash 和 llama.cpp 的 ARM64 安装包。GitHub API 限流时，Studio 自动从官方发布页读取文件清单和 SHA-256。若 llama.cpp 稳定版通过 `nightly-tag.txt` 指定构建，Studio 会先校验该文件，再查找对应的 ARM64 包。优先使用 Splash 自带 Python，否则使用 /usr/bin/python3，解压需支持 tarfile 的 data 过滤器。Splash 安装到工作目录的 `engines/splash/`，llama.cpp 安装到 `engines/llama.cpp/`。llama.cpp 使用 Metal，GPU 卸载层数为 0 时使用 CPU。默认端口 9931。配置保存在 config/profiles/llama/，原有 Splash 配置路径不变。只有由管理器登记的 llama.cpp 目录允许更新。
 
 打开 `~/LLM/bin/LLM Studio.app`。应用启动时只读取现有服务状态，点击「启动服务」后才会加载模型。关闭窗口会保留已运行的推理服务，停止推理请使用「停止」。
 

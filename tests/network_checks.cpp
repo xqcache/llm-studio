@@ -46,6 +46,17 @@ class NetworkChecks : public QObject {
         qInfo() << spy.first() << e["url"];
         QVERIFY(e["sha256"].toString().size() == 64);
     }
+    void llamaMetadata() {
+        Tools tools;
+        QSignalSpy spy(&tools, &Tools::message);
+        tools.check(1);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 90000);
+        const auto e = tools.engines().at(1).toMap();
+        qInfo() << spy.first() << e["url"];
+        QCOMPARE(e["sha256"].toString().size(),64);
+        QVERIFY(e["url"].toString().endsWith("-bin-macos-arm64.tar.gz"));
+        QVERIFY(e["available"].toBool());
+    }
     void draftMetadata() {
         const Map local{{"repo","SC117/Qwen4-35B-A3B-abliterated-UD-GGUF"},{"id","sample"}};
         QVERIFY(write("config/models.json",{{"models",List{local}}}));

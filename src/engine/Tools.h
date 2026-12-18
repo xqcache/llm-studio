@@ -37,6 +37,8 @@ class Tools : public QObject {
     qint64 bytes = 0, total = 0;
     QString status;
     void finish(QString msg);
+    void llamaPage(ToolSpec spec, QString tag, QVariantMap marker = {});
+    void acceptLlama(ToolSpec spec, QVariantMap match, const QVariantMap &marker);
     void fromReleasePage(ToolSpec spec);
     void checkRelease(ToolSpec spec, const QVariantMap &marker = {}, const QString &pinned = {});
     void stage(ToolSpec spec, QString archive, bool rollback);

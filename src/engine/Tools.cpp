@@ -68,7 +68,7 @@ List Tools::engines() const {
         if (!current.isEmpty()) m["modelEntry"] = QVariantMap{{"id",spec.id}};
         if (m.contains("url"))
             m["packages"] = QVariantList{QVariantMap{{"name",QUrl(m["url"].toString()).fileName() +
-                " · " + QString::number(m["size"].toDouble()/1048576.,'f',1) + " MiB"}}};
+                (m.contains("size") ? " · " + QString::number(m["size"].toDouble()/1048576.,'f',1) + " MiB" : QString())}}};
         m["current"] = current;
         m["backup"] = installedVersion("run/backups/" + spec.id);
         m["available"] = llama ? m.value("version").toString().mid(1).toInt() > current.mid(1).toInt() :
@@ -160,7 +160,8 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
         r->deleteLater();
         const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (http == 403 || http == 429 || http >= 500) {
-            if (spec.id == "llama") finish("GitHub 暂时无法提供发布清单");
+            if (readMarker) finish(QString("GitHub 构建编号获取失败（HTTP %1），请稍后重试").arg(http));
+            else if (!pinned.isEmpty()) llamaPage(spec, pinned, marker);
             else fromReleasePage(spec);
             return;
         }
@@ -175,7 +176,8 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
                 finish("官方构建编号格式或 SHA-256 校验失败");
                 return;
             }
-            checkRelease(spec, marker, tag);
+            if (marker.value("page").toBool()) llamaPage(spec, tag, marker);
+            else checkRelease(spec, marker, tag);
             return;
         }
         const auto document = QJsonDocument::fromJson(bytes);
@@ -189,16 +191,7 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
                 finish("未找到可验证的 " + (pinned.isEmpty() ? QString("稳定版构建信息") : pinned + " macOS ARM64 发布包"));
                 return;
             }
-            if (match.take("marker").toBool()) {
-                checkRelease(spec, match);
-                return;
-            }
-            if (!marker.isEmpty()) {
-                match["tag"] = marker.value("tag");
-                match["hint"] = "官方稳定版 " + marker.value("tag").toString() + " 指定的构建 " + pinned;
-            }
-            releases[spec.id] = match;
-            finish("已核对 macOS ARM64 发布包 " + match.value("version").toString());
+            acceptLlama(spec, match, marker);
             return;
         }
         const auto d = document.object();
@@ -332,6 +325,50 @@ void Tools::stage(ToolSpec spec, QString archive, bool rollback) {
     if (controller.open(QIODevice::ReadOnly)) p->write(controller.readAll());
     p->closeWriteChannel();
 }
+void Tools::acceptLlama(ToolSpec spec, Map match, const Map &marker) {
+    if (match.take("marker").toBool()) {
+        checkRelease(spec, match);
+        return;
+    }
+    const auto build = match.value("version").toString();
+    if (!marker.isEmpty()) {
+        match["tag"] = marker.value("tag");
+        match["hint"] = "官方稳定版 " + marker.value("tag").toString() + " 指定的构建 " + build;
+    }
+    releases[spec.id] = match;
+    finish("已核对 macOS ARM64 发布包 " + build);
+}
+
+void Tools::llamaPage(ToolSpec spec, QString tag, Map marker) {
+    const QUrl url(spec.release + "expanded_assets/" + tag);
+    if (!configureNetwork(net, Source::Tools, url)) {
+        finish("GitHub 未检测到系统代理");
+        return;
+    }
+    status = "正在通过 GitHub 发布页校验 " + tag + "…";
+    emit changed();
+    QNetworkRequest req(url);
+    req.setTransferTimeout(20000);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    auto *r = net.get(req);
+    connect(r, &QNetworkReply::readyRead, r, [r] {
+        if (r->bytesAvailable() > 4*1024*1024) r->abort();
+    });
+    connect(r, &QNetworkReply::finished, this, [this,r,spec,tag,marker] {
+        r->deleteLater();
+        if (r->error() != QNetworkReply::NoError || r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+            finish("GitHub 发布页获取失败：" + r->errorString());
+            return;
+        }
+        auto match = LlamaRelease::pageAsset(spec,tag,r->readAll());
+        if (match.isEmpty()) {
+            finish("无法核实 GitHub 发布页 " + tag + " 的文件或 SHA-256");
+            return;
+        }
+        acceptLlama(spec,match,marker);
+    });
+}
+
 void Tools::fromReleasePage(ToolSpec spec) {
     // GitHub API anonymous rate limits do not affect the official release page.
     status = "通过 GitHub 发布页检查版本…";
@@ -353,6 +390,15 @@ void Tools::fromReleasePage(ToolSpec spec) {
         const QString prefix = spec.release + "tag/";
         const auto page = r->url().toString();
         const QString tag = page.mid(prefix.size());
+        if (spec.id == "llama") {
+            if (!page.startsWith(prefix) || (!LlamaRelease::buildTag(tag) &&
+                !QRegularExpression("^v[0-9]+[.][0-9]+[.][0-9]+$").match(tag).hasMatch())) {
+                finish("无法确认 llama.cpp 官方稳定版本");
+                return;
+            }
+            llamaPage(spec,tag);
+            return;
+        }
         if (!page.startsWith(prefix) ||
             !QRegularExpression("^v?[0-9]+[.][0-9]+[.][0-9]+$").match(tag).hasMatch()) {
             finish("无法确认 GitHub 最新的稳定版本");

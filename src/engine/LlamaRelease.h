@@ -34,8 +34,32 @@ inline QVariantMap asset(const ToolSpec &spec, const QJsonObject &release, const
     return {};
 }
 
+// GitHub's expanded assets fragment gives rounded sizes. Bind the digest to
+// the exact download link in the same list item, never to a neighboring asset.
+inline QVariantMap pageAsset(const ToolSpec &spec, const QString &tag, const QByteArray &html) {
+    static const QRegularExpression stable(R"(\Av[0-9]+\.[0-9]+\.[0-9]+\z)");
+    const bool marker = !buildTag(tag);
+    if (marker && !stable.match(tag).hasMatch()) return {};
+    const auto name = marker ? QString("nightly-tag.txt") : "llama-" + tag + "-bin-" + spec.pkg;
+    const auto url = spec.release + "download/" + tag + "/" + name;
+    const auto link = "href=\"" + QUrl(url).path().toUtf8() + "\"";
+    const auto pos = html.indexOf(link);
+    if (pos < 0 || html.indexOf(link,pos+1) >= 0) return {};
+    const auto end = html.indexOf("</li>",pos);
+    if (end < 0) return {};
+    const auto row = html.mid(pos,end-pos);
+    if (row.contains("<li") || row.count("href=") != 1) return {};
+    static const QRegularExpression digest(R"(>sha256:([a-f0-9]{64})</span>)");
+    auto matches = digest.globalMatch(QString::fromUtf8(row));
+    if (!matches.hasNext()) return {};
+    const auto hash = matches.next().captured(1);
+    if (matches.hasNext()) return {};
+    return {{"version",tag},{"tag",tag},{"sha256",hash},{"url",url},{"marker",marker},{"page",true}};
+}
+
 inline QString pinnedTag(const QVariantMap &marker, const QByteArray &bytes) {
-    if (bytes.size() != marker.value("size").toLongLong() ||
+    if (bytes.isEmpty() || bytes.size() > 64 ||
+        (!marker.value("page").toBool() && bytes.size() != marker.value("size").toLongLong()) ||
         QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex() != marker.value("sha256").toByteArray())
         return {};
     const auto tag = QString::fromLatin1(bytes.trimmed());
