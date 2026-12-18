@@ -85,11 +85,22 @@ if(APPLE)
     add_custom_target(macos_app ALL DEPENDS "${studio_package}")
     # cmake --install can follow a build of just the studio target.
     # Deploy into a staging bundle and verify it before replacing the installed app.
+    # Redirect only the Release bundle, keeping other install rules under the prefix.
+    get_filename_component(studio_bin "${CMAKE_CURRENT_SOURCE_DIR}/../bin" ABSOLUTE)
     string(CONFIGURE [=[
+        set(app_dir "${CMAKE_INSTALL_PREFIX}")
+        string(TOLOWER "${CMAKE_INSTALL_CONFIG_NAME}" install_config)
+        if(install_config STREQUAL "release"
+           AND (app_dir STREQUAL "@studio_bin@" OR app_dir STREQUAL "/usr/local"))
+            if(NOT IS_ABSOLUTE "$ENV{HOME}")
+                message(FATAL_ERROR "Set HOME or supply an explicit install --prefix")
+            endif()
+            set(app_dir "$ENV{HOME}/Applications")
+        endif()
         set(deploy "@studio_deploy@")
-        execute_process(COMMAND ${deploy} "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}"
+        execute_process(COMMAND ${deploy} "$ENV{DESTDIR}${app_dir}"
             COMMAND_ERROR_IS_FATAL ANY)
-        list(APPEND CMAKE_INSTALL_MANIFEST_FILES "${CMAKE_INSTALL_PREFIX}/LLM Studio.app")
+        list(APPEND CMAKE_INSTALL_MANIFEST_FILES "${app_dir}/LLM Studio.app")
     ]=] studio_install_code @ONLY)
     install(CODE "${studio_install_code}")
 else()
