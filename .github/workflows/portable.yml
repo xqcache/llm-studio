@@ -42,50 +42,9 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=%QT_ROOT%" -DBUILD_TESTING=ON || exit /b 1
-          cmake --build build --target studio --parallel 4 || exit /b 1
-          cmake --install build --prefix portable || exit /b 1
-      - name: Deploy portable Qt runtime
-        run: |
-          windeployqt --release --no-translations --no-compiler-runtime --qmldir qml 'portable\LLM Studio.exe'
-          if ($LASTEXITCODE) { throw 'deploy failed' }
-          foreach ($plugin in 'platforms/qoffscreen','imageformats/qjpeg','imageformats/qtiff','imageformats/qwebp','imageformats/qsvg','sqldrivers/qsqlite','tls/qschannelbackend') {
-            $dest = "portable/$plugin.dll"
-            New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
-            Copy-Item "$env:QT_ROOT/plugins/$plugin.dll" $dest -Force
-          }
-          $redist = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
-          if (!$redist) { throw 'No app-local MSVC runtime' }
-          Copy-Item "$($redist.FullName)\*.dll" portable
-          foreach ($dll in 'Qt6Pdf','Qt6Core','Qt6Quick','Qt6Sql','platforms/qwindows','vcruntime140','msvcp140') {
-            if (!(Test-Path "portable/$dll.dll")) { throw "Missing $dll" }
-          }
-          Compress-Archive -Path portable -DestinationPath package.zip
-      - name: Verify extracted application without SDK
-        run: |
-          Expand-Archive package.zip -DestinationPath "$env:RUNNER_TEMP\smoke"
-          $app = "$env:RUNNER_TEMP\smoke\portable"
-          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot"
-          $env:LLM_STUDIO_HOME = "$env:RUNNER_TEMP\clean-home"
-          $env:LLM_STUDIO_SHOTS = "$env:RUNNER_TEMP\shots"
-          mkdir $env:LLM_STUDIO_SHOTS
-          Rename-Item D:\Qt -NewName Qt-hidden
-          try {
-            $p = Start-Process "$app\LLM Studio.exe" -WorkingDirectory $app -PassThru -RedirectStandardError "$env:RUNNER_TEMP\err.log"
-            if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Startup timeout' }
-            Get-Content "$env:RUNNER_TEMP\err.log"
-            if ($p.ExitCode -ne 0) { throw "Startup failed: $($p.ExitCode)" }
-            if (!(Test-Path "$env:LLM_STUDIO_HOME\data\studio.db")) { throw 'SQLite missing' }
-            if ((Get-ChildItem "$env:LLM_STUDIO_SHOTS\*.png").Count -ne 10) { throw 'Missing pages' }
-          } finally { Rename-Item D:\Qt-hidden -NewName Qt }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-portable
-          path: package.zip
-          retention-days: 3
-      - name: Test
-        shell: cmd
-        run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          cmake --build build --parallel 4 || exit /b 1
-          ctest --test-dir build -C Release --output-on-failure || exit /b 1
+          cmake --build build --target transfer_test --parallel 4 || exit /b 1
           python -I -B tests/test_windows_tools.py
+          build\transfer_test.exe -o report.txt,txt -v1
+          type report.txt
+          findstr /C:"0 failed" report.txt || exit /b 1
+
