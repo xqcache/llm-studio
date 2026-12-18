@@ -130,7 +130,7 @@ ColumnLayout {
                 RowLayout {
                     visible: !!tool.modelData.active
                     Meter {
-                        label: tool.modelData.task.status
+                        label: tool.modelData.task.status + (tool.modelData.task.downloading && !tool.modelData.task.paused ? "    " + win.downloadSpeed(tool.modelData.task.speed) : "")
                         value: Math.round(tool.modelData.task.progress * 100) + "%"
                         fraction: tool.modelData.task.progress
                     }

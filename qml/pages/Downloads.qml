@@ -42,7 +42,7 @@ ColumnLayout {
                             ToolActions { job: tool.modelData }
                         }
                         Meter {
-                            label: tool.modelData.status
+                            label: tool.modelData.status + (tool.modelData.downloading && !tool.modelData.paused ? "    " + win.downloadSpeed(tool.modelData.speed) : "")
                             fraction: tool.modelData.progress
                             value: fraction > 0 ? Math.round(fraction * 100) + "%" : ""
                         }
@@ -87,7 +87,7 @@ ColumnLayout {
                             }
                         }
                         Meter {
-                            label: win.pretty(modelCard.task.done) + " / " + win.pretty(modelCard.task.total)
+                            label: win.downloadSize(modelCard.task.done) + " / " + win.downloadSize(modelCard.task.total)
                             fraction: modelCard.task.total ? modelCard.task.done / modelCard.task.total : 0
                             value: (fraction * 100).toFixed(1) + "%"
                         }
@@ -95,7 +95,8 @@ ColumnLayout {
                             Layout.fillWidth: true
                             color: "#687c94"
                             text: modelCard.task.error || "文件 " + Math.min(modelCard.task.index, modelCard.task.count) + " / " + modelCard.task.count +
-                                (modelCard.task.speed > 0 ? "    " + (modelCard.task.speed / 1048576).toFixed(1) + " MiB/s    预计剩余 " + Math.ceil((modelCard.task.total - modelCard.task.done) / modelCard.task.speed) + " 秒" : "")
+                                (modelCard.task.phase === "下载中" ? "    " + win.downloadSpeed(modelCard.task.speed) : "") +
+                                (modelCard.task.speed > 0 ? "    预计剩余 " + Math.ceil((modelCard.task.total - modelCard.task.done) / modelCard.task.speed) + " 秒" : "")
                         }
                     }
                 }

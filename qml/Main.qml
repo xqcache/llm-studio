@@ -104,6 +104,17 @@ ApplicationWindow {
             return (n / 1e3).toFixed(1) + "K";
         return String(n);
     }
+    function downloadSize(bytes) {
+        const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+        let size = Math.max(0, Number(bytes) || 0);
+        let i = 0;
+        while (size >= 1024 && i < units.length - 1) {
+            size /= 1024;
+            ++i;
+        }
+        return size.toFixed(i === 0 ? 0 : 1) + " " + units[i];
+    }
+    function downloadSpeed(bytes) { return downloadSize(bytes) + "/s"; }
     function pretty(n) {
         return n === undefined || n === null ? "—" : (Number(n) / 1073741824).toFixed(2) + " GiB";
     }
