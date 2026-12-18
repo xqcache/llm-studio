@@ -44,7 +44,11 @@ for plugin in "$plugins/networkinformation/"*.dylib; do
     cp "$plugin" "$dest/"
     set -- "$@" "-executable=$dest/${plugin##*/}"
 done
-"$deploy" "$stage/$app" -no-plugins -always-overwrite -no-codesign "$@"
+# Qt 6.8 cannot disable its own ad-hoc signing. We re-sign after adding qt.conf.
+if "$deploy" -help 2>&1 | grep -q -- '-no-codesign'; then
+    set -- -no-codesign "$@"
+fi
+"$deploy" "$stage/$app" -no-plugins -always-overwrite "$@"
 printf '[Paths]\nPrefix = .\nPlugins = PlugIns\nQmlImports = Resources/qml\n' > "$bundle/Resources/qt.conf"
 # Resources/qml is sealed as data by codesign --deep, so sign its binaries first.
 find "$bundle/Resources/qml" -name '*.dylib' -exec /usr/bin/codesign --force --sign - {} +
