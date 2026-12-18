@@ -173,10 +173,6 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
     QUrl url(spec.endpoint);
     if (readMarker) url = QUrl(marker.value("url").toString());
     else if (!pinned.isEmpty()) url = url.resolved(QUrl("tags/" + pinned));
-    if (!configureNetwork(net, Source::Tools, url)) {
-        finish("GitHub 未检测到系统代理，请检查网络设置");
-        return;
-    }
     busy = true;
     status = readMarker ? "正在校验稳定版构建编号…" : pinned.isEmpty() ?
              "正在查询官方稳定版本…" : "正在核对 macOS ARM64 构建 " + pinned + "…";
@@ -347,8 +343,6 @@ void Tools::download(QUrl url) {
     requestPackage();
 }
 void Tools::requestPackage() {
-    if (!configureNetwork(net, Source::Tools, source))
-        return downloadError("未检测到系统代理，请设置代理或关闭推理工具代理后继续");
     const qint64 offset = archive->size();
     QNetworkRequest req(source);
     req.setRawHeader("Accept-Encoding", "identity");
@@ -460,10 +454,6 @@ void Tools::acceptLlama(ToolSpec spec, Map match, const Map &marker) {
 
 void Tools::llamaPage(ToolSpec spec, QString tag, Map marker) {
     const QUrl url(spec.release + "expanded_assets/" + tag);
-    if (!configureNetwork(net, Source::Tools, url)) {
-        finish("GitHub 未检测到系统代理");
-        return;
-    }
     status = "正在通过 GitHub 发布页校验 " + tag + "…";
     emit changed();
     QNetworkRequest req(url);
@@ -493,10 +483,6 @@ void Tools::fromReleasePage(ToolSpec spec) {
     status = "通过 GitHub 发布页检查版本…";
     emit changed();
     QUrl latest(spec.release + "latest");
-    if (!configureNetwork(net, Source::Tools, latest)) {
-        finish("GitHub 未检测到系统代理");
-        return;
-    }
     QNetworkRequest req(latest);
     req.setTransferTimeout(20000);
     auto *r = net.get(req);
@@ -576,8 +562,6 @@ void Tools::githubRequest(const QJsonObject &request) {
         if (!workspace) return downloadError("缺少安装暂存目录");
         return download(url);
     }
-    if (!configureNetwork(net, Source::Tools, url))
-        return downloadError("未检测到系统代理，请设置代理或关闭推理工具代理后重试");
     QNetworkRequest req(url);
     req.setTransferTimeout(30000);
     auto *r = net.get(req);

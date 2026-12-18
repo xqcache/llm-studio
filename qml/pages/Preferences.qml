@@ -8,11 +8,6 @@ ColumnLayout {
     id: prefsPage
     spacing: win.gap
     property bool reduced: !!studio.settings.reduceMotion
-    property string proxyStatus: ""
-    function detect() {
-        proxyStatus = studio.proxyInfo();
-    }
-    Component.onCompleted: detect()
     FolderDialog {
         id: picker
         title: "选择 LLM 工作目录"
@@ -20,68 +15,6 @@ ColumnLayout {
         onAccepted: moveDialog.choose(selectedFolder)
     }
     WorkspaceDialog { id: moveDialog }
-    Card {
-        Layout.fillWidth: true
-        Layout.preferredHeight: win.compact ? 211 : 235
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: win.compact ? 14 : 21
-            spacing: win.compact ? 6 : 10
-            PanelTitle {
-                text: "网络与代理"
-            }
-            Rule {}
-            RowLayout {
-                ColumnLayout {
-                    spacing: 16
-                    SourceSwitch {}
-                    SourceSwitch {
-                        toolDownloads: true
-                        visible: !win.options?.hostResources
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                Rectangle {
-                    Layout.preferredWidth: 1
-                    Layout.fillHeight: true
-                    color: "#e4e9f1"
-                }
-                ColumnLayout {
-                    Layout.leftMargin: 20
-                    Layout.preferredWidth: 410
-                    RowLayout {
-                        LabelText {
-                            text: win.options?.hostResources ? "Windows 系统代理" : "macOS 系统代理"
-                            Layout.fillWidth: true
-                            font.weight: Font.Medium
-                        }
-                        Btn {
-                            text: "重新检测"
-                            kind: "link"
-                            glyph: "restart"
-                            onClicked: prefsPage.detect()
-                        }
-                    }
-                    LabelText {
-                        Layout.fillWidth: true
-                        text: prefsPage.proxyStatus
-                        font.pixelSize: 13
-                        color: "#53657e"
-                        lineHeight: 1.4
-                        wrapMode: Text.Wrap
-                    }
-                }
-            }
-            LabelText {
-                Layout.fillWidth: true
-                color: "#74869d"
-                font.pixelSize: 12
-                text: "代理开关即时保存，下一次请求生效。未检测到代理时会提示，127.0.0.1 始终直连。"
-            }
-        }
-    }
     Card {
         Layout.fillWidth: true
         Layout.fillHeight: true

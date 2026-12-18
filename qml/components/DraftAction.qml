@@ -24,7 +24,7 @@ RowLayout {
         color: "#63758f"
         text: row.transferring ? row.current.status.phase + " · " + win.pretty(row.current.status.done) + " / " + win.pretty(row.current.status.total)
             : row.loading ? "正在匹配草稿模型…"
-            : row.failed ? "版本查询失败，请检查网络或模型仓库代理"
+            : row.failed ? "版本查询失败，请检查网络连接"
             : !row.match.repo ? (row.linked ? "已关联 · 暂无可确认的自动更新" : "暂无可确认的匹配版本")
             : row.match.current ? "已关联最新版本 · " + row.match.revision.slice(0, 8)
             : row.inUse ? "已匹配，停止该模型后可操作"

@@ -84,7 +84,6 @@ ColumnLayout {
         }
     }
     RowLayout {
-        SourceSwitch {}
         Item {
             Layout.fillWidth: true
         }

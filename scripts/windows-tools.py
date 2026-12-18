@@ -244,16 +244,8 @@ def run(home, action, tool, variant, tag, workspace=None):
 
 if __name__ == "__main__":
     try:
-        action, tool, variant, tag, proxy, *paths = sys.argv[1:]
-        STUDIO = proxy == "studio"
-        if STUDIO or proxy == "direct":
-            urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-        elif action != "rollback":
-            proxies = urllib.request.getproxies()
-            endpoint = proxies.get("https") or proxies.get("http")
-            if not endpoint:
-                raise ValueError("未检测到系统代理，请设置代理或关闭代理开关")
-            urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({"https": endpoint})))
+        action, tool, variant, tag, transport, *paths = sys.argv[1:]
+        STUDIO = transport == "studio"
         emit(result=run(Path.cwd().resolve(), action, tool, variant, tag, Path(paths[0]) if paths else None))
     except Exception as exc:
         emit(error=str(exc))

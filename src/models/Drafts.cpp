@@ -323,11 +323,6 @@ Map Library::matchDraft(const Map &model, const List &catalog) {
 void Library::refreshCatalog() {
     if (catalogStatus == "loading") return;
     const QUrl url(Registry::modelEndpoint + "api/models?author=incoai&search=DFlash2&full=true&cardData=true&limit=100");
-    if (!configureNetwork(catalogNet, Source::Models, url)) {
-        catalogStatus = "error";
-        emit draftsChanged();
-        return;
-    }
     catalogStatus = "loading";
     emit draftsChanged();
     QNetworkRequest request(url);

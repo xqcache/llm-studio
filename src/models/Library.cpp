@@ -181,11 +181,6 @@ void Library::get(QString url, std::function<void(QJsonDocument)> done) {
         emit message("请等待当前查询完成");
         return;
     }
-    if (!configureNetwork(net, Source::Models, QUrl(mirror + "api/models" + url))) {
-        note("HF Mirror 未检测到系统代理");
-        emit message(notice);
-        return;
-    }
     note("正在查询 HF Mirror…", true);
     QNetworkRequest req{QUrl(mirror + "api/models" + url)};
     req.setTransferTimeout(18000);
@@ -260,11 +255,6 @@ void Library::checkCards(QString owner, bool retry) {
             cardQueue.append(i);
     }
     if (cardQueue.isEmpty()) return;
-    if (!configureNetwork(cards, Source::Models, QUrl(mirror))) {
-        cardQueue.clear();
-        note("HF Mirror 未检测到系统代理");
-        return;
-    }
     emit cardProgress();
     fetchCards();
 }
