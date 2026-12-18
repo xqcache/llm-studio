@@ -32,6 +32,8 @@ class DownloadTest : public QObject {
         qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
         for (QString d : {"run", "config/profiles", "models", "cache/downloads"})
             QVERIFY(QDir().mkpath(path(d)));
+        const auto record = Registry::defaultTool().record();
+        QVERIFY(QDir().mkpath(QFileInfo(path(record)).absolutePath()));
         QVERIFY(write("config/settings.json", {{"models",path("models")},{"active","first"}}));
         List models{Map{{"repo","demo/model"},{"id","first"},{"quant","Q4"}},
                     Map{{"repo","demo/model"},{"id","second"},{"quant","Q8"}}};
@@ -67,8 +69,6 @@ class DownloadTest : public QObject {
         lib.resolveDraft(lib.find("first"),pkg);
         QTRY_COMPARE(lib.find("first").value("draft").toString(),folder);
         lib.bindDraft("first",{});
-        const auto record = Registry::defaultTool().record();
-        QVERIFY(QDir().mkpath(QFileInfo(path(record)).absolutePath()));
         QVERIFY(write(record,{{"key","first"}}));
         lib.bindDraft("first",folder);
         QVERIFY(!lib.find("first").contains("draft"));
