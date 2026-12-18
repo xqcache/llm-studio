@@ -8,14 +8,14 @@ on:
         default: false
 permissions:
   contents: read
-concurrency: portable-release
+concurrency: portable-release-${{ github.sha }}
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-latest
             arch: clang_64
             label: macOS-arm64
           - os: windows-2022
@@ -31,7 +31,7 @@ jobs:
         with:
           version: '6.8.3'
           arch: ${{ matrix.arch }}
-          modules: qtpdf
+          modules: qtpdf qtimageformats
           cache: true
       - name: Prepare portable folder and Qt licenses
         shell: bash
@@ -81,7 +81,9 @@ jobs:
           $env:LLM_STUDIO_HOME = "$env:RUNNER_TEMP/home"
           $env:LLM_STUDIO_SHOTS = "$env:RUNNER_TEMP/shots"
           New-Item -ItemType Directory $env:LLM_STUDIO_SHOTS | Out-Null
-          $process = Start-Process $exe -Wait -PassThru
+          $env:QT_FORCE_STDERR_LOGGING = '1'
+          $process = Start-Process $exe -Wait -PassThru -RedirectStandardError "$env:RUNNER_TEMP/portable.log"
+          Get-Content "$env:RUNNER_TEMP/portable.log"
           if ($process.ExitCode -ne 0 -or (Get-ChildItem "$env:LLM_STUDIO_SHOTS/*.png").Count -ne 10 -or !(Test-Path "$env:LLM_STUDIO_HOME/data/studio.db")) { throw "Portable startup failed ($($process.ExitCode))" }
           Compress-Archive -Path portable -DestinationPath "$env:PACKAGE.zip"
       - uses: actions/upload-artifact@v4
