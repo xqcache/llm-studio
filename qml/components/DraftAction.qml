@@ -8,7 +8,8 @@ RowLayout {
     readonly property bool loading: library.catalogStatus === "loading"
     readonly property bool failed: library.catalogStatus === "error"
     readonly property bool inUse: !win.off && modelEntry.id === studio.current.id
-    readonly property bool transferring: !!transfer.tasks.length && transfer.status.id === modelEntry.id
+    readonly property var current: transfer.tasks.find(t => t.status.id === modelEntry.id)
+    readonly property bool transferring: !!current
     readonly property bool linked: !!modelEntry.draft
     readonly property bool canChange: !row.inUse && !library.busy && !transfer.tasks.length && win.canModify
     Layout.fillWidth: true
@@ -21,7 +22,7 @@ RowLayout {
         Layout.fillWidth: true
         font.pixelSize: 12
         color: "#63758f"
-        text: row.transferring ? transfer.status.phase + " · " + win.pretty(transfer.status.done) + " / " + win.pretty(transfer.status.total)
+        text: row.transferring ? row.current.status.phase + " · " + win.pretty(row.current.status.done) + " / " + win.pretty(row.current.status.total)
             : row.loading ? "正在匹配草稿模型…"
             : row.failed ? "版本查询失败，请检查网络或模型仓库代理"
             : !row.match.repo ? (row.linked ? "已关联 · 暂无可确认的自动更新" : "暂无可确认的匹配版本")

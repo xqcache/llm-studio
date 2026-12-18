@@ -6,7 +6,7 @@
 class Transfer : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
-    Q_PROPERTY(QVariantList tasks READ tasks NOTIFY changed)
+    Q_PROPERTY(QVariantList tasks READ tasks NOTIFY tasksChanged)
   public:
     QVariantList tasks() const;
     bool contains(const QString &id) const;
@@ -24,6 +24,7 @@ class Transfer : public QObject {
     void complete(bool ok, const QString &why = {});
   signals:
     void changed();
+    void tasksChanged();
     void message(QString text);
     void validated(QVariantMap model, QVariantList staged);
 

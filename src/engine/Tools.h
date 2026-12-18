@@ -37,6 +37,7 @@ class Tools : public QObject {
     void message(QString msg);
 
   private:
+    friend class StudioUi;
     Tools(QObject *p, int row);
     QList<Tools *> workers;
     int workerRow = -1;

@@ -141,7 +141,7 @@ ColumnLayout {
                     LabelText {
                         Layout.fillWidth: true
                         text: tool.packages && win.toolInUse(tool.modelData.id) ? "正在使用，停止服务后可更新或回退此工具。" :
-                              tool.modelData.hint || (tool.modelData.active ? "" : tool.modelData.task.status || "更新来源  ·  " + tool.modelData.source)
+                              tool.modelData.task.status || tool.modelData.hint || "更新来源  ·  " + tool.modelData.source
                         font.pixelSize: 13
                         color: "#60748d"
                     }

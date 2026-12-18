@@ -594,12 +594,12 @@ void Library::enqueue(Map model, List files) {
     transfer.others << task;
     connect(task, &Transfer::message, this, &Library::message);
     connect(task, &Transfer::validated, this, [this, task](Map m, List parts) { commit(*task, m, parts); });
-    connect(task, &Transfer::changed, this, [this, task] {
+    connect(task, &Transfer::tasksChanged, this, [this, task] {
         if (!task->busy()) {
             transfer.others.removeOne(task);
             task->deleteLater();
         }
-        emit transfer.changed();
+        emit transfer.tasksChanged();
     });
     task->begin(model, files);
 }
