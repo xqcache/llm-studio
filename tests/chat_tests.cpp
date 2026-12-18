@@ -21,6 +21,39 @@ class Session : public ChatSession {
 class ChatTests : public QObject {
     Q_OBJECT
   private slots:
+    void pasteRequest() {
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        qputenv("LLM_STUDIO_HOME",home.path().toUtf8());
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        Session chat(server.serverPort());
+        QSignalSpy pasted(&chat,&ChatSession::imagePasted);
+        QMimeData data;
+        data.setText("sample");
+        QVERIFY(!chat.attachMimeImage(data));
+        QImage image(8,8,QImage::Format_RGB32);
+        image.fill(Qt::red);
+        data.setImageData(image);
+        QVERIFY(chat.attachMimeImage(data));
+        QVERIFY(pasted.isEmpty());
+        chat.enableOcr();
+        QVERIFY(chat.attachMimeImage(data));
+        QCOMPARE(pasted.size(),1);
+        auto url = pasted.first().first().toUrl();
+        QVERIFY(!server.hasPendingConnections());
+        chat.discardPaste();
+        QVERIFY(!chat.send("",url));
+        QVERIFY(chat.attachMimeImage(data));
+        QVERIFY(chat.send("",url));
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection();
+        QTRY_VERIFY(peer->peek(65536).contains("data:image/png;base64"));
+        const auto body = peer->readAll();
+        QVERIFY(body.contains("Markdown"));
+        QVERIFY(body.contains("iVBORw0KGgo"));
+        chat.cancel();
+    }
     void ocrRequest() {
         QTemporaryDir home;
         QVERIFY(home.isValid());

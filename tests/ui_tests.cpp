@@ -3,6 +3,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QPalette>
+#include <QClipboard>
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -735,6 +736,33 @@ class StudioUi : public QObject {
         QTRY_COMPARE(field()->property("value").toString(), QString("768M"));
         view.studio.setProperty("current", Map{{"id", "other"}, {"family", "Flint"}});
         QTRY_VERIFY(field() && field()->isVisible() && !field()->isEnabled());
+    }
+    void pasteIntoChat() {
+        if (QGuiApplication::platformName() != "offscreen") QSKIP("Use only the isolated clipboard");
+        TestWindow view;
+        auto *root = view.window();
+        QVERIFY(root);
+        root->setProperty("page",9);
+        QTRY_VERIFY(root->findChild<QQuickItem *>("chatPrompt"));
+        auto *prompt = root->findChild<QQuickItem *>("chatPrompt");
+        auto *chat = root->findChild<QObject *>("localChat");
+        auto *clip = QGuiApplication::clipboard();
+        prompt->forceActiveFocus();
+        clip->setText("test");
+        QTest::keyClick(root,Qt::Key_V,Qt::ControlModifier);
+        QTRY_COMPARE(prompt->property("text").toString(),QString("test"));
+        QImage img(12,12,QImage::Format_RGB32);
+        img.fill(Qt::blue);
+        clip->setImage(img);
+        QVERIFY(clip->mimeData()->hasImage());
+        QVERIFY(view.studio.chat()->setProperty("images",true));
+        QTest::keyClick(root,Qt::Key_V,Qt::ControlModifier);
+        QCOMPARE(chat->property("attachment").toUrl().scheme(),QString("clipboard"));
+        QCOMPARE(prompt->property("text").toString(),QString("test"));
+        QTRY_COMPARE(root->findChild<QObject *>("chatThumbnail")->property("status").toInt(),1);
+        QVERIFY(QMetaObject::invokeMethod(chat,"removeImage"));
+        QVERIFY(chat->property("attachment").toUrl().isEmpty());
+        clip->clear();
     }
     void crossPlatformNavigation() {
         TestWindow view;

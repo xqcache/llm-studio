@@ -9,12 +9,27 @@ ColumnLayout {
     objectName: "localChat"
     readonly property var inference: studio.chat
     property url attachment: ""
+    property url preview: ""
     spacing: win.gap
+    function removeImage() {
+        inference.discardPaste()
+        attachment = ""
+        preview = ""
+    }
+    Connections {
+        target: chat.inference
+        function onImagePasted(url, thumbnail) {
+            chat.attachment = url
+            chat.preview = thumbnail
+        }
+        function onResetComposer() { chat.removeImage() }
+    }
+    Component.onDestruction: if (inference) inference.discardPaste()
 
     function submit() {
         if (inference.send(prompt.text, attachment)) {
             prompt.clear();
-            attachment = "";
+            removeImage();
         }
     }
 
@@ -22,7 +37,11 @@ ColumnLayout {
         id: imagePicker
         title: "选择图片"
         nameFilters: ["PNG / JPEG (*.png *.jpg *.jpeg)"]
-        onAccepted: chat.attachment = selectedFile
+        onAccepted: {
+            chat.removeImage()
+            chat.attachment = selectedFile
+            chat.preview = selectedFile
+        }
     }
     Hint {
         Layout.fillWidth: true
@@ -116,7 +135,11 @@ ColumnLayout {
                     id: prompt
                     objectName: "chatPrompt"
                     Accessible.name: "消息"
-                    placeholderText: studio.current.family === "Xiaomi-OCR-0" ? "添加图片后直接发送可识别为 Markdown，也可输入提取要求" : "输入消息"
+                    Keys.onPressed: event => {
+                        if (event.matches(StandardKey.Paste))
+                            event.accepted = inference.pasteImage()
+                    }
+                    placeholderText: studio.current.family === "Xiaomi-OCR-0" ? "粘贴或添加图片后直接发送可识别为 Markdown，也可输入提取要求" : inference.images ? "输入消息或粘贴图片" : "输入消息"
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                 }
@@ -128,14 +151,27 @@ ColumnLayout {
                     enabled: inference.images && !inference.generating
                     onClicked: imagePicker.open()
                 }
+                Image {
+                    objectName: "chatThumbnail"
+                    visible: chat.preview.toString() !== ""
+                    source: chat.preview
+                    cache: false
+                    sourceSize: Qt.size(144, 96)
+                    Layout.preferredWidth: 66
+                    Layout.preferredHeight: 44
+                    fillMode: Image.PreserveAspectFit
+                    autoTransform: true
+                }
                 LabelText {
                     Layout.fillWidth: true
-                    text: chat.attachment.toString() ? decodeURIComponent(chat.attachment.toString().split("/").pop()) : ""
+                    elide: Text.ElideMiddle
+                    text: chat.attachment.toString().startsWith("clipboard:") ? "粘贴的图片" :
+                          chat.attachment.toString() ? decodeURIComponent(chat.attachment.toString().split("/").pop()) : ""
                 }
                 Btn {
                     text: "移除图片"
                     visible: chat.attachment.toString() !== ""
-                    onClicked: chat.attachment = ""
+                    onClicked: chat.removeImage()
                 }
                 Btn {
                     text: "取消生成"

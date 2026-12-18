@@ -20,6 +20,9 @@ class ChatSession : public QObject {
 
   public:
     bool generating() const { return stream != nullptr; }
+    Q_INVOKABLE bool pasteImage();
+    Q_INVOKABLE void discardPaste() { pastedPng.clear(); }
+    bool attachMimeImage(const QMimeData &data);
     Q_INVOKABLE bool send(QString prompt, QUrl image);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clear();
@@ -27,6 +30,8 @@ class ChatSession : public QObject {
     Q_INVOKABLE void openChat(int index);
 
   signals:
+    void imagePasted(QUrl attachment, QUrl preview);
+    void resetComposer();
     void changed();
     void launchFailed(QString reason);
     void responseChanged();
@@ -48,7 +53,7 @@ class ChatSession : public QObject {
     static QString replyError(QNetworkReply *, const QJsonObject &);
     bool visionRejected = false, visionVerified = false, imageTurn = false;
     QString detail, capability, transcript, question, answer, reasoning, result;
-    QByteArray pending;
+    QByteArray pending, pastedPng;
     bool done = false, completed = false;
     QJsonArray conversation;
     QJsonObject turn;

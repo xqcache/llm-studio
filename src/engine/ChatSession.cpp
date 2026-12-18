@@ -1,6 +1,57 @@
 #include "ChatSession.h"
 #include "core/History.h"
 #include <QImageReader>
+#include <QGuiApplication>
+#include <QClipboard>
+#include <QImage>
+
+static constexpr int imageLimit = 16 * 1024 * 1024;
+static const QUrl pasteUrl("clipboard:/image.png");
+
+bool ChatSession::pasteImage() {
+    const auto *data = QGuiApplication::clipboard()->mimeData();
+    return data && attachMimeImage(*data);
+}
+
+bool ChatSession::attachMimeImage(const QMimeData &data) {
+    QUrl local;
+    if (data.hasUrls()) {
+        const auto urls = data.urls();
+        if (urls.size() == 1 && urls.first().isLocalFile() &&
+            urls.first().fileName().contains(QRegularExpression("(?i)[.](png|jpe?g)$")))
+            local = urls.first();
+    }
+    if (local.isEmpty() && !data.hasImage()) return false;
+    auto reject = [this](const QString &reason) {
+        result = reason;
+        emit responseChanged();
+        return true;
+    };
+    if (generating()) return reject("请等当前回答完成后再粘贴图片");
+    if (!images) return reject("当前模型未确认支持图片输入");
+    if (!local.isEmpty()) {
+        const QFileInfo file(local.toLocalFile());
+        if (!file.isFile() || !file.isReadable() || file.size() > imageLimit)
+            return reject("请选择不超过 16 MiB 的本机 PNG 或 JPEG");
+        discardPaste();
+        emit imagePasted(local,local);
+        return true;
+    }
+    const auto image = qvariant_cast<QImage>(data.imageData());
+    if (image.isNull()) return reject("无法读取剪贴板图片");
+    auto encode = [](const QImage &img) {
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        return img.save(&buffer,"PNG") ? buffer.data() : QByteArray{};
+    };
+    const auto png = encode(image);
+    if (png.isEmpty() || png.size() > imageLimit)
+        return reject("无法添加图片，请缩小后重试（PNG 最大 16 MiB）");
+    pastedPng = png;
+    const auto thumb = encode(image.scaled(144,96,Qt::KeepAspectRatio,Qt::SmoothTransformation));
+    emit imagePasted(pasteUrl,QUrl::fromEncoded("data:image/png;base64," + thumb.toBase64()));
+    return true;
+}
 
 QString ChatSession::replyError(QNetworkReply *reply, const QJsonObject &body) {
     const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -31,16 +82,25 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
     if (!attachment.isEmpty()) {
         if (!images)
             return reject("当前模型未确认支持图片输入");
-        QFile file(attachment.toLocalFile());
-        if (!attachment.isLocalFile() || !file.open(QIODevice::ReadOnly) || file.size() > 16 * 1024 * 1024)
-            return reject("无法读取图片，请选择不超过 16 MiB 的本机 PNG 或 JPEG");
-        QImageReader reader(&file);
-        const auto format = reader.format();
-        if (!reader.canRead() || (format != "png" && format != "jpeg"))
-            return reject("请选择有效的 PNG 或 JPEG 图片");
-        file.seek(0);
-        const auto url = "data:image/" + format + ";base64," + file.readAll().toBase64();
-        imageName = QFileInfo(file).fileName();
+        QByteArray bytes, format;
+        if (attachment == pasteUrl) {
+            if (pastedPng.isEmpty()) return reject("请重新粘贴图片");
+            bytes = pastedPng;
+            format = "png";
+            imageName = "粘贴的图片.png";
+        } else {
+            QFile file(attachment.toLocalFile());
+            if (!attachment.isLocalFile() || !file.open(QIODevice::ReadOnly) || file.size() > imageLimit)
+                return reject("无法读取图片，请选择不超过 16 MiB 的本机 PNG 或 JPEG");
+            QImageReader reader(&file);
+            format = reader.format();
+            if (!reader.canRead() || (format != "png" && format != "jpeg"))
+                return reject("请选择有效的 PNG 或 JPEG 图片");
+            file.seek(0);
+            bytes = file.readAll();
+            imageName = QFileInfo(file).fileName();
+        }
+        const auto url = "data:image/" + format + ";base64," + bytes.toBase64();
         content = QJsonArray{QJsonObject{{"type", "text"}, {"text", prompt}},
                              QJsonObject{{"type", "image_url"}, {"image_url", QJsonObject{{"url", QString::fromLatin1(url)}}}}};
     }
@@ -69,6 +129,7 @@ bool ChatSession::send(QString prompt, QUrl attachment) {
     if (ocr)
         payload["chat_template_kwargs"] = QJsonObject{{"enable_thinking", false}};
     auto *reply = network.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    discardPaste();
     stream = reply;
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] { consume(reply); });
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
@@ -214,6 +275,8 @@ void ChatSession::openChat(int index) {
 
 void ChatSession::newChat() {
     if (generating()) return;
+    discardPaste();
+    emit resetComposer();
     activeChat.clear();
     emit archivesChanged();
     conversation = {};
