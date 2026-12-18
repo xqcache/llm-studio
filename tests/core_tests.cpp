@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QtSql>
 #include "core/Data.h"
+#include "engine/LlamaRelease.h"
 #include "core/Workspace.h"
 #include "monitor/Usage.h"
 #include "monitor/Counters.h"
@@ -9,6 +10,46 @@ using namespace Data;
 class Checks : public QObject {
     Q_OBJECT
   private slots:
+#ifdef Q_OS_MACOS
+    void llamaStableBuild() {
+        const auto spec = *Registry::find("llama");
+        const auto makeRelease = [&](QString tag, QString name, QByteArray data, bool pre) {
+            const auto sha = QCryptographicHash::hash(data,QCryptographicHash::Sha256).toHex();
+            QJsonObject file{{"name",name},{"size",int(data.size())},{"digest","sha256:" + QString::fromLatin1(sha)},
+                             {"browser_download_url",spec.release + "download/" + tag + "/" + name}};
+            return QJsonObject{{"tag_name",tag},{"draft",false},{"prerelease",pre},{"assets",QJsonArray{file}}};
+        };
+        const auto stable = makeRelease("v1.2.0","nightly-tag.txt","b13368\n",false);
+        const auto marker = LlamaRelease::asset(spec,stable);
+        QVERIFY(marker.value("marker").toBool());
+        const auto tag = LlamaRelease::pinnedTag(marker,"b13368\n");
+        QCOMPARE(tag,QString("b13368"));
+        QCOMPARE(QUrl(spec.endpoint).resolved(QUrl("tags/" + tag)).toString(),
+                 QString("https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b13368"));
+        QVERIFY(LlamaRelease::pinnedTag(marker,"b13369\n").isEmpty());
+        auto bad = LlamaRelease::asset(spec,makeRelease("v1.3.1","nightly-tag.txt","../bad",false));
+        QVERIFY(LlamaRelease::pinnedTag(bad,"../bad").isEmpty());
+        const auto nightly = makeRelease(tag,"llama-b13368-bin-macos-arm64.tar.gz","fixture",true);
+        QVERIFY(LlamaRelease::asset(spec,nightly).isEmpty());
+        QVERIFY(LlamaRelease::asset(spec,nightly,"b13369").isEmpty());
+        const auto result = LlamaRelease::asset(spec,nightly,tag);
+        QCOMPARE(result.value("version").toString(),tag);
+        QCOMPARE(result.value("sha256").toString(),digest("fixture"));
+        auto classic = nightly;
+        classic["prerelease"] = false;
+        QVERIFY(!LlamaRelease::asset(spec,classic).isEmpty());
+        classic["draft"] = true;
+        QVERIFY(LlamaRelease::asset(spec,classic,tag).isEmpty());
+        auto file = nightly["assets"].toArray().first().toObject();
+        for (const auto key : {"digest","browser_download_url","name","size"}) {
+            auto changed = nightly;
+            auto asset = file;
+            asset.remove(key);
+            changed["assets"] = QJsonArray{asset};
+            QVERIFY(LlamaRelease::asset(spec,changed,tag).isEmpty());
+        }
+    }
+#endif
     void workspaceMove() {
         QTemporaryDir sandbox;
         QVERIFY(sandbox.isValid());

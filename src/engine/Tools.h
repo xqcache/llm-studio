@@ -38,5 +38,6 @@ class Tools : public QObject {
     QString status;
     void finish(QString msg);
     void fromReleasePage(ToolSpec spec);
+    void checkRelease(ToolSpec spec, const QVariantMap &marker = {}, const QString &pinned = {});
     void stage(ToolSpec spec, QString archive, bool rollback);
 };

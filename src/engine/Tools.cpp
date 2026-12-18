@@ -1,4 +1,5 @@
 #include "Tools.h"
+#include "LlamaRelease.h"
 #include <QDesktopServices>
 #ifdef Q_OS_WIN
 #include "LocalBackend.h"
@@ -130,19 +131,33 @@ void Tools::check(int row) {
         return;
     activeRow = row;
     releases.remove(spec.id);
-    if (!configureNetwork(net, Source::Tools, QUrl(spec.endpoint))) {
+    checkRelease(spec);
+}
+
+void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned) {
+    const bool readMarker = !marker.isEmpty() && pinned.isEmpty();
+    QUrl url(spec.endpoint);
+    if (readMarker) url = QUrl(marker.value("url").toString());
+    else if (!pinned.isEmpty()) url = url.resolved(QUrl("tags/" + pinned));
+    if (!configureNetwork(net, Source::Tools, url)) {
         finish("GitHub 未检测到系统代理，请检查网络设置");
         return;
     }
     busy = true;
-    status = "正在查询官方稳定版本…";
+    status = readMarker ? "正在校验稳定版构建编号…" : pinned.isEmpty() ?
+             "正在查询官方稳定版本…" : "正在核对 macOS ARM64 构建 " + pinned + "…";
     emit changed();
-    QNetworkRequest req{QUrl(spec.endpoint)};
+    QNetworkRequest req(url);
     req.setTransferTimeout(20000);
     req.setRawHeader("User-Agent", "LLM-Studio/0.1");
-    req.setRawHeader("Accept", "application/vnd.github+json");
+    if (!readMarker) req.setRawHeader("Accept", "application/vnd.github+json");
     auto *r = net.get(req);
-    connect(r, &QNetworkReply::finished, this, [this, r, spec] {
+    if (readMarker) {
+        connect(r, &QNetworkReply::readyRead, r, [r] {
+            if (r->bytesAvailable() > 64) r->abort();
+        });
+    }
+    connect(r, &QNetworkReply::finished, this, [this, r, spec, marker, pinned, readMarker] {
         r->deleteLater();
         const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (http == 403 || http == 429 || http >= 500) {
@@ -154,27 +169,37 @@ void Tools::check(int row) {
             finish(r->errorString());
             return;
         }
-        const auto document = QJsonDocument::fromJson(r->readAll());
-        if (spec.id == "llama") {
-            for (auto release : document.array()) {
-                const auto d = release.toObject();
-                const auto tag = d["tag_name"].toString();
-                if (d["draft"].toBool() || d["prerelease"].toBool() ||
-                    !QRegularExpression("^b[0-9]+$").match(tag).hasMatch()) continue;
-                const auto name = "llama-" + tag + "-bin-" + spec.pkg;
-                for (auto asset : d["assets"].toArray()) {
-                    const auto a = asset.toObject();
-                    const auto url = spec.release + "download/" + tag + "/" + name;
-                    const auto hash = a["digest"].toString();
-                    if (a["name"] != name || a["browser_download_url"] != url ||
-                        !QRegularExpression("^sha256:[0-9a-f]{64}$").match(hash).hasMatch()) continue;
-                    releases[spec.id] = {{"version",tag},{"tag",tag},{"sha256",hash.mid(7)},
-                                         {"size",a["size"].toInteger()},{"url",url}};
-                    finish("已核对 macOS ARM64 发布包 " + tag);
-                    return;
-                }
+        const auto bytes = r->readAll();
+        if (readMarker) {
+            const auto tag = LlamaRelease::pinnedTag(marker,bytes);
+            if (tag.isEmpty()) {
+                finish("官方构建编号格式或 SHA-256 校验失败");
+                return;
             }
-            finish("未找到可验证的 macOS ARM64 发布包");
+            checkRelease(spec, marker, tag);
+            return;
+        }
+        const auto document = QJsonDocument::fromJson(bytes);
+        if (spec.id == "llama") {
+            if (!document.isObject()) {
+                finish("GitHub 返回的发布清单不完整，请重新检查");
+                return;
+            }
+            auto match = LlamaRelease::asset(spec,document.object(),pinned);
+            if (match.isEmpty()) {
+                finish("未找到可验证的 " + (pinned.isEmpty() ? QString("稳定版构建信息") : pinned + " macOS ARM64 发布包"));
+                return;
+            }
+            if (match.take("marker").toBool()) {
+                checkRelease(spec, match);
+                return;
+            }
+            if (!marker.isEmpty()) {
+                match["tag"] = marker.value("tag");
+                match["hint"] = "官方稳定版 " + marker.value("tag").toString() + " 指定的构建 " + pinned;
+            }
+            releases[spec.id] = match;
+            finish("已核对 macOS ARM64 发布包 " + match.value("version").toString());
             return;
         }
         const auto d = document.object();

@@ -26,7 +26,7 @@ inline const QList<ToolSpec> tools = {
     {"splash", "Splash", "https://api.github.com/repos/incoai/splash/releases/latest",
      "https://github.com/incoai/splash/releases/", "arm64-macos26.tar.gz", "GitHub Releases",
      "qrc:/qml/engines/SplashOptions.qml", "splash/python/bin/python3", "splash/splash-control.py"},
-    {"llama", "llama.cpp", "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20",
+    {"llama", "llama.cpp", "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
      "https://github.com/ggml-org/llama.cpp/releases/", "macos-arm64.tar.gz", "ggml-org/llama.cpp",
      "qrc:/qml/engines/LocalOptions.qml", "python3", "mac-llama.py"}};
 #endif
