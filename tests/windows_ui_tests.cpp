@@ -199,7 +199,7 @@ class WindowsUiTest : public QObject {
             QVERIFY(open->property("enabled").toBool());
             for (int i = 0; i < Registry::tools.size(); ++i) {
                 const auto id = Registry::tools[i].id;
-                const bool allowed = stopped || id != "strata";
+                const bool allowed = id != "llama" && (stopped || id != "strata");
                 auto *install = toolButton(qobject_cast<QQuickWindow *>(root)->contentItem(), "installTool_" + id);
                 auto *rollback = toolButton(qobject_cast<QQuickWindow *>(root)->contentItem(), "rollbackTool_" + id);
                 QVERIFY(install && rollback);
@@ -211,7 +211,12 @@ class WindowsUiTest : public QObject {
         }
         tools.setProperty("busy", true);
         QVERIFY(!root->property("currentToolBusy").toBool());
-        QVERIFY(!open->property("enabled").toBool());
+        // llama is busy, but Atomic and Strata remain independently installable.
+        QVERIFY(open->property("enabled").toBool());
+        dialog->setProperty("row", 0);
+        QVERIFY(confirm->property("enabled").toBool());
+        dialog->setProperty("row", 2);
+        QVERIFY(!confirm->property("enabled").toBool());
     }
 
     void diskLayout() {

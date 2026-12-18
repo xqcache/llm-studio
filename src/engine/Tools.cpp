@@ -381,10 +381,13 @@ void Tools::requestPackage() {
             return downloadError("安装包为空或写入失败");
         archive->close();
 #ifdef Q_OS_WIN
-        if (!archive->rename(workspace->filePath("payload.part")))
+        if (!archive->rename(workspace->filePath("payload.part"))) {
+            archive.reset();
             return downloadError("保存安装包失败");
-#endif
+        }
+#else
         const auto file = archive->fileName();
+#endif
         archive->setAutoRemove(false);
         archive.reset();
 #ifdef Q_OS_WIN

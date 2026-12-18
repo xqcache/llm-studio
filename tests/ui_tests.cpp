@@ -109,6 +109,57 @@ class StudioUi : public QObject {
         QVERIFY(write("config/settings.json", {{"models", path("models")}, {"reduceMotion", true}}));
     }
 
+    void concurrentToolDownloads() {
+        const auto original = settings();
+        auto restore = qScopeGuard([&] { write("config/settings.json", original); });
+        auto prefs = original;
+        prefs["inferenceToolProxy"] = false;
+        prefs["modelRepositoryProxy"] = false;
+        QVERIFY(write("config/settings.json", prefs));
+        QVERIFY(QDir().mkpath(path("cache/downloads")));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        QHash<QString, QByteArray> requests;
+        connect(&server,&QTcpServer::newConnection,this,[&] {
+            auto *client = server.nextPendingConnection();
+            connect(client,&QTcpSocket::readyRead,client,[&,client] {
+                const auto req = client->readAll();
+                requests[QString::fromLatin1(req.split(' ').value(1))] = req;
+                client->write("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\npart");
+            });
+        });
+        TestWindow view;
+        QVERIFY(view.window());
+        auto &manager = view.tools;
+        const QString base = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        for (int i = 0; i < 2; ++i) {
+            auto *t = manager.workers.at(i);
+            t->activeRow = i;
+            t->busy = true;
+            t->download(QUrl(base + QString::number(i)));
+        }
+        view.library.transfer.begin({{"id","sample"},{"repo","demo/sample"}},
+                                    {Map{{"url",base+"model"},{"size",10}}});
+        view.window()->setProperty("page",5);
+        auto *a = manager.workers.first();
+        auto *b = manager.workers.last();
+        QTRY_COMPARE(requests.size(),3);
+        QTRY_COMPARE(view.window()->property("downloadCount").toInt(),3);
+        QTRY_COMPARE(a->archive->size(),4);
+        QTRY_COMPARE(b->archive->size(),4);
+        a->pause();
+        QVERIFY(a->isPaused() && !b->isPaused());
+        b->cancel();
+        QVERIFY(manager.busy && !b->busy);
+        a->resume();
+        QTRY_VERIFY(requests["/0"].toLower().contains("range: bytes=4-"));
+        a->cancel();
+        QVERIFY(!manager.busy);
+        QVERIFY(view.library.transfer.busy());
+        view.library.transfer.cancel();
+        QTRY_COMPARE(view.window()->property("downloadCount").toInt(),0);
+    }
+
     void draftComponents() {
         const auto original = settings();
         auto restore = qScopeGuard([&] {

@@ -59,6 +59,7 @@ void Transfer::complete(bool ok, const QString &why) {
     job.clear();
     phase.clear();
     parts.clear();
+    emit tasksChanged();
     emit changed();
     emit message(linked ? "DFlash2 已校验并关联到所选模型" : draft ? "DFlash2 已校验并加入模型组件" : "模型文件校验完成，已加入本地模型");
 }
@@ -89,6 +90,7 @@ void Transfer::cancel() {
     job.clear();
     phase.clear();
     parts.clear();
+    emit tasksChanged();
     emit changed();
     emit message("已取消下载");
 }
@@ -110,6 +112,7 @@ void Transfer::begin(Map model, List files) {
         parts << f;
         total += f.value("size").toLongLong();
     }
+    emit tasksChanged();
     next();
 }
 void Transfer::next() {
