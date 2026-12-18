@@ -29,10 +29,20 @@ for module in Qt/labs/folderlistmodel QML QtQml QtQml/Models QtQml/WorkerScript 
     done
 done
 for plugin in sqldrivers/libqsqlite platforms/libqcocoa platforms/libqoffscreen imageformats/libqsvg imageformats/libqjpeg imageformats/libqtiff imageformats/libqwebp \
-              tls/libqsecuretransportbackend networkinformation/libqapplenetworkinformation; do
+              tls/libqsecuretransportbackend; do
     mkdir -p "$bundle/PlugIns/${plugin%/*}"
     cp "$plugins/$plugin.dylib" "$bundle/PlugIns/$plugin.dylib"
     set -- "$@" "-executable=$bundle/PlugIns/$plugin.dylib"
+done
+# Qt renamed the Apple network information backend between releases.
+# Deploy the selected kit's optional plugins, independent of their names.
+for plugin in "$plugins/networkinformation/"*.dylib; do
+    [ -f "$plugin" ] || continue
+    case "$plugin" in *_debug.dylib) continue ;; esac
+    dest="$bundle/PlugIns/networkinformation"
+    mkdir -p "$dest"
+    cp "$plugin" "$dest/"
+    set -- "$@" "-executable=$dest/${plugin##*/}"
 done
 "$deploy" "$stage/$app" -no-plugins -always-overwrite -no-codesign "$@"
 printf '[Paths]\nPrefix = .\nPlugins = PlugIns\nQmlImports = Resources/qml\n' > "$bundle/Resources/qt.conf"
