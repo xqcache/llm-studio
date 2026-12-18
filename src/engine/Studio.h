@@ -65,6 +65,8 @@ class Studio : public QObject {
     Q_INVOKABLE void launch(QVariantMap draft);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void choose(QString id);
+    Q_INVOKABLE QVariantMap requiredTool(const QVariantMap &model) const;
+    Q_INVOKABLE bool chooseWithTool(QString id, QString tool);
     Q_PROPERTY(QVariantMap profiles READ profiles NOTIFY changed)
     QVariantMap profiles() const;
     Q_INVOKABLE void chooseTool(QString tool);

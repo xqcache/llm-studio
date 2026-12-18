@@ -261,10 +261,11 @@ ColumnLayout {
                         }
                     }
                     Btn {
-                        text: libPage.item.id === studio.current.id ? "启动参数" : "切换模型"
+                        readonly property bool selectedModel: libPage.item.id === studio.current.id && !win.needsTool(libPage.item)
+                        text: selectedModel ? "启动参数" : "切换模型"
                         kind: "soft"
                         enabled: win.canModify && !transfer.tasks.some(t => t.status.id === libPage.item.id)
-                        onClicked: if (libPage.item.id === studio.current.id)
+                        onClicked: if (selectedModel)
                             win.page = 1
                         else
                             win.switchTo(libPage.item)

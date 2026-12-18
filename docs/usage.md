@@ -21,6 +21,8 @@
 
 ## 工作台
 
+服务已停止时，如果目标模型明确要求另一款推理工具（如 Xiaomi-OCR-0 需要 llama.cpp），点击「同时切换」即可一起切换模型和工具。取消会保留当前选择。工具缺失时可前往「推理工具」安装。切换完成后，在运行总览启动服务。
+
 「工作台」提供「对话」和「文档识别」两个模式。识别为 OCR 家族的模型默认进入文档识别，其余默认进入对话。Studio 按模型记住上次选择。对话历史保存在本机 SQLite，文档识别队列、剪贴板图片、识别结果与手工修改只在当前进程保留。切换页面不会丢失任务，退出前请导出需要的结果。
 
 ![工作台中对照合成的双页 PDF 和经过编辑的表格](screenshots/studio/workbench.png)
@@ -107,7 +109,7 @@ llama.cpp 不加载这套组件，Windows 引擎的推测解码设置独立管�
 - [Atomic Engine](https://github.com/AtomicBot-ai/atomic-engine/releases) 可选 r5 或最新 Windows CUDA 13 版，同时下载 [Strata Control 0.1.80](https://github.com/Niko1221/Strata/releases/tag/v0.2.31) 作为 HTTP 桥接。[r5 对 Qwen4 的说明](https://github.com/AtomicBot-ai/atomic-engine/blob/atomic-v0.1.66-r5/README.md#L237) 标明只支持文本。保留图片配置时会阻止这条路径启动。要运行纯文本，请显式关闭该模型的「配置图片输入」。不自动更改上下文。
 - [Strata](https://github.com/Niko1221/Strata/releases) 匹配同时包含 Qwen4 CUDA 13 引擎和 Windows Control 的版本。选择本地 Qwen4-35B-A3B 双分片 GGUF 后，点击「运行总览 → 启动服务」。默认监听 127.0.0.1:8094。首次启动用随包 Control 离线生成 `cache/strata/<模型 ID>`，占用空间取决于模型，后续启动可复用。第二分片和 mmproj 直接从原目录读取。
 - [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) 支持 CPU x64 和 CUDA 12.4（含 cudart）安装、更新和回退。可用本地 llama-server 启动。默认端口 9931，使用 /props 读取运行时上下文和视觉能力，再核对 /v1/models。
-- 只在「推理工具」卡片点击「选择工具」切换当前工具。各工具独立保存配置，切换工具会提示确认丢弃未保存的参数。顶部的启动、停止和重启始终针对当前工具。Atomic 可设置显存预留、专家缓存、线程、预填充批量和推测解码。llama.cpp 可设置 GPU 卸载层数、KV 精度、Flash Attention、线程和批量。Strata 可设置显存预留和 KV 精度，超过 256K 时按 Control 的规则使用 YaRN 扩展。三者均可设置上下文要求、图片输入、回复上限和采样温度。温度选“引擎默认”时不发送 temperature。
+- 在「推理工具」卡片点击「选择工具」可手动切换。各工具独立保存配置，切换工具会提示确认丢弃未保存的参数。顶部的启动、停止和重启始终针对当前工具。Atomic 可设置显存预留、专家缓存、线程、预填充批量和推测解码。llama.cpp 可设置 GPU 卸载层数、KV 精度、Flash Attention、线程和批量。Strata 可设置显存预留和 KV 精度，超过 256K 时按 Control 的规则使用 YaRN 扩展。三者均可设置上下文要求、图片输入、回复上限和采样温度。温度选“引擎默认”时不发送 temperature。
 - 启动时识别 `models/<作者>/<仓库>/<量化版本>/` 中的完整 GGUF 分片，也识别仓库根目录中的单文件和共享 mmproj。外部放入的未登记文件只读。已登记模型的文件哈希可用于「校验 SHA-256」和「检查更新」。登记模型升级时用同盘硬链接在 `run/backups/models/<模型 ID>/` 保存上一版文件和清单。备份失败时停止升级。不要原地改写硬链接文件。
 - 已有服务的模型 ID、上下文和配置要求的图片能力都匹配时才会复用。停止只作用于本程序启动的实例。模型元数据和界面偏好在 `config/windows`，运行参数在 `run/studio-windows`，日志在 `run/logs`。工作目录选择见上文。
 

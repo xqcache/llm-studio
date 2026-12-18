@@ -90,6 +90,56 @@ class StudioUi : public QObject {
         QCOMPARE(settings().value("active"), original.value("active"));
     }
 
+    void switchModelAndTool() {
+        const auto original = settings();
+        const auto server = path("engines/llama.cpp/llama-server");
+        auto restore = qScopeGuard([&] {
+            write("config/settings.json", original);
+            QFile::remove(path("config/models.json"));
+            QFile::remove(server);
+        });
+        QVERIFY(QDir().mkpath(QFileInfo(server).absolutePath()));
+        QFile stub(server);
+        QVERIFY(stub.open(QIODevice::WriteOnly));
+        stub.close();
+        QVERIFY(stub.setPermissions(QFile::ReadOwner | QFile::ExeOwner));
+        const Map previous{{"id","old"}, {"family","Example"}, {"repo","example/old"}, {"quant","Q4"}, {"files",List{}}};
+        const Map target{{"id","ocr"}, {"family","Xiaomi-OCR-0"}, {"repo","example/ocr"}, {"quant","BF16"}, {"files",List{}}};
+        QVERIFY(write("config/models.json", {{"models", List{previous, target}}}));
+        auto demo = original;
+        demo["active"] = "old";
+        demo["defaultEngine"] = "splash";
+        QVERIFY(write("config/settings.json", demo));
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->setProperty("page", 3);
+        auto choose = [&](const QString &button) {
+            QVERIFY(QMetaObject::invokeMethod(w, "switchTo", Q_ARG(QVariant, QVariant(target))));
+            QTRY_VERIFY(findVisual(w->contentItem(), "confirmAccept"));
+            QCOMPARE(findVisual(w->contentItem(), "confirmAccept")->property("text").toString(), QString("同时切换"));
+            auto *item = findVisual(w->contentItem(), button);
+            QVERIFY(item && QMetaObject::invokeMethod(item, "clicked"));
+        };
+        choose("confirmCancel");
+        QCOMPARE(settings().value("active").toString(), QString("old"));
+        QCOMPARE(settings().value("defaultEngine").toString(), QString("splash"));
+        QCOMPARE(w->property("page").toInt(), 3);
+        QVERIFY(!view.studio.chooseWithTool("ocr", "splash"));
+        QVERIFY(write("run/llama.pid", {{"pid", 0}}));
+        QVERIFY(!view.studio.chooseWithTool("ocr", "llama"));
+        QVERIFY(QFile::remove(path("run/llama.pid")));
+        QCOMPARE(settings().value("active").toString(), QString("old"));
+        QCOMPARE(settings().value("defaultEngine").toString(), QString("splash"));
+        choose("confirmAccept");
+        QTRY_COMPARE(w->property("page").toInt(), 0);
+        QCOMPARE(w->property("engineId").toString(), QString("llama"));
+        QCOMPARE(settings().value("defaultEngine").toString(), QString("llama"));
+        QCOMPARE(settings().value("active").toString(), QString("ocr"));
+        QCOMPARE(view.studio.property("profile").toMap().value("maxContext").toString(), QString("8K"));
+        QVERIFY(w->property("off").toBool());
+    }
+
     void concurrentToolDownloads() {
         QVERIFY(QDir().mkpath(path("cache/downloads")));
         QTcpServer server;

@@ -139,22 +139,42 @@ ApplicationWindow {
         else
             select();
     }
+    function needsTool(m) {
+        const required = studio.requiredTool(m);
+        return !!required.id && required.id !== engineId;
+    }
     function switchTo(m) {
-        if (m.id === studio.current.id)
-            return;
-        if (m.family === "Xiaomi-OCR-0") {
+        const required = studio.requiredTool(m);
+        if (required.id && required.id !== engineId) {
             if (!off || studio.changing) {
-                msg("请等服务停止后再切换模型");
+                msg("请等服务停止后再切换模型和推理工具");
                 return;
             }
-            if (engineId !== "llama") {
-                const llama = toolsManager.engines.find(item => item.id === "llama");
-                const action = llama?.current ? "选择" : "安装并选择";
-                ask("此模型需要 llama.cpp",
-                    "当前选用的是 " + (engine.name || engineId) + "。请先" + action + " llama.cpp，再回来切换模型。",
+            if (!required.available) {
+                ask("此模型需要 " + required.name,
+                    "请先安装或配置 " + required.name + "，再切换到 " + m.family + "。",
                     "前往推理工具", function() { win.page = win.pages.indexOf("推理工具"); });
                 return;
             }
+            const target = m.id;
+            ask("同时切换推理工具？",
+                "切换到 " + m.family + " 需要将推理工具从 " + engine.name + " 切换为 " + required.name + "。" +
+                (anyDirty ? "\n未保存的参数修改将被丢弃。" : ""),
+                "同时切换", function() {
+                    if (!win.canModify) {
+                        win.msg("推理工具状态已变化，请稍后重试");
+                        return;
+                    }
+                    if (studio.chooseWithTool(target, required.id))
+                        win.page = 0;
+                });
+            return;
+        }
+        if (m.id === studio.current.id)
+            return;
+        if (required.id && (!off || studio.changing)) {
+            msg("请等服务停止后再切换模型");
+            return;
         }
         function select() {
             studio.choose(m.id);

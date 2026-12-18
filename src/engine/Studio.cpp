@@ -114,6 +114,87 @@ bool Studio::canPower() const { return !changing; }
 bool Studio::canRestart() const { return !changing && state == "running"; }
 bool Studio::canEditProfile() const { return !changing && !session.generating(); }
 #endif
+QVariantMap Studio::requiredTool(const QVariantMap &model) const {
+    if (!isXiaomiOcr(model))
+        return {};
+    const auto *spec = Registry::find("llama");
+    if (!spec)
+        return {};
+#ifdef Q_OS_WIN
+    bool available = false;
+    for (const auto &candidate : inference.backends) {
+        if (candidate.tool == spec->id && idOf(candidate.entry) == idOf(model)) {
+            available = !candidate.localWorker() || QFileInfo(candidate.workerPath()).isFile();
+            break;
+        }
+    }
+#else
+    const QFileInfo server(path(spec->directory() + "/llama-server"));
+    const bool available = server.isFile() && server.isExecutable();
+#endif
+    return {{"id", spec->id}, {"name", spec->display}, {"available", available}};
+}
+
+bool Studio::chooseWithTool(QString id, QString tool) {
+    const auto required = requiredTool(library->find(id));
+    if (id.isEmpty() || tool.isEmpty() || required.value("id") != tool ||
+        !required.value("available").toBool() || library->transfer.contains(id)) {
+        emit message("模型或推理工具已不可用，请检查后重试");
+        return false;
+    }
+#ifdef Q_OS_WIN
+    const bool busy = !inference.canSelect();
+#else
+    const bool busy = session.generating();
+#endif
+    if (changing || state != "off" || busy || documents()->property("busy").toBool()) {
+        emit message("请等待服务停止并结束当前任务后再切换");
+        return false;
+    }
+    {
+        Guard guard;
+        if (!guard.locked) {
+            emit message("配置正在使用，请稍后重试");
+            return false;
+        }
+        auto next = settings();
+#ifdef Q_OS_WIN
+        next["activeTool"] = tool;
+#else
+        if (QFileInfo::exists(path("run/splash.pid")) || QFileInfo::exists(path("run/llama.pid"))) {
+            emit message("检测到服务运行记录，请检查服务状态");
+            return false;
+        }
+        next["defaultEngine"] = tool;
+#endif
+        next["active"] = id;
+        if (!write("config/settings.json", next)) {
+            emit message("无法保存模型和推理工具");
+            return false;
+        }
+        prefs = next;
+    }
+    lastLogSize = -1;
+    log.clear();
+    emit logChanged();
+    points.clear();
+    metrics.clear();
+    emit sample();
+#ifdef Q_OS_WIN
+    selectLocal(id);
+#else
+    usageDate = {};
+    usageSignature.clear();
+    usageError.clear();
+#endif
+    refresh();
+#ifndef Q_OS_WIN
+    poll();
+#endif
+    emit message("已切换模型和推理工具");
+    return true;
+}
+
 void Studio::copy(QString s) {
     QGuiApplication::clipboard()->setText(s);
     emit message("已复制");
