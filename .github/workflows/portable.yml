@@ -59,6 +59,8 @@ jobs:
           foreach ($dll in 'Qt6Pdf','Qt6Core','Qt6Quick','Qt6Sql','platforms/qwindows','vcruntime140','msvcp140') {
             if (!(Test-Path "portable/$dll.dll")) { throw "Missing $dll" }
           }
+          python -c "from pathlib import Path; a=Path('resources/images/Studio.ico').read_bytes(); b=Path('portable/LLM Studio.exe').read_bytes(); assert a[86:] in b or all(a[int.from_bytes(a[i+12:i+16],'little'):][:int.from_bytes(a[i+8:i+12],'little')] in b for i in range(6,86,16))"
+          if ($LASTEXITCODE) { throw 'Missing compiled icon resources' }
           Compress-Archive -Path portable -DestinationPath package.zip
       - name: Verify extracted application without SDK
         run: |
