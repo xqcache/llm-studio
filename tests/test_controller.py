@@ -20,12 +20,12 @@ class ControllerTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.base = Path(self.temp.name)
-        self.root = self.base / "splash"
-        for directory in ("splash/install","splash/python/bin","config/profiles","models","run"):
+        self.root = self.base / "engines/splash"
+        for directory in ("engines/splash/install","engines/splash/python/bin","config/profiles","models","run"):
             (self.base / directory).mkdir(parents=True)
         for file in ("start.sh","stop.sh","splash-control.py"):
             shutil.copy2(SOURCE / "scripts" / file,self.root / file)
-        (self.root / "python/bin/python3").symlink_to(SOURCE.parent / "splash/python/bin/python3")
+        (self.root / "python/bin/python3").symlink_to(SOURCE.parent / "engines/splash/python/bin/python3")
         (self.root / "install/__init__.py").touch()
         (self.root / "install/launcher.py").write_text("""
 def parse_args(_): pass
@@ -207,7 +207,7 @@ if __name__ == '__main__':
         source = interpreter.resolve()
         interpreter.unlink()
         shutil.copy2(source, interpreter)
-        (self.root / "python/lib").symlink_to(SOURCE.parent / "splash/python/lib")
+        (self.root / "python/lib").symlink_to(SOURCE.parent / "engines/splash/python/lib")
         meter = binary.resolve()
         self.call("start", extra=(str(meter),))
         proc = json.loads(self.pid.read_text())

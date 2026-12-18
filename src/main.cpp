@@ -30,10 +30,10 @@ int main(int argc, char** argv)
     const auto args = app.arguments();
     if (args.size() == 3 && args[1] == "--local-service")
         return LocalBackend::supervise(args[2]);
-    if (!QDir().mkpath(LocalBackend::runtime()) || !QDir().mkpath(Data::path("engines")))
+    if (!QDir().mkpath(LocalBackend::runtime()))
         return 2;
 #endif
-    for (auto sub : { "config/profiles", "run/logs", "cache/downloads", "cache/metadata", "models", "data" })
+    for (auto sub : { "config/profiles", "run/logs", "cache/downloads", "cache/metadata", "models", "engines", "data" })
         if (!QDir().mkpath(Data::path(sub)))
             return 2;
     QLockFile lock(Data::path("run/studio.lock"));

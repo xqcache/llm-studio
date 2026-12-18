@@ -32,12 +32,11 @@ List Tools::engines() const {
         auto m = releases.value(spec.id);
         m["name"] = spec.display;
         m["id"] = spec.id;
-        m["directory"] = path(spec.id);
+        m["directory"] = path(spec.directory());
         m["source"] = spec.source;
         m["options"] = spec.options;
 #ifdef Q_OS_WIN
-        const auto dir = "engines/" + spec.pkg;
-        m["directory"] = path(dir);
+        const auto dir = spec.directory();
         m["choices"] = labels.value(spec.id);
         m["choice"] = variants.value(spec.id);
         m["active"] = activeRow == l.size();
@@ -59,13 +58,13 @@ List Tools::engines() const {
             break;
         }
 #else
-        auto current = installedVersion(spec.id);
+        auto current = installedVersion(spec.directory());
         const bool llama = spec.id == "llama";
         m["choices"] = QStringList{llama ? "Metal / CPU · ARM64" : "Apple Silicon"};
         m["choice"] = 0;
         m["active"] = activeRow == l.size();
-        m["custom"] = QFileInfo::exists(path(spec.id)) && (current.isEmpty() ||
-                      (llama && read("llama/release.json").value("tool") != "llama"));
+        m["custom"] = QFileInfo::exists(path(spec.directory())) && (current.isEmpty() ||
+                      (llama && read(spec.directory() + "/release.json").value("tool") != "llama"));
         if (!current.isEmpty()) m["modelEntry"] = QVariantMap{{"id",spec.id}};
         if (m.contains("url"))
             m["packages"] = QVariantList{QVariantMap{{"name",QUrl(m["url"].toString()).fileName() +
@@ -227,7 +226,7 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
                                  {"sha256", digest.mid(7)},
                                  {"size", a["size"].toInteger()}};
             bool newer =
-                QVersionNumber::fromString(ver) > QVersionNumber::fromString(installedVersion(spec.id));
+                QVersionNumber::fromString(ver) > QVersionNumber::fromString(installedVersion(spec.directory()));
             finish(newer ? "发现新版本 " + ver : "已是最新稳定版");
             return;
         }
@@ -324,7 +323,7 @@ void Tools::stage(ToolSpec spec, QString archive, bool rollback) {
     p->setWorkingDirectory(home());
     QFile helper(":/scripts/update-tool.py");
     helper.open(QIODevice::ReadOnly);
-    const auto python = path("splash/python/bin/python3");
+    const auto python = path(Registry::defaultTool().python);
     p->start(QFileInfo(python).isExecutable() ? python : "/usr/bin/python3",
              {"-I", "-B", "-c", QString::fromUtf8(helper.readAll()), spec.id, archive,
                                  rollback ? "rollback" : releases[spec.id]["version"].toString(),
@@ -377,7 +376,7 @@ void Tools::fromReleasePage(ToolSpec spec) {
             }
             releases[spec.id] = {{"version", ver}, {"tag", tag}, {"url", url}, {"sha256", hash}};
             bool newer =
-                QVersionNumber::fromString(ver) > QVersionNumber::fromString(installedVersion(spec.id));
+                QVersionNumber::fromString(ver) > QVersionNumber::fromString(installedVersion(spec.directory()));
             finish(newer ? "发现新版本 " + ver : "已是最新稳定版");
         });
     });

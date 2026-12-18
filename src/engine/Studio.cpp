@@ -122,7 +122,7 @@ void Studio::reveal(QString name) {
     auto dir = name == "cache"              ? prefs.value("cache").toString()
                : name == "logs" && engine  ? QFileInfo(path(engine->log())).absolutePath()
                : name == "logs"             ? path("run/logs")
-               : name == "engine" && engine ? config.value("directory", path(engine->id)).toString()
+               : name == "engine" && engine ? config.value("directory", path(engine->directory())).toString()
                                             : prefs["models"].toString();
     if (name == "engine" && !QDir(dir).exists() && QDir(path("engines")).exists())
         dir = path("engines");
@@ -199,40 +199,23 @@ void Studio::finishMove(bool trash) {
     moveWatcher.setFuture(QtConcurrent::run([job=moveJob] { return job->trashOriginals(); }));
 }
 
-void Studio::preferences(QString models, QString cache, bool reduced) {
+void Studio::preferences(QString cache, bool reduced) {
     Guard guard;
-    if (!guard.locked || changing ||
-        ((models != prefs["models"].toString() || cache != prefs["cache"].toString()) &&
-         library->transfer.busy())) {
+    cache = QDir::cleanPath(cache);
+    const bool changedCache = cache != prefs["cache"].toString();
+    if (!guard.locked || changing || (changedCache && library->transfer.busy())) {
         emit message("请先完成当前任务");
         return;
     }
-    models = QDir::cleanPath(models);
-    cache = QDir::cleanPath(cache);
-    if ((models != prefs["models"].toString() || cache != prefs["cache"].toString()) && state != "off") {
+    if (changedCache && state != "off") {
         emit message("更改路径前请先停止服务");
         return;
     }
-    if (!QDir::isAbsolutePath(models) || !QDir::isAbsolutePath(cache) || !QFileInfo(models).isDir()) {
-        emit message("请使用绝对路径和现有的模型目录");
+    if (!QDir::isAbsolutePath(cache)) {
+        emit message("请使用绝对路径");
         return;
     }
-    if (models != prefs["models"].toString()) {
-        for (auto m : library->models()) {
-            if (m.toMap().value("managedExternally").toBool())
-                continue;
-            for (auto f : m.toMap()["files"].toList()) {
-                auto rel = f.toMap()["path"].toString();
-                if (!under(models, rel) ||
-                    QFileInfo(models + "/" + rel).size() != f.toMap()["size"].toLongLong()) {
-                    emit message("新目录缺少已登记文件，请先迁移模型");
-                    return;
-                }
-            }
-        }
-    }
     auto next = prefs;
-    next["models"] = models;
     next["cache"] = cache;
     next.remove("proxy");
     next.remove("useProxy");
@@ -347,7 +330,7 @@ void Studio::execute(QString action, std::function<void()> after) {
     report(action == "stop" ? "stopping" : "starting",
            action == "stop" ? "正在停止服务" : "正在启动 " + engine->display);
     auto *p = new QProcess(this);
-    p->setWorkingDirectory(path(engine->id));
+    p->setWorkingDirectory(path(engine->directory()));
     p->setProcessChannelMode(QProcess::MergedChannels);
     connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart)
@@ -378,8 +361,8 @@ void Studio::execute(QString action, std::function<void()> after) {
         QFile script(":/scripts/mac-llama.py");
         script.open(QIODevice::ReadOnly);
         p->setWorkingDirectory(home());
-        p->start(QFileInfo(path("splash/python/bin/python3")).isExecutable() ?
-                     path("splash/python/bin/python3") : "/usr/bin/python3",
+        p->start(QFileInfo(path(Registry::defaultTool().python)).isExecutable() ?
+                     path(Registry::defaultTool().python) : "/usr/bin/python3",
                  {"-I","-B","-c",QString::fromUtf8(script.readAll()),action});
         return;
     }
@@ -391,7 +374,7 @@ void Studio::execute(QString action, std::function<void()> after) {
 void Studio::splashControl(QProcess *job, const QString &action) {
     QFile script(":/scripts/splash-control.py");
     script.open(QIODevice::ReadOnly);
-    job->setWorkingDirectory(path("splash"));
+    job->setWorkingDirectory(path(engine->directory()));
     job->start(path(engine->python), {"-I","-B","-c",
         "import sys,os; __file__=os.path.abspath('splash-control.py'); sys.path.insert(0,os.getcwd())\n"
         + QString::fromUtf8(script.readAll()),action,QCoreApplication::applicationDirPath()+"/llm-energy"});

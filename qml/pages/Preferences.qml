@@ -138,7 +138,7 @@ ColumnLayout {
                     Layout.preferredWidth: 144
                 }
                 Field {
-                    id: modelsPath
+                    readOnly: true
                     text: studio.settings.models || ""
                     Layout.fillWidth: true
                 }
@@ -168,14 +168,14 @@ ColumnLayout {
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
                     Layout.minimumWidth: 0
-                    text: studio.nextHome !== studio.base ? "下次启动使用 " + studio.nextHome : "模型仓库和缓存可单独设置。"
+                    text: studio.nextHome !== studio.base ? "下次启动使用 " + studio.nextHome : "模型保存在工作目录的 models 下，缓存可单独设置。"
                     font.pixelSize: 12
                     color: "#74869d"
                 }
                 Btn {
                     text: "保存偏好"
                     kind: "major"
-                    onClicked: studio.preferences(modelsPath.text.trim(), cachePath.text.trim(), prefsPage.reduced)
+                    onClicked: studio.preferences(cachePath.text.trim(), prefsPage.reduced)
                 }
             }
         }

@@ -28,7 +28,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent
 
-BASE = ROOT.parent
+BASE = ROOT.parent.parent
 CONFIG = BASE / "config"
 RUN = BASE / "run"
 PIDFILE = RUN / "splash.pid"
@@ -200,7 +200,7 @@ def command():
         raise Error("Invalid model identifier")
     options = config("profiles/" + key)
     endpoint(model["alias"], options["port"], key)
-    models = Path(settings["models"]).expanduser().resolve()
+    models = (BASE / "models").resolve()
 
     def file(rel):
         path = (models / rel).resolve()

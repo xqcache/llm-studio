@@ -49,12 +49,29 @@ class MacTools(unittest.TestCase):
             cfg["vision"] = False
             self.assertIn("--no-mmproj", llama.command(model, cfg, root))
 
+    def test_splash_layout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "run").mkdir()
+            archive = root / "tool.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                for name in ("release.json", "engine/splash", "python/bin/python3",
+                             "install/launcher.py", "server/server.py", "splash-control.py"):
+                    item = tarfile.TarInfo("build/" + name)
+                    payload = b'{"version":"1"}' if name == "release.json" else b"stub"
+                    item.size = len(payload)
+                    tar.addfile(item, io.BytesIO(payload))
+            with patch.object(installer, "BASE", root), patch.object(installer.sys, "stdin", io.StringIO("controller")), patch.object(installer.subprocess, "run"):
+                installer.update("splash", archive, "1", hashlib.sha256(archive.read_bytes()).hexdigest())
+            self.assertEqual((root / "engines/splash/splash-control.py").read_text(), "controller")
+            self.assertFalse((root / "splash").exists())
+
     def test_transactions(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "run").mkdir()
             archive = root / "tool.tar.gz"
-            binary = root / "llama/llama-server"
+            binary = root / "engines/llama.cpp/llama-server"
 
             def exchange(a, b):
                 temp = root / "swapping"

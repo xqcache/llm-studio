@@ -5,6 +5,13 @@
 // Only compiled-in adapters may specify executables and distribution URLs.
 struct ToolSpec {
     QString id, display, endpoint, release, pkg, source, options, python, controller;
+    QString directory() const {
+#ifdef Q_OS_WIN
+        return "engines/" + pkg;
+#else
+        return id == "llama" ? "engines/llama.cpp" : "engines/" + id;
+#endif
+    }
     QString record() const {
         return python.isEmpty() ? "run/studio-windows/" + id + ".lock" : "run/" + id + ".pid";
     }
@@ -25,7 +32,7 @@ inline const QList<ToolSpec> tools = {
 #else
     {"splash", "Splash", "https://api.github.com/repos/incoai/splash/releases/latest",
      "https://github.com/incoai/splash/releases/", "arm64-macos26.tar.gz", "GitHub Releases",
-     "qrc:/qml/engines/SplashOptions.qml", "splash/python/bin/python3", "splash/splash-control.py"},
+     "qrc:/qml/engines/SplashOptions.qml", "engines/splash/python/bin/python3", "engines/splash/splash-control.py"},
     {"llama", "llama.cpp", "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
      "https://github.com/ggml-org/llama.cpp/releases/", "macos-arm64.tar.gz", "ggml-org/llama.cpp",
      "qrc:/qml/engines/LocalOptions.qml", "python3", "mac-llama.py"}};

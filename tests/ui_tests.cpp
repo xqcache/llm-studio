@@ -778,10 +778,10 @@ class StudioUi : public QObject {
             QVERIFY(f.open(QIODevice::WriteOnly));
             QCOMPARE(f.write("fixture"), 7);
         }
-        QVERIFY(QDir().mkpath(path("splash/python/bin")));
-        QVERIFY(QFile::link(QStandardPaths::findExecutable("python3"), path("splash/python/bin/python3")));
+        QVERIFY(QDir().mkpath(path("engines/splash/python/bin")));
+        QVERIFY(QFile::link(QStandardPaths::findExecutable("python3"), path("engines/splash/python/bin/python3")));
         QVERIFY(QFile::copy(QFileInfo(__FILE__).dir().filePath("../scripts/splash-control.py"),
-                            path("splash/splash-control.py")));
+                            path("engines/splash/splash-control.py")));
         TestWindow view;
         auto *w = view.window();
         QVERIFY(w && QTest::qWaitForWindowExposed(w));

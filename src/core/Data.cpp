@@ -109,8 +109,7 @@ bool under(const QString &dir, const QString &part) {
 }
 Map settings() {
     auto prefs = read("config/settings.json");
-    if (!prefs.contains("models"))
-        prefs["models"] = path("models");
+    prefs["models"] = path("models");
     if (!prefs.contains("cache"))
         prefs["cache"] = path("cache");
     auto migrate = [&](QString key, QString old, bool fallback) {

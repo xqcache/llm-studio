@@ -24,7 +24,11 @@ def exchange(a, b):
 def update(name, archive, version, expected):
     if name not in ("splash", "llama"):
         raise ValueError("未知引擎")
-    program = BASE / name
+    engines = BASE / "engines"
+    if engines.is_symlink():
+        raise ValueError("拒绝修改链接目录")
+    engines.mkdir(exist_ok=True)
+    program = engines / ("llama.cpp" if name == "llama" else name)
     backup = BASE / "run/backups" / name
     backup.parent.mkdir(exist_ok=True)
     with (BASE / "run/splash.lock").open("a+b") as lock, tempfile.TemporaryDirectory(dir=BASE) as scratch:
@@ -74,12 +78,15 @@ def update(name, archive, version, expected):
             dest=src/file
             if dest.is_symlink():
                 raise ValueError("意外的软链接")
-            if (program/file).exists():
+            if file != "splash-control.py" and (program/file).exists():
                 shutil.copy2(program/file, dest)
-        if name == "splash" and not (src / "splash-control.py").exists():
-            (src / "splash-control.py").write_text(sys.stdin.read())
+        if name == "splash":
+            controller = sys.stdin.read()
+            if not controller:
+                raise ValueError("缺少 Splash 控制脚本")
+            (src / "splash-control.py").write_text(controller)
         # Validate from a sibling of splash, preserving the controller's relative root.
-        stage = BASE / (".candidate-" + Path(scratch).name)
+        stage = engines / (".candidate-" + Path(scratch).name)
         src.rename(stage)
         try:
             args = [stage/"python/bin/python3", "-B", "-s", stage/"splash-control.py"]

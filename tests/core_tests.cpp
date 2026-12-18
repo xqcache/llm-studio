@@ -56,15 +56,15 @@ class Checks : public QObject {
         QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,sandbox.path()+"/prefs");
         const QString source = sandbox.path()+"/old", target = sandbox.path()+"/新 目录";
         qputenv("LLM_STUDIO_HOME",source.toUtf8());
-        for (const auto dir : {"config/profiles","models","run/studio-windows","splash/python","cache","build"})
+        for (const auto dir : {"config/profiles","models","run/studio-windows","engines/splash/python","cache","build"})
             QVERIFY(QDir().mkpath(path(dir)));
         QVERIFY(QDir().mkpath(target));
         QVERIFY(write("config/settings.json",{{"models",path("models")},{"cache",sandbox.path()+"/elsewhere"}}));
         QVERIFY(write("models/model.gguf",{{"part",123}}));
         QVERIFY(write("build/untouched",{{"keep",true}}));
-        QVERIFY(write("splash/python/binary",{{"valid",true}}));
+        QVERIFY(write("engines/splash/python/binary",{{"valid",true}}));
 #ifdef Q_OS_MACOS
-        QVERIFY(QFile::link(path("splash/python/binary"),path("splash/python/python3")));
+        QVERIFY(QFile::link(path("engines/splash/python/binary"),path("engines/splash/python/python3")));
 #endif
         QVERIFY(History::count("llama","id",{{"prefill_input_tokens",10}},true));
         History::closeForMove();
@@ -92,7 +92,7 @@ class Checks : public QObject {
         QVERIFY(QFile::exists(path("models/model.gguf")));
         QCOMPARE(sha(path("models/model.gguf")),sha(target+"/models/model.gguf"));
 #ifdef Q_OS_MACOS
-        QCOMPARE(QFileInfo(target+"/splash/python/python3").canonicalFilePath(),QFileInfo(target+"/splash/python/binary").canonicalFilePath());
+        QCOMPARE(QFileInfo(target+"/engines/splash/python/python3").canonicalFilePath(),QFileInfo(target+"/engines/splash/python/binary").canonicalFilePath());
 #endif
         QFile prefs(target+"/"+QDir(source).relativeFilePath(path("config/settings.json")));
         QVERIFY(prefs.open(QIODevice::ReadOnly));

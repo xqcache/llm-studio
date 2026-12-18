@@ -50,7 +50,7 @@ int main(int argc, char **argv) {
     const bool probe = args[2] == "--probe";
     if (id.isEmpty() || (!probe && args[2] != id))
         return 2;
-    const auto root = QFileInfo(path(tool->id)).canonicalFilePath();
+    const auto root = QFileInfo(path(tool->directory())).canonicalFilePath();
     const auto model = record.value("key").toString();
     const int pid = record.value("pid").toInt(), port = record.value("port").toInt();
     auto running = [&] { return verify(record, root) && read(tool->record()) == record; };

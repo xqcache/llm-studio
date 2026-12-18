@@ -125,7 +125,7 @@ Copy-Item "$env:QT_ROOT/plugins/platforms/qoffscreen.dll" 'bin/LLM Studio/platfo
 
 ## macOS 日常使用
 
-「安装推理工具」提供 Splash 和 llama.cpp 的 ARM64 安装包。优先使用 Splash 自带 Python，否则使用 /usr/bin/python3，解压需支持 tarfile 的 data 过滤器。llama.cpp 安装到工作目录下的 llama，使用 Metal，GPU 卸载层数为 0 时使用 CPU。默认端口 9931。配置保存在 config/profiles/llama/，原有 Splash 配置路径不变。只有由管理器登记的 llama.cpp 目录允许更新。
+「安装推理工具」提供 Splash 和 llama.cpp 的 ARM64 安装包。优先使用 Splash 自带 Python，否则使用 /usr/bin/python3，解压需支持 tarfile 的 data 过滤器。Splash 安装到工作目录的 `engines/splash/`，llama.cpp 安装到 `engines/llama.cpp/`。llama.cpp 使用 Metal，GPU 卸载层数为 0 时使用 CPU。默认端口 9931。配置保存在 config/profiles/llama/，原有 Splash 配置路径不变。只有由管理器登记的 llama.cpp 目录允许更新。
 
 打开 `~/LLM/bin/LLM Studio.app`。应用启动时只读取现有服务状态，点击「启动服务」后才会加载模型。关闭窗口会保留已运行的推理服务，停止推理请使用「停止」。
 
@@ -200,13 +200,16 @@ macOS 应用内的 `llm-energy` 随受管服务运行，无需管理员权限。
 
 以下以默认工作目录为例。源码、构建产物和应用由开发者自行放置，使用发布包无需准备源码。
 
+Studio 安装的推理工具统一放在工作目录的 `engines/`，下载的模型及组件放在 `models/`。更换工作目录时两者随之切换。旧版 macOS 用户请先停服并退出应用，将原来的 `splash/`、`llama/` 分别移至 `engines/splash/`、`engines/llama.cpp/`，自定义模型目录中的文件按原相对路径移至 `models/`。请勿覆盖已有目录。
+
 | 路径 | 内容 |
 | --- | --- |
 | `~/LLM/llm-studio` | 源码和 `docs/prototype` 中的原始设计稿 |
 | `~/LLM/bin/LLM Studio.app` | 已打包的应用 |
-| `~/LLM/splash` | 引擎、自带 Python 和控制脚本 |
+| `~/LLM/engines/splash` | 引擎、自带 Python 和控制脚本 |
 | `~/LLM/models/<作者>/<仓库>/` | 模型权重、分片和视觉投影 |
-| `~/LLM/llama`、`~/LLM/engines` | macOS 的 llama.cpp 和 Windows 的推理工具 |
+| `~/LLM/engines/llama.cpp` | macOS 和 Windows 的 llama.cpp |
+| `~/LLM/engines/atomic-engine`、`~/LLM/engines/strata` | Windows 推理工具 |
 | `~/LLM/models/_shared` | 多个量化版本可共用的草稿模型 |
 | `~/LLM/config` | settings.json、models.json、profiles 和工具更新脚本 |
 | `~/LLM/cache` | 持久化 KV、下载暂存和初次导入的哈希清单 |

@@ -90,7 +90,7 @@ QString WorkspaceMove::copy(QPromise<QString> &progress) {
                 && QDir(source+"/run/studio-windows").entryList({"atomic.lock","strata.lock","llama.lock"}).isEmpty(),"请先停止所有推理服务");
         require(!QFileInfo::exists(source+"/data/studio.db-wal") && !QFileInfo::exists(source+"/data/studio.db-journal"),
                 "数据库仍在使用，请稍后重试");
-        for (const auto &name : {"config","data","models","cache","engines","splash","llama",
+        for (const auto &name : {"config","data","models","cache","engines",
                                  "run/logs","run/energy","run/usage","run/backups"}) {
             const QFileInfo info(source+"/"+name);
             if (info.exists() || info.isSymLink()) roots << name;

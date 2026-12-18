@@ -13,7 +13,7 @@ import time
 import tempfile
 
 ROOT = Path.cwd()
-SERVER = ROOT / "llama/llama-server"
+SERVER = ROOT / "engines/llama.cpp/llama-server"
 RECORD = ROOT / "run/llama.pid"
 
 
@@ -85,7 +85,7 @@ def run(action):
         raise ValueError("工具或模型已切换")
     model = next(m for m in json.loads(Path("config/models.json").read_text())["models"] if m["id"] == key)
     cfg = json.loads(Path("config/profiles/llama", key + ".json").read_text())
-    args = command(model, cfg, Path(prefs["models"]).expanduser().resolve())
+    args = command(model, cfg, (ROOT / "models").resolve())
     with socket.socket() as check:
         check.bind(("127.0.0.1", cfg["port"]))
     with Path("run/logs/llama.log").open("wb") as log:
