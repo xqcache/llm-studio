@@ -284,7 +284,8 @@ void Studio::choose(QString id) {
     if (changing || library->transfer.modelId() == id || library->find(id).isEmpty() || idOf(current) == id)
         return;
     if (isXiaomiOcr(library->find(id)) && (state != "off" || !engine || engine->id != "llama")) {
-        emit message("请在服务停止后选择 llama.cpp，再切换到小米 OCR");
+        emit message(state != "off" ? "请等服务停止后再切换模型"
+                                  : "此模型需要 llama.cpp，请先在「推理工具」中选择 llama.cpp");
         return;
     }
     bool restart = state != "off";

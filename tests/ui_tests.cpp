@@ -67,6 +67,29 @@ class StudioUi : public QObject {
         QVERIFY(write("config/settings.json", {{"models", path("models")}, {"reduceMotion", true}}));
     }
 
+    void stoppedOcrToolMismatch() {
+        const auto original = settings();
+        auto restore = qScopeGuard([&] { write("config/settings.json", original); });
+        auto demo = original;
+        demo["defaultEngine"] = "splash";
+        QVERIFY(write("config/settings.json", demo));
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        QTRY_VERIFY(w->property("off").toBool());
+        QCOMPARE(w->property("engineId").toString(), QString("splash"));
+        w->setProperty("page", 3);
+        const Map target{{"id", "ocr"}, {"family", "Xiaomi-OCR-0"}};
+        QVERIFY(QMetaObject::invokeMethod(w, "switchTo", Q_ARG(QVariant, QVariant(target))));
+        QTRY_VERIFY(findVisual(w->contentItem(), "confirmAccept"));
+        auto *go = findVisual(w->contentItem(), "confirmAccept");
+        QCOMPARE(go->property("text").toString(), QString("前往推理工具"));
+        QVERIFY(QMetaObject::invokeMethod(go, "clicked"));
+        QTRY_COMPARE(w->property("page").toInt(), 7);
+        QCOMPARE(settings().value("defaultEngine").toString(), QString("splash"));
+        QCOMPARE(settings().value("active"), original.value("active"));
+    }
+
     void concurrentToolDownloads() {
         QVERIFY(QDir().mkpath(path("cache/downloads")));
         QTcpServer server;

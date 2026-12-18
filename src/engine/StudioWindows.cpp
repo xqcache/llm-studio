@@ -298,7 +298,8 @@ void Studio::choose(QString id) {
         return;
     }
     if (isXiaomiOcr(library->find(id)) && (inference.managed || inference.backend().tool != "llama")) {
-        emit message("请在服务停止后选择 llama.cpp，再切换到小米 OCR");
+        emit message(inference.managed ? "请等服务停止后再切换模型"
+                                  : "此模型需要 llama.cpp，请先在「推理工具」中选择 llama.cpp");
         return;
     }
     if (inference.managed) {
