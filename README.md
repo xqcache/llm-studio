@@ -50,7 +50,7 @@ cd llm-studio
 
 ### macOS · Apple Silicon
 
-安装 Xcode 命令行工具。CMake 优先使用已指定的 Qt 套件，也可设置 `QT_ROOT` 或将 `qtpaths6` 加入 PATH。发布版使用 Qt 6.12.1 构建。
+安装 Xcode 命令行工具。CMake 优先使用已指定的 Qt 套件，也可设置 `QT_ROOT` 或将 `qtpaths6` 加入 PATH。发布版使用 Qt 6.8.3 构建。
 
 ```sh
 cmake --workflow --preset macos-app
