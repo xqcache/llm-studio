@@ -53,7 +53,7 @@ class Pictures final : public QObject {
     Q_INVOKABLE void checkCards(QString owner, bool retry = false);
     Q_INVOKABLE void stopCards();
     Q_INVOKABLE void components(QString kind, bool acceleration);
-    Q_INVOKABLE void inspect(QString repo);
+    Q_INVOKABLE void inspect(QString repo, bool fresh = false);
     Q_INVOKABLE void download(QVariantList entries);
     Q_INVOKABLE void checkTool(QString engine);
     Q_INVOKABLE QVariantMap describe(QString file) const;
@@ -101,6 +101,7 @@ class Pictures final : public QObject {
     QString queryStatus, queryTerm, inspecting;
     bool searching = false;
     int queryRevision = 0;
+    static List versionFiles(const QJsonObject &obj);
     ModelCards cards;
     Discovery discovery{true, results, cards};
     QString installation, status = "就绪", progress, token, secret;

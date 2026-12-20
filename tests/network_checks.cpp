@@ -17,6 +17,24 @@ class NetworkChecks : public QObject {
         QNetworkProxyFactory::setUseSystemConfiguration(true);
         QVERIFY(QNetworkProxyFactory::usesSystemConfiguration());
     }
+    void cachedQuantizations() {
+        Library lib;
+        auto &versions = static_cast<Discovery *>(lib.feed())->versions;
+        const QString repo = "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF";
+        QSignalSpy opened(&lib, &Library::showVariants);
+        versions.prime({Map{{"repo", repo}}});
+        QTRY_VERIFY_WITH_TIMEOUT(versions.contains(repo), 25000);
+        QCOMPARE(opened.count(), 0);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        lib.inspect(repo);
+        QCOMPARE(opened.count(), 1);
+        const auto options = lib.property("variants").toList();
+        qInfo() << "Cached versions" << options.size() << "ms" << elapsed.elapsed();
+        QVERIFY(!options.isEmpty());
+        QVERIFY(!lib.property("busy").toBool());
+        QVERIFY(!lib.transfer.busy());
+    }
     void discoverPages() {
         for (bool images : {false, true}) {
             List rows;

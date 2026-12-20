@@ -157,6 +157,7 @@ ColumnLayout {
             id: entry
             required property var modelData
             required property int index
+            Component.onCompleted: discover.service.feed.warmVersion(entry.repo)
             readonly property string repo: modelData.repo
             readonly property bool local: discover.service.files.some(f => f.startsWith("models/images/" + repo + "/"))
             width: grid.cellWidth

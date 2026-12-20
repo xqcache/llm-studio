@@ -1,5 +1,6 @@
 #pragma once
 #include "ModelCards.h"
+#include "VersionCache.h"
 
 // A session-local feed. Repository inspection and downloads stay in the respective catalog.
 class Discovery final : public QObject {
@@ -14,6 +15,8 @@ class Discovery final : public QObject {
     Q_PROPERTY(bool refreshing READ refreshing NOTIFY changed)
   public:
     Discovery(bool images, QVariantList &rows, ModelCards &cards);
+    VersionCache versions;
+    Q_INVOKABLE void warmVersion(const QString &repo) { versions.warm(repo); }
     void loadPicks(bool directories = false);
     void leave();
     bool browsing() const { return active; }

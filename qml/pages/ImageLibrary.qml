@@ -218,7 +218,7 @@ ColumnLayout {
                         visible: !!lib.current.repo
                         kind: "soft"
                         enabled: !lib.service.searching
-                        onClicked: lib.service.inspect(lib.current.repo)
+                        onClicked: lib.service.inspect(lib.current.repo, true)
                     }
                 }
                 LabelText {

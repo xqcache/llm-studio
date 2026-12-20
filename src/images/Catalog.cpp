@@ -9,8 +9,7 @@ QNetworkReply *get(QNetworkAccessManager &net, QString url) {
     r.setRawHeader("User-Agent", "LLM-Studio");
     return net.get(r);
 }
-List entries(QString repo, QByteArray bytes) {
-    auto obj = QJsonDocument::fromJson(bytes).object();
+List entries(QString repo, const QJsonObject &obj) {
     auto rev = obj.value("sha").toString();
     List files;
     if (!safeRepo(repo) || !rev.contains(QRegularExpression("^[a-f0-9]{40}$")))
@@ -40,6 +39,9 @@ List entries(QString repo, QByteArray bytes) {
     return files;
 }
 } // namespace
+List Pictures::versionFiles(const QJsonObject &obj) {
+    return entries(obj["id"].toString(), obj);
+}
 void Pictures::scan() {
     files.clear();
     QDirIterator it(path("models"), {"*.gguf", "*.safetensors", "*.sft", "model_index.json", "*.npz"},
@@ -145,7 +147,7 @@ void Pictures::search(QString term, QString type) {
     emit found();
     QString filter = type == "lora" ? "lora" : type == "all" ? "" : "text-to-image";
     auto reply =
-        get(net, Registry::modelEndpoint + "api/models?limit=100&sort=downloads&direction=-1&search=" +
+        get(net, Registry::modelEndpoint + "api/models?limit=100&sort=downloads&direction=-1&expand[]=sha&expand[]=downloads&expand[]=tags&search=" +
                      QString::fromLatin1(QUrl::toPercentEncoding(term)) +
                      (filter.isEmpty() ? "" : "&filter=" + filter));
     connect(reply, &QNetworkReply::finished, this, [this, reply, revision] {
@@ -167,6 +169,7 @@ void Pictures::search(QString term, QString type) {
             cards.annotate(item, obj, tags);
             results << item;
         }
+        discovery.versions.prime(results);
         searching = false;
         queryStatus.clear();
         if (reply->error() || !response.isArray())
@@ -177,31 +180,28 @@ void Pictures::search(QString term, QString type) {
         emit searchCompleted();
     });
 }
-void Pictures::inspect(QString repo) {
-    if (!safeRepo(repo))
-        return;
-    auto revision = ++queryRevision;
-    searching = true;
-    inspecting = repo;
-    queryStatus = "正在读取版本与组件…";
-    emit found();
-    auto reply = get(net, Registry::modelEndpoint + "api/models/" + repo + "?blobs=true");
-    connect(reply, &QNetworkReply::finished, this, [this, reply, repo, revision] {
-        reply->deleteLater();
-        if (revision != queryRevision)
-            return;
+void Pictures::inspect(QString repo, bool fresh) {
+    if (!safeRepo(repo)) return;
+    const auto revision = ++queryRevision;
+    if (fresh || !discovery.versions.contains(repo)) {
+        searching = true;
+        inspecting = repo;
+        queryStatus = "正在读取版本与组件…";
+        emit found();
+    }
+    discovery.versions.inspect(repo, [this, repo, revision](List files, QString error) {
+        if (revision != queryRevision) return;
         inspecting.clear();
         searching = false;
         queryStatus.clear();
-        candidates = entries(repo, reply->readAll());
+        candidates = std::move(files);
         if (candidates.isEmpty()) {
-            queryStatus = reply->error() ? "读取版本失败，请检查网络后重试" : "未找到可校验的模型文件";
+            queryStatus = error.isEmpty() ? "未找到可校验的模型文件" : error;
             emit message(queryStatus);
         }
         emit found();
-        if (!candidates.isEmpty())
-            emit inspected(repo);
-    });
+        if (!candidates.isEmpty()) emit inspected(repo);
+    }, fresh);
 }
 void Pictures::components(QString kind, bool acceleration) {
     if (acceleration) {
@@ -211,7 +211,7 @@ void Pictures::components(QString kind, bool acceleration) {
         auto reply = get(net, Registry::modelEndpoint + "api/models/" + repo + "?blobs=true");
         connect(reply, &QNetworkReply::finished, this, [this, reply, repo] {
             reply->deleteLater();
-            candidates = entries(repo, reply->readAll());
+            candidates = entries(repo, QJsonDocument::fromJson(reply->readAll()).object());
             emit found();
             for (auto v : candidates) {
                 auto m = v.toMap();
@@ -235,7 +235,7 @@ void Pictures::components(QString kind, bool acceleration) {
     auto reply = get(net, Registry::modelEndpoint + "api/models/" + repo + "?blobs=true");
     connect(reply, &QNetworkReply::finished, this, [this, reply, repo, kind] {
         reply->deleteLater();
-        List options = entries(repo, reply->readAll()), chosen;
+        List options = entries(repo, QJsonDocument::fromJson(reply->readAll()).object()), chosen;
         QString title = repo;
         for (auto part : {"vae", "text_encoders"}) {
             Map best;

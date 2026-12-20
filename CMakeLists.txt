@@ -34,7 +34,7 @@ set(studio_sources
     src/core/Workspace.cpp
     src/engine/ChatSession.cpp
     src/core/Data.cpp src/engine/Tools.cpp src/engine/Studio.cpp src/monitor/Monitor.cpp src/monitor/DiskCache.cpp src/monitor/EnergyView.cpp src/monitor/Usage.cpp src/energy/Energy.cpp
-    src/models/Discovery.cpp src/models/Library.cpp src/models/Drafts.cpp src/network/Transfer.cpp)
+    src/models/VersionCache.cpp src/models/Discovery.cpp src/models/Library.cpp src/models/Drafts.cpp src/network/Transfer.cpp)
 if(WIN32)
     list(APPEND studio_sources src/engine/LocalBackend.cpp src/engine/LocalInference.cpp src/engine/StudioWindows.cpp)
     set(platform_data src/engine/LocalBackend.cpp)
@@ -118,12 +118,12 @@ if(BUILD_TESTING)
   add_test(NAME chat_tests COMMAND chat_tests)
 
   if(APPLE)
-    qt_add_executable(network_checks tests/network_checks.cpp src/engine/Tools.cpp src/core/Data.cpp src/models/Discovery.cpp src/models/Library.cpp src/models/Drafts.cpp src/network/Transfer.cpp)
+    qt_add_executable(network_checks tests/network_checks.cpp src/engine/Tools.cpp src/core/Data.cpp src/models/VersionCache.cpp src/models/Discovery.cpp src/models/Library.cpp src/models/Drafts.cpp src/network/Transfer.cpp)
     target_include_directories(network_checks PRIVATE src)
     target_link_libraries(network_checks PRIVATE Qt6::Test Qt6::Network Qt6::Gui Qt6::Concurrent)
   endif()
 
-  qt_add_executable(transfer_test tests/transfer_test.cpp src/core/Data.cpp src/models/Discovery.cpp src/models/Library.cpp src/models/Drafts.cpp src/network/Transfer.cpp src/energy/Energy.cpp ${platform_data})
+  qt_add_executable(transfer_test tests/transfer_test.cpp src/core/Data.cpp src/models/VersionCache.cpp src/models/Discovery.cpp src/models/Library.cpp src/models/Drafts.cpp src/network/Transfer.cpp src/energy/Energy.cpp ${platform_data})
   target_include_directories(transfer_test PRIVATE src)
   target_link_libraries(transfer_test PRIVATE Qt6::Test Qt6::Network Qt6::Concurrent)
   add_test(NAME transfer_test COMMAND transfer_test)

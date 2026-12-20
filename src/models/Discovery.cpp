@@ -28,6 +28,7 @@ void Discovery::saveRows() {
 }
 
 void Discovery::leave() {
+    versions.clearQueue();
     saveRows();
     active = false;
     emit changed();
@@ -39,6 +40,7 @@ void Discovery::ensure() {
 
 void Discovery::selectOrder(bool recent) {
     if (active && started && latest == recent) return;
+    const bool entering = !active || !started;
     saveRows();
     cards.stop();
     active = started = true;
@@ -49,6 +51,13 @@ void Discovery::selectOrder(bool recent) {
     emit reset();
     if (!rank.ready && !rank.pending && rank.error.isEmpty()) fetch(true);
     else if (rank.ready) emit loaded();
+    if (entering) {
+        versions.prime(picks);
+        // Searching clears the prefetch queue. Resume any unfinished ranking entries
+        // without treating an older cached ranking as a new revision announcement.
+        for (int i = qMin(24, int(rows.size())) - 1; i >= 0; --i)
+            versions.warm(rows.at(i).toMap().value("repo").toString());
+    }
 }
 
 void Discovery::refresh() {
@@ -69,6 +78,8 @@ void Discovery::fetch(bool replace) {
     query.addQueryItem("sort", latest ? "lastModified" : "downloads");
     query.addQueryItem("direction", "-1");
     query.addQueryItem("limit", "24");
+    for (const auto *field : {"sha", "downloads", "tags", "lastModified"})
+        query.addQueryItem("expand[]", field);
     if (!replace) query.addQueryItem("cursor", rank.cursor);
     url.setQuery(query);
     QNetworkRequest req(url);
@@ -130,6 +141,7 @@ void Discovery::fetch(bool replace) {
             page << item;
         }
         rank.items += page;
+        if (active) versions.prime(page);
         if (!visible) return;
         rows = rank.items;
         emit changed();

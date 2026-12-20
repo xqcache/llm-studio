@@ -39,6 +39,8 @@ struct TestWindow {
         // Never start a remote feed during an unrelated offscreen UI test.
         static_cast<Discovery *>(library.feed())->endpoint = "qrc:/offline-feed";
         static_cast<Discovery *>(studio.images.feed())->endpoint = "qrc:/offline-feed";
+        static_cast<Discovery *>(library.feed())->versions.endpoint = "qrc:/offline-feed/";
+        static_cast<Discovery *>(studio.images.feed())->versions.endpoint = "qrc:/offline-feed/";
         engine.rootContext()->setContextProperty("toolsManager", &tools);
         engine.rootContext()->setContextProperty("studio", &studio);
         engine.rootContext()->setContextProperty("library", &library);
@@ -1252,6 +1254,7 @@ class StudioUi : public QObject {
             return;
         TestWindow view;
         auto &pic = view.studio.images;
+        static_cast<Discovery *>(pic.feed())->versions.endpoint = Registry::modelEndpoint + "api/models/";
         pic.search("Z-Image-Turbo", "image");
         for (auto key : {"sd", "mlx"})
             pic.checkTool(key);
@@ -1276,6 +1279,104 @@ class StudioUi : public QObject {
         pic.inspect(repo);
         QTRY_VERIFY_WITH_TIMEOUT(!pic.property("searching").toBool(), 30000);
         QVERIFY2(!pic.property("candidates").toList().isEmpty(), qPrintable(pic.property("queryStatus").toString()));
+    }
+    void versionPrefetch() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        TestWindow view;
+        const auto url = QString("http://127.0.0.1:%1/api/models").arg(server.serverPort());
+        const QString repo = "Other/Example-GGUF";
+        QString sha(40, 'a');
+        int manifests = 0;
+        auto send = [](QTcpSocket *socket, QJsonDocument data) {
+            auto body = data.toJson(QJsonDocument::Compact);
+            socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                          QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        };
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections()) {
+                auto *socket = server.nextPendingConnection();
+                connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                    if (!socket->canReadLine() || socket->property("handled").toBool()) return;
+                    socket->setProperty("handled", true);
+                    const auto request = socket->readLine();
+                    socket->readAll();
+                    QJsonObject meta{{"id",repo},{"sha",sha}};
+                    if (request.startsWith("GET /api/models?")) {
+                        send(socket, QJsonDocument(QJsonArray{meta}));
+                        return;
+                    }
+                    QVERIFY(request.startsWith("GET /api/models/Other/Example-GGUF?blobs=true "));
+                    ++manifests;
+                    QJsonArray files;
+                    for (const auto &file : {"other-Q4_K_M-00001-of-00002.gguf",
+                                             "other-Q4_K_M-00002-of-00002.gguf", "mmproj-BF16.gguf"})
+                        files.append(QJsonObject{{"rfilename",file},{"size",12345},
+                                     {"lfs",QJsonObject{{"sha256",QString(64,'b')}}}});
+                    meta["siblings"] = files;
+                    send(socket, QJsonDocument(meta));
+                });
+            }
+        });
+        auto &lib = view.library;
+        auto &pic = view.studio.images;
+        auto *images = static_cast<Discovery *>(pic.feed());
+        for (auto *feed : {&lib.discovery, images}) {
+            feed->endpoint = url;
+            feed->versions.endpoint = url + "/";
+            feed->network.setProxy(QNetworkProxy::NoProxy);
+            feed->versions.network.setProxy(QNetworkProxy::NoProxy);
+            feed->picks.clear();
+        }
+        QSignalSpy opened(&lib, &Library::showVariants);
+        lib.discovery.ensure();
+        QTRY_VERIFY(lib.discovery.versions.contains(repo));
+        QCOMPARE(opened.count(), 0);
+        QCOMPARE(manifests, 1);
+        lib.inspect(repo);
+        QCOMPARE(opened.count(), 1);
+        QCOMPARE(lib.options.size(), 1);
+        const auto entry = lib.options.first().toMap();
+        QCOMPARE(entry["quant"].toString(), "Q4_K_M");
+        QCOMPARE(entry["bytes"].toLongLong(), 24690);
+        QCOMPARE(entry["projectors"].toList().size(), 1);
+        lib.items << entry;
+        lib.inspect(repo);
+        QCOMPARE(opened.count(), 2);
+        QVERIFY(lib.options.first().toMap()["installed"].toBool());
+        lib.discovery.selectOrder(true);
+        QTRY_VERIFY(!lib.discovery.loading());
+        QVERIFY(!lib.discovery.versions.running.contains(repo));
+        QCOMPARE(manifests, 1);
+        sha.fill('c');
+        lib.discovery.refresh();
+        QTRY_VERIFY(lib.discovery.versions.contains(repo) &&
+                    lib.discovery.versions.cache.object(repo)->revision == sha);
+        QCOMPARE(manifests, 2);
+        QVERIFY(!lib.waiting && !lib.transfer.busy());
+
+        QSignalSpy inspected(&pic, &Pictures::inspected);
+        images->ensure();
+        QTRY_VERIFY(images->versions.contains(repo));
+        QCOMPARE(inspected.size(), 0);
+        pic.inspect(repo);
+        QCOMPARE(inspected.size(), 1);
+        QCOMPARE(pic.property("candidates").toList().size(), 3);
+        QCOMPARE(manifests, 3);
+        pic.inspect(repo, true);
+        QTRY_COMPARE(inspected.size(), 2);
+        QCOMPARE(manifests, 4);
+        QVERIFY(pic.downloads().isEmpty());
+
+        // A click while the prefetch is pending must share the same request.
+        lib.discovery.versions.cache.clear();
+        lib.discovery.versions.warm(repo);
+        lib.inspect(repo);
+        QVERIFY(lib.waiting);
+        QTRY_COMPARE(opened.size(), 3);
+        QCOMPARE(manifests, 5);
+        QVERIFY(!lib.waiting);
     }
     void pictureRecommendations() {
         for (bool images : {true, false}) {

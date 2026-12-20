@@ -46,6 +46,7 @@ Pictures::Pictures(QObject *host) : QObject(host) {
     bool directories = false;
     for (const auto &engine : engines())
         directories |= engine.toMap().value("directory").toBool();
+    discovery.versions.configure(&Pictures::versionFiles);
     discovery.loadPicks(directories);
     connect(&discovery, &Discovery::reset, this, [this] {
         ++queryRevision;

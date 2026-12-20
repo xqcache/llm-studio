@@ -90,6 +90,7 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
     connect(&transfer, &Transfer::validated, this, [this](Map m, List files) { commit(transfer, m, files); });
     connect(&transfer, &Transfer::message, this, &Library::message);
     previous = read("cache/metadata/results.json");
+    discovery.versions.configure([](const QJsonObject &obj) { return parse(obj.toVariantMap()); });
     discovery.loadPicks();
     connect(&discovery, &Discovery::reset, this, [this] {
         searchTerm.clear();
@@ -218,6 +219,7 @@ void Library::restoreSearch() {
             entry = item;
         }
     }
+    discovery.versions.prime(hits);
     note("上次检索的结果");
     emit searchChanged();
     emit searchCompleted();
@@ -260,7 +262,7 @@ void Library::search(QString query, QString author) {
     discovery.leave();
     hits.clear();
     emit searchChanged();
-    QString path = "?filter=gguf&limit=500&sort=downloads&direction=-1";
+    QString path = "?filter=gguf&limit=500&sort=downloads&direction=-1&expand[]=sha&expand[]=downloads&expand[]=tags";
     if (!query.isEmpty()) path += "&search=" + QString::fromLatin1(QUrl::toPercentEncoding(query));
     if (!author.isEmpty()) path += "&author=" + author;
     get(path, [this,query,author](auto d) {
@@ -282,6 +284,7 @@ void Library::search(QString query, QString author) {
             cards.annotate(item, o);
             hits << item;
         }
+        discovery.versions.prime(hits);
         cacheResults();
         note(hits.isEmpty() ? QString("没有匹配的 GGUF 模型，请调整关键词或筛选条件") : QString("HF Mirror · %1 个 GGUF 仓库").arg(hits.size()));
         emit searchChanged();
@@ -289,15 +292,15 @@ void Library::search(QString query, QString author) {
     });
 }
 void Library::inspect(QString repo) {
-    if (!safeRepo(repo))
-        return;
-    get("/" + repo + "?blobs=true", [this, repo](auto d) {
-        auto meta = d.object().toVariantMap();
-        if (meta.value("id").toString() != repo) {
-            emit message("仓库标识不匹配");
+    if (!safeRepo(repo) || waiting) return;
+    if (!discovery.versions.contains(repo)) note("正在读取版本与组件…", true);
+    discovery.versions.inspect(repo, [this, repo](List variants, QString error) {
+        if (!error.isEmpty()) {
+            note(error);
+            emit message(error);
             return;
         }
-        options = parse(meta);
+        options = std::move(variants);
         for (auto &v : options) {
             auto m = v.toMap();
             for (auto x : models())
@@ -306,7 +309,8 @@ void Library::inspect(QString repo) {
             v = m;
         }
         if (options.isEmpty()) {
-            emit message("未找到带完整分片和 SHA-256 的 GGUF");
+            note("未找到带完整分片和 SHA-256 的 GGUF");
+            emit message(notice);
             return;
         }
         note(repo);
@@ -324,6 +328,8 @@ void Library::check(QString id) {
     get("/" + repo + "?blobs=true", [this, id, local](auto d) {
         if (find(id) != local)
             return;
+        if (d.object().value("id").toString() == local.value("repo").toString())
+            discovery.versions.observe(local.value("repo").toString(), d.object().value("sha").toString());
         const auto variants = parse(d.object().toVariantMap());
         updates.remove(id);
         for (auto v : variants) {

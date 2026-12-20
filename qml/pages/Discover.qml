@@ -183,6 +183,7 @@ ColumnLayout {
             id: languageRow
             required property var modelData
             required property int index
+            Component.onCompleted: library.feed.warmVersion(languageRow.modelData.repo)
             width: results.cellWidth
             height: results.cellHeight
             Card {
