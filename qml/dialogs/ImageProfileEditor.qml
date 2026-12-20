@@ -16,16 +16,17 @@ Popup {
     focus: true
     background: Card {}
     function show(m) {
+        advanced = false;
         edit(m);
-        if (!m.id && m.model) {
-            selectedEngine = Math.max(0, service.engines.findIndex(t => t.directory === m.model.endsWith("/")));
-            guess();
-        }
         open();
     }
     readonly property var service: win.pictures
     property int selectedEngine: 0
     property string selectedKind: ""
+    property bool advanced: false
+    property bool detected: false
+    readonly property bool missing: !!kind.split && (!encoder.text || !vae.text)
+    readonly property bool simple: detected && !advanced && !missing
     readonly property var tool: service.engines[selectedEngine] || ({})
     readonly property var kind: tool.kinds?.find(k => k.id === selectedKind) || ({})
     property string key: ""
@@ -43,7 +44,8 @@ Popup {
             guess();
     }
     function guess() {
-        let m = service.suggest(weights.text, tool.id);
+        const m = service.suggest(weights.text, tool.id);
+        detected = !!m.kind;
         selectedKind = m.kind || "";
         vae.text = m.vae || "";
         encoder.text = m.encoder || "";
@@ -58,13 +60,16 @@ Popup {
     function edit(m) {
         key = m.id || "";
         name.text = m.name || "";
-        selectedEngine = Math.max(0, service.engines.findIndex(t => t.id === m.engine));
-        selectedKind = m.kind || "";
         weights.text = m.model || "";
-        encoder.text = m.encoder || "";
-        vae.text = m.vae || "";
-        if (kind.split && !encoder.text && !vae.text)
-            matchLocal();
+        selectedEngine = Math.max(0, service.engines.findIndex(t => m.engine ? t.id === m.engine :
+                                                                t.directory === weights.text.endsWith("/")));
+        guess();
+        if (!detected)
+            selectedKind = m.kind || "";
+        if (selectedKind === m.kind && m.encoder !== m.vae) {
+            if (service.usableComponent(m.encoder || "", "encoder")) encoder.text = m.encoder;
+            if (service.usableComponent(m.vae || "", "vae")) vae.text = m.vae;
+        }
     }
     function save() {
         const model = {
@@ -89,7 +94,7 @@ Popup {
     Connections {
         target: lib.service
         function onCatalogChanged() {
-            if (!weights.text)
+            if (!lib.visible || !weights.text)
                 return;
             const match = lib.service.suggest(weights.text, lib.tool.id, lib.selectedKind);
             if (match.kind !== lib.selectedKind)
@@ -152,8 +157,17 @@ Popup {
     }
     contentItem: ColumnLayout {
         spacing: 12
-        PanelTitle {
-            text: lib.key ? "编辑配置" : "添加图片生成模型"
+        RowLayout {
+            PanelTitle {
+                Layout.fillWidth: true
+                text: lib.key ? "编辑生图模型" : "添加生图模型"
+            }
+            Btn {
+                visible: lib.detected && !lib.missing
+                text: lib.advanced ? "收起" : "高级设置"
+                kind: "link"
+                onClicked: lib.advanced = !lib.advanced
+            }
         }
         Field {
             id: name
@@ -161,8 +175,15 @@ Popup {
             Layout.fillWidth: true
         }
         RowLayout {
+            LabelText { text: "推理工具"; Layout.preferredWidth: 86 }
+            LabelText {
+                visible: lib.detected && !lib.advanced
+                text: lib.tool.name || ""
+                Layout.fillWidth: true
+            }
             ChoiceBox {
                 id: engine
+                visible: !lib.detected || lib.advanced
                 Layout.fillWidth: true
                 model: lib.service.engines.map(e => e.name)
                 currentIndex: lib.selectedEngine
@@ -171,10 +192,31 @@ Popup {
                     lib.guess();
                 }
             }
+        }
+        Picker {
+            id: weights
+            role: "model"
+            title: "主模型"
+            visible: !lib.simple
+            dir: !!lib.tool.directory
+            onPicked: lib.guess()
+        }
+        RowLayout {
+            visible: !!weights.text
+            LabelText { text: "模型架构"; Layout.preferredWidth: 86 }
+            LabelText {
+                objectName: "detectedArchitecture"
+                visible: lib.detected
+                text: lib.kind.name || ""
+            }
+            Pill { visible: lib.detected; text: "自动识别" }
+            Item { visible: lib.detected; Layout.fillWidth: true }
             ChoiceBox {
                 id: type
+                objectName: "manualArchitecture"
+                visible: !lib.detected && !!weights.text
                 Layout.fillWidth: true
-                model: (lib.tool.kinds || []).map(k => k.name)
+                model: visible ? (lib.tool.kinds || []).map(k => k.name) : []
                 currentIndex: (lib.tool.kinds || []).findIndex(k => k.id === lib.selectedKind)
                 onActivated: i => {
                     const next = lib.tool.kinds[i].id;
@@ -183,50 +225,51 @@ Popup {
                     lib.selectedKind = next;
                     lib.matchLocal();
                 }
-                displayText: currentText || "手动选择架构"
+                displayText: currentText || "未识别，请手动指定架构"
             }
         }
-        Picker {
-            id: weights
-            role: "model"
-            title: "主模型"
-            dir: !!lib.tool.directory
-            onPicked: lib.guess()
+        Repeater {
+            model: lib.simple ? [["主模型", weights.text], ["文本编码器", encoder.text], ["VAE", vae.text]] : []
+            delegate: RowLayout {
+                required property var modelData
+                visible: !!modelData[1]
+                LabelText { text: modelData[0]; Layout.preferredWidth: 86 }
+                LabelText {
+                    Layout.fillWidth: true
+                    text: modelData[1].replace(/\/$/, "").split("/").pop()
+                    elide: Text.ElideMiddle
+                    color: win.colors.secondary
+                }
+            }
         }
         Picker {
             id: encoder
             role: "encoder"
-            visible: !!lib.kind.split
+            visible: !!lib.kind.split && !lib.simple
             title: "文本编码器"
         }
         Picker {
             id: vae
             role: "vae"
-            visible: !!lib.kind.split
+            visible: !!lib.kind.split && !lib.simple
             title: "VAE"
         }
         LabelText {
             color: win.colors.muted
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: lib.tool.directory ? "选择引擎兼容的完整本地目录。不会自动下载缺少的权重。" : "匹配结果仅供参考，请确认组件版本和量化格式。同一权重可以保存多套配置。"
+            visible: lib.missing || !lib.detected
+            text: !weights.text ? "选择主模型后自动识别架构并匹配本地组件。" :
+                  lib.missing ? "缺少配套文件。请在「发现模型 → 更新与组件」补齐，或选择本地文件。" :
+                  "未能确定架构，请根据模型说明手动选择。"
         }
         RowLayout {
-            visible: !!lib.kind.components
+            visible: !!lib.kind.components && !lib.simple
             Btn {
                 text: "重新匹配本地组件"
                 objectName: "matchLocalComponents"
                 onClicked: lib.matchLocal()
             }
-            Btn {
-                text: "查找配套组件"
-                onClicked: lib.service.components(lib.kind.id, false)
-            }
-        }
-        Btn {
-            text: "查找加速 LoRA"
-            visible: !!lib.kind.acceleration
-            onClicked: lib.service.components(lib.kind.id, true)
         }
         RowLayout {
             Item {
@@ -239,7 +282,7 @@ Popup {
             Btn {
                 text: "保存并使用"
                 kind: "major"
-                enabled: !!lib.kind.id && !!weights.text && !!name.text
+                enabled: !!lib.kind.id && !!weights.text && !!name.text && !lib.missing
                 onClicked: lib.save()
             }
         }

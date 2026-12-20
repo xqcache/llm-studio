@@ -21,14 +21,17 @@ ColumnLayout {
     readonly property var inventory: win.imageInventory.map(m => Object.assign({}, service.describe(m.model), m))
     readonly property var items: inventory.filter(m => m.part === parts && [m.name, m.repo, m.format, m.part ? roleLabel(m.componentRole) : ""].join(" ").toLowerCase().includes(term.text.trim().toLowerCase()))
     readonly property var current: items.find(m => (m.id || m.file) === selection) || items[0] || ({})
-    readonly property var tool: service.engines.find(e => e.id === current.engine)
+    readonly property var automatic: !parts && current.model && !current.id ? service.automaticProfile(current.model) : ({})
+    readonly property var tool: service.engines.find(e => e.id === (current.engine || automatic.engine))
+    readonly property var architecture: tool?.kinds.find(k => k.id === (current.kind || automatic.kind))
+    readonly property bool ready: !!architecture && (!architecture.split ||
+        !!((current.encoder || automatic.encoder) && (current.vae || automatic.vae)))
     readonly property var detail: {
         const all = [];
         for (const [key, label] of [["model", parts ? roleLabel(current.componentRole) : "主模型"], ["encoder", "文本编码器"], ["vae", "VAE"]]) {
-            if (current[key])
-                all.push(Object.assign({
-                    label
-                }, service.describe(current[key])));
+            const file = current[key] || automatic[key];
+            if (file)
+                all.push(Object.assign({ label }, service.describe(file)));
         }
         return all;
     }
@@ -39,7 +42,16 @@ ColumnLayout {
     }
     function choose() {
         if (!current.id) {
-            editor.show(current);
+            if (architecture?.components && !ready) {
+                win.showModelFiles(current.model);
+                return;
+            }
+            if (!ready || !service.useLocal(current.model)) {
+                editor.show(current);
+                return;
+            }
+            win.imageDraft = { profile: service.settings.selected };
+            win.imagePage(9);
             return;
         }
         win.imageDraft = {
@@ -217,11 +229,16 @@ ColumnLayout {
                         text: lib.current.format || ""
                     }
                     Btn {
-                        text: "检查更新"
-                        visible: !!lib.current.repo
+                        text: lib.parts ? "查看仓库版本" : "更新与组件"
+                        visible: !lib.parts || !!lib.current.repo
                         kind: "soft"
                         enabled: !lib.service.searching
-                        onClicked: lib.service.inspect(lib.current.repo, true)
+                        onClicked: {
+                            if (!lib.parts) return win.showModelFiles(lib.current.model);
+                            const repo = lib.current.repo;
+                            win.imagePage(4);
+                            win.pictures.inspect(repo, true);
+                        }
                     }
                 }
                 LabelText {
@@ -235,6 +252,10 @@ ColumnLayout {
                     PanelTitle {
                         Layout.fillWidth: true
                         text: "文件与组件"
+                    }
+                    Pill {
+                        visible: !!lib.architecture
+                        text: lib.architecture?.name || ""
                     }
                     Pill {
                         visible: !!lib.tool
@@ -276,9 +297,10 @@ ColumnLayout {
                     label: lib.service.queryStatus
                 }
                 Hint {
-                    text: lib.parts ? (lib.current.componentRole === "encoder" ? "文本编码器负责理解提示词。请在「主模型」中配置生图模型。"
+                    text: lib.parts ? (lib.current.componentRole === "encoder" ? "文本编码器把提示词转换成生图模型使用的特征。要润色文字，请先启动本机对话模型。"
                         : lib.current.componentRole === "vae" ? "VAE 负责在图像和潜在表示之间转换，生成时将结果解码为图片。"
-                        : "在模型配置或工作台高级参数中选择此组件。") : lib.current.id ? "切换生图模型不会停止正在运行的语言服务。" : "请确认推理工具、模型架构和配套文件。"
+                        : "在模型配置或工作台高级参数中选择此组件。") : lib.ready ? "使用此模型不会停止正在运行的语言服务。" :
+                        lib.architecture ? "已识别架构，尚需补齐配套组件。" : "无法自动识别，请按模型说明设置架构。"
                 }
                 RowLayout {
                     visible: !lib.parts
@@ -299,31 +321,18 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                     Btn {
-                        visible: !!lib.current.id
-                        text: "编辑配置"
+                        visible: !!lib.current.id || !!lib.architecture
+                        text: lib.current.id ? "编辑配置" : "高级设置"
                         onClicked: editor.show(lib.current)
                     }
                     Btn {
-                        text: !lib.current.id ? "配置模型" : lib.current.id === lib.service.settings.selected ? "进入工作台" : "切换模型"
+                        text: !lib.current.id ? (lib.ready ? "直接使用" : lib.architecture ? "补齐组件" : "配置模型") :
+                              lib.current.id === lib.service.settings.selected ? "进入工作台" : "切换模型"
                         kind: "major"
                         onClicked: lib.choose()
                     }
                 }
             }
-        }
-    }
-    Connections {
-        target: lib.service
-        function onInspected(repo) {
-            if (lib.current.repo !== repo)
-                return;
-            if (lib.service.candidates.some(e => lib.current.file === e.rel || lib.current.file.endsWith("/") && e.rel.startsWith(lib.current.file))) {
-                win.msg("仓库版本已是最新");
-            } else
-                win.ask("仓库有新版本", "可在发现模型中查看并选择新版文件。现有文件将保留。", "查看版本", () => {
-                    win.imagePage(4);
-                    win.pictures.inspect(repo);
-                });
         }
     }
 }

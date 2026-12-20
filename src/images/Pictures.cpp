@@ -1,6 +1,7 @@
 #include "Pictures.h"
 #include "core/History.h"
 #include <QClipboard>
+#include <QMimeData>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QImageWriter>
@@ -22,6 +23,7 @@ bool Pictures::blocked() const {
 }
 
 Pictures::Pictures(QObject *host) : QObject(host) {
+    queueClock.start();
     settings = read("config/pictures.json");
     profiles = settings.take("profiles").toList();
     records = History::pictures("image");
@@ -66,6 +68,7 @@ Pictures::~Pictures() {
 void Pictures::interrupt() {
     jobs.clear();
     current.clear();
+    emit jobsChanged();
     sample.stop();
     timeout.stop();
     idle.stop();
@@ -125,6 +128,9 @@ QString Pictures::resolve(QString file) const {
     return {};
 }
 bool Pictures::saveProfile(Map m) {
+    return storeProfile(m, true);
+}
+bool Pictures::storeProfile(Map m, bool select) {
     if (blocked())
         return false;
     auto name = m.value("name").toString().trimmed();
@@ -150,12 +156,15 @@ bool Pictures::saveProfile(Map m) {
     for (auto v : profiles)
         if (idOf(v.toMap()) != key)
             updated << v;
-    if (!m.value("remove").toBool())
-        updated.prepend(m);
+    if (!m.value("remove").toBool()) {
+        if (select) updated.prepend(m);
+        else updated.append(m);
+    }
     auto old = profiles;
     profiles = updated;
     auto options = settings;
-    options["selected"] = updated.isEmpty() ? QString() : idOf(updated.first().toMap());
+    if (select || profile(settings.value("selected").toString()).isEmpty())
+        options["selected"] = updated.isEmpty() ? QString() : idOf(updated.first().toMap());
     options["profiles"] = profiles;
     if (!write("config/pictures.json", options)) {
         profiles = old;
@@ -189,7 +198,7 @@ QString Pictures::estimate(double bytes) const {
 #endif
     if (available <= 0)
         return "兼容性未知";
-    return bytes > available ? "预计内存不足" : bytes * 1.4 > available ? "内存压力较大" : "内存估算适合";
+    return bytes > available ? "当前可用内存不足" : bytes * 1.4 > available ? "内存压力较大" : "内存估算适合";
 }
 QString Pictures::warning(Map job) const {
     auto m = profile(job.value("profile").toString());
@@ -263,6 +272,7 @@ bool Pictures::submit(Map job, int count) {
         emit message("请检查步数、引导系数、种子及强度范围");
         return false;
     }
+    job["queuedAt"] = queueTime();
     for (int i = 0; i < count; ++i) {
         job["model"] = m;
         job["seed"] = int((seed < 0 ? QRandomGenerator::global()->generate() : seed + i) & 0x7fffffff);
@@ -270,6 +280,7 @@ bool Pictures::submit(Map job, int count) {
             job["id"] = id();
         jobs << job;
     }
+    emit jobsChanged();
     emit changed();
     next();
     return true;
@@ -279,12 +290,13 @@ void Pictures::next() {
         return;
     idle.stop();
     current = jobs.first().toMap();
+    current.remove("queuedAt");
     elapsed.start();
     wh = 0;
     sampled = 0;
     sample.start(1000);
     timeout.start(30 * 60 * 1000);
-    progress.clear();
+    progress = "已用 0 秒";
     status = "生成中";
     emit changed();
     run();
@@ -297,6 +309,7 @@ void Pictures::cancel(int row) {
         return;
     }
     auto sock = clients.take(idOf(jobs.takeAt(row).toMap()));
+    emit jobsChanged();
     if (sock)
         respond(sock, 409, {{"error", "cancelled"}});
     emit changed();
@@ -304,6 +317,7 @@ void Pictures::cancel(int row) {
 void Pictures::promote(int row) {
     if (row > 1 && row < jobs.size()) {
         jobs.move(row, 1);
+        emit jobsChanged();
         emit changed();
     }
 }
@@ -329,6 +343,8 @@ void Pictures::done(QImage image, QString error) {
     auto key = idOf(job);
     auto sock = clients.take(key);
     job.remove("client");
+    if (references.isValid() && job.value("init").toString().startsWith(references.path() + "/"))
+        job.remove("init");
     const double seconds = qMax<qint64>(1, elapsed.elapsed()) / 1000.;
     job["seconds"] = seconds;
     job["date"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
@@ -337,6 +353,8 @@ void Pictures::done(QImage image, QString error) {
     auto dest = path("outputs/images/" + key + ".png");
     auto clean = stripped(image);
     if (error.isEmpty()) {
+        job["resultWidth"] = clean.width();
+        job["resultHeight"] = clean.height();
         QSaveFile out(dest);
         QImageWriter writer(&out, "png");
         Map meta = job;
@@ -373,6 +391,7 @@ void Pictures::done(QImage image, QString error) {
     }
     current.clear();
     jobs.removeFirst();
+    emit jobsChanged();
     progress.clear();
     if (!error.isEmpty()) {
         status = error.left(180);
@@ -442,6 +461,44 @@ void Pictures::exportImages(QStringList keys, QUrl dest, bool clean) {
 void Pictures::copy(QString key) {
     if (under(home(), "outputs/images/" + key + ".png"))
         QGuiApplication::clipboard()->setImage(stripped(QImage(path("outputs/images/" + key + ".png"))));
+}
+#ifndef Q_OS_MACOS
+bool Pictures::supportsPhotos() const { return false; }
+void Pictures::choosePhoto() {}
+#endif
+QString Pictures::referenceLabel(QString file) const {
+    if (references.isValid() && file.startsWith(references.path() + "/")) return "已导入参考图";
+    return QFileInfo(file).fileName();
+}
+QUrl Pictures::referencePreview(QString file) const {
+    const auto localFile = resolve(file);
+    return QFileInfo(localFile).isFile() ? QUrl::fromLocalFile(localFile) : QUrl{};
+}
+void Pictures::importReference(const QImage &image) {
+    const auto file = references.isValid() ? references.filePath(id() + ".png") : QString();
+    if (file.isEmpty() || image.isNull() || !stripped(image).save(file, "PNG")) {
+        emit message("无法读取参考图，请重新选择");
+        return;
+    }
+    emit referenceImported(file);
+}
+bool Pictures::pasteReference() {
+    const auto *data = QGuiApplication::clipboard()->mimeData();
+    if (!data) return false;
+    if (data->hasUrls()) {
+        const auto urls = data->urls();
+        if (urls.size() == 1 && urls.first().isLocalFile()) {
+            QImageReader reader(urls.first().toLocalFile());
+            reader.setAutoTransform(true);
+            if (reader.canRead()) {
+                importReference(reader.read());
+                return true;
+            }
+        }
+    }
+    if (!data->hasImage()) return false;
+    importReference(QGuiApplication::clipboard()->image());
+    return true;
 }
 void Pictures::restore(QUrl file) {
     QImageReader reader(file.toLocalFile(), "png");

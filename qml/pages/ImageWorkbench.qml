@@ -10,7 +10,10 @@ RowLayout {
     spacing: 14
     readonly property var service: win.pictures
     readonly property var chosen: service.profiles[profiles.currentIndex] || ({})
-    readonly property var kind: service.engines.find(e => e.id === chosen.engine)?.kinds.find(k => k.id === chosen.kind) || ({})
+    readonly property var tool: service.engines.find(e => e.id === chosen.engine)
+    readonly property var kind: tool?.kinds.find(k => k.id === chosen.kind) || ({})
+    readonly property bool needsTool: !!tool && !tool.installed
+    property string activeProfile: ""
     property var viewed: service.gallery[0] || ({})
     property string original: ""
     property var pending: null
@@ -41,6 +44,7 @@ RowLayout {
             m = {};
         let index = service.profiles.findIndex(p => p.id === (m.profile || service.settings.selected));
         profiles.currentIndex = Math.max(0, index);
+        activeProfile = chosen.id || "";
         if (index < 0 && m.profile)
             win.msg("原模型配置不可用，请重新选择");
         defaults();
@@ -79,6 +83,9 @@ RowLayout {
         win.imageDraft = fields()
     Connections {
         target: paint.service
+        function onReferenceImported(file) {
+            init.text = file
+        }
         function onOptimized(text) {
             paint.original = prompt.text;
             prompt.text = text;
@@ -270,7 +277,12 @@ RowLayout {
                     Layout.fillWidth: true
                     model: paint.service.profiles.map(p => p.name)
                     displayText: currentText || "请先添加模型"
+                    onModelChanged: {
+                        const index = paint.service.profiles.findIndex(p => p.id === paint.activeProfile)
+                        if (index >= 0) currentIndex = index
+                    }
                     onActivated: {
+                        paint.activeProfile = paint.chosen.id
                         paint.defaults();
                         paint.service.configure(Object.assign({}, paint.service.settings, {
                             selected: paint.chosen.id
@@ -314,16 +326,31 @@ RowLayout {
                         }
                         Btn {
                             text: "优化"
-                            enabled: win.ready && !!prompt.text
-                            tip: "使用本机语言模型"
+                            objectName: "optimizePrompt"
+                            tip: win.ready ? "使用当前语言模型润色提示词" : "润色需要先启动本机对话模型"
                             kind: "link"
-                            onClicked: paint.service.optimize(prompt.text)
+                            onClicked: {
+                                if (!win.ready) {
+                                    win.ask("优化提示词需要对话模型",
+                                            "请在「运行总览 → 语言模型」选择并启动对话模型，再回到工作台点击「优化」。原始提示词会保留。生图使用的文本编码器只负责理解提示词。",
+                                            "前往语言模型", () => { win.imageMode = false; win.page = 0 })
+                                } else if (!prompt.text.trim()) {
+                                    prompt.forceActiveFocus()
+                                    win.msg("请先输入要润色的提示词")
+                                } else {
+                                    paint.service.optimize(prompt.text)
+                                }
+                            }
                         }
                     }
                     Editor {
                         id: prompt
                         objectName: "imagePrompt"
                         placeholderText: "描述画面、光线与风格…"
+                        Keys.onPressed: event => {
+                            if (event.matches(StandardKey.Paste))
+                                event.accepted = paint.service.pasteReference()
+                        }
                         Layout.preferredHeight: Math.max(100, contentHeight + 20)
                     }
                     Editor {
@@ -334,18 +361,118 @@ RowLayout {
                     RowLayout {
                         Field {
                             id: init
+                            objectName: "imageReference"
+                            Accessible.name: "参考图"
                             Layout.fillWidth: true
-                            placeholderText: "选择参考图以图生图"
+                            Layout.minimumWidth: 60
+                            placeholderText: "粘贴图片或文件路径"
+                            Keys.onPressed: event => {
+                                if (event.matches(StandardKey.Paste))
+                                    event.accepted = paint.service.pasteReference()
+                            }
+                            // Show the source rather than a temporary UUID when unfocused.
+                            color: !activeFocus && reference.status === Image.Ready ? "transparent" : win.colors.text
+                            LabelText {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                font.pixelSize: 13
+                                visible: !init.activeFocus && reference.status === Image.Ready
+                                text: paint.service.referenceLabel(init.text)
+                                elide: Text.ElideMiddle
+                            }
                         }
                         Btn {
-                            glyph: "folder"
-                            onClicked: input.open()
+                            id: choose
+                            objectName: "chooseReference"
+                            text: "选择参考图"
+                            onClicked: paint.service.supportsPhotos() ? sources.open() : input.open()
+                            Popup {
+                                id: sources
+                                objectName: "referenceSources"
+                                x: choose.width - width
+                                y: choose.height + 4
+                                width: 158
+                                padding: 6
+                                background: Card {}
+                                contentItem: ColumnLayout {
+                                    spacing: 2
+                                    Btn {
+                                        text: "从文件选择"
+                                        Layout.fillWidth: true
+                                        kind: "link"
+                                        onClicked: { sources.close(); input.open() }
+                                    }
+                                    Btn {
+                                        text: "从照片选择"
+                                        Layout.fillWidth: true
+                                        kind: "link"
+                                        onClicked: { sources.close(); paint.service.choosePhoto() }
+                                    }
+                                }
+                            }
                         }
                         Btn {
+                            objectName: "clearReference"
+                            tip: "清除参考图"
                             visible: !!init.text
                             glyph: "close"
                             kind: "icon"
                             onClicked: init.clear()
+                        }
+                    }
+                    Rectangle {
+                        visible: !!init.text && reference.status !== Image.Null
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 166
+                        color: win.colors.window
+                        border.color: enlarge.hovered || enlarge.visualFocus ? win.colors.focus : win.colors.border
+                        radius: 10
+                        Image {
+                            id: reference
+                            objectName: "referencePreview"
+                            anchors.fill: parent
+                            anchors.margins: 7
+                            asynchronous: true
+                            autoTransform: true
+                            fillMode: Image.PreserveAspectFit
+                            sourceSize: Qt.size(720, 420)
+                            source: init.text ? paint.service.referencePreview(init.text) : ""
+                        }
+                        LabelText {
+                            anchors.centerIn: parent
+                            visible: reference.status !== Image.Ready
+                            text: reference.status === Image.Error ? "无法预览这张图片" : "读取参考图…"
+                            color: win.colors.muted
+                        }
+                        AbstractButton {
+                            id: enlarge
+                            objectName: "enlargeReference"
+                            anchors.fill: parent
+                            enabled: reference.status === Image.Ready
+                            hoverEnabled: true
+                            Accessible.name: "放大参考图"
+                            onClicked: zoom.show(reference.source)
+                            background: Item {}
+                            contentItem: Item {}
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        }
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 7
+                            width: caption.implicitWidth + 14
+                            height: 23
+                            radius: 6
+                            color: win.colors.panel
+                            visible: enlarge.enabled
+                            LabelText {
+                                id: caption
+                                anchors.centerIn: parent
+                                text: "参考图 · 点击放大"
+                                color: win.colors.secondary
+                                font.pixelSize: 12
+                            }
                         }
                     }
                     RowLayout {
@@ -399,8 +526,9 @@ RowLayout {
                             text: "生成数量"
                             Layout.fillWidth: true
                         }
-                        SpinBox {
+                        QuantityBox {
                             id: count
+                            objectName: "imageCount"
                             from: 1
                             to: 8
                             value: 1
@@ -489,11 +617,19 @@ RowLayout {
                 }
             }
             Btn {
-                text: paint.waiting ? "正在停止语言服务" : paint.service.active ? "添加到队列" : "开始生成"
-                enabled: !paint.waiting && !!paint.chosen.id && !!prompt.text.trim()
+                objectName: "generateOrInstall"
+                text: paint.needsTool ? "安装 " + paint.tool.name :
+                      paint.waiting ? "正在停止语言服务" : paint.service.active ? "添加到队列" : "开始生成"
+                enabled: paint.needsTool ? !paint.service.installation :
+                         !paint.waiting && !!paint.chosen.id && !!prompt.text.trim()
                 kind: "major"
                 Layout.fillWidth: true
-                onClicked: paint.generate()
+                onClicked: {
+                    if (paint.needsTool) {
+                        win.imageToolToInstall = paint.tool.id;
+                        win.imagePage(7);
+                    } else paint.generate();
+                }
             }
         }
     }
@@ -515,7 +651,7 @@ RowLayout {
                 anchors.centerIn: parent
                 visible: !canvas.source.toString()
                 PanelTitle {
-                    text: paint.service.active ? "正在生成…" : paint.service.profiles.length ? "在左侧输入提示词" : "开始生成第一张图片"
+                    text: paint.service.active ? "正在生成…" : paint.needsTool ? "模型已就绪，请先安装推理工具" : paint.service.profiles.length ? "在左侧输入提示词" : "开始生成第一张图片"
                     Layout.alignment: Qt.AlignHCenter
                 }
                 RowLayout {
@@ -547,7 +683,7 @@ RowLayout {
             visible: !!paint.viewed.id
             Btn {
                 text: "放大"
-                onClicked: zoom.open()
+                onClicked: zoom.show(canvas.source)
             }
             Btn {
                 text: "复制"
@@ -557,10 +693,13 @@ RowLayout {
                 text: "复用参数"
                 onClicked: paint.restore(paint.viewed)
             }
-            Item {
+            LabelText {
                 Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                color: win.colors.secondary
+                text: paint.viewed.id ? win.imageSize(paint.viewed) + " · " + win.imageDuration(paint.viewed.seconds) : ""
             }
-            CheckBox {
+            StudioCheck {
                 id: clean
                 text: "移除元数据"
                 checked: true
@@ -573,7 +712,7 @@ RowLayout {
         RowLayout {
             LabelText {
                 Layout.fillWidth: true
-                text: paint.service.jobs.length ? "队列 · " + paint.service.jobs.length + "   " + paint.service.progress : "最近生成"
+                text: paint.service.jobs.length ? "队列 · " + paint.service.jobs.length + "   " + win.imageSize(paint.service.jobs[0]) + " · " + paint.service.progress : "最近生成"
                 color: win.colors.secondary
             }
             Btn {
@@ -623,6 +762,13 @@ RowLayout {
     }
     Popup {
         id: zoom
+        objectName: "imageZoom"
+        property url preview
+        function show(url) {
+            preview = url
+            open()
+        }
+        onClosed: preview = ""
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: win.width - 60
@@ -630,7 +776,10 @@ RowLayout {
         modal: true
         background: Card {}
         contentItem: Image {
-            source: canvas.source
+            source: zoom.preview
+            asynchronous: true
+            autoTransform: true
+            sourceSize: Qt.size(win.width * Screen.devicePixelRatio, win.height * Screen.devicePixelRatio)
             fillMode: Image.PreserveAspectFit
             MouseArea {
                 anchors.fill: parent

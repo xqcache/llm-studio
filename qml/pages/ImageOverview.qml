@@ -10,6 +10,9 @@ ColumnLayout {
     readonly property var service: win.pictures
     readonly property var last: service.gallery[0]
     readonly property string today: Qt.formatDate(new Date(), "yyyy-MM-dd")
+    function toggleApi() {
+        service.listen(!service.listening, Number(port.text), lan.checked, key.text);
+    }
     spacing: 12
     Card {
         Layout.fillWidth: true
@@ -71,7 +74,7 @@ ColumnLayout {
     RowLayout {
         spacing: 10
         Repeater {
-            model: [["今日 / 图库总数", overview.service.gallery.filter(m => m.date.startsWith(overview.today)).length + " / " + overview.service.gallery.length], ["最近耗时", overview.last ? overview.last.seconds.toFixed(1) + " s" : "—"], ["平均速度（含加载）", overview.last ? (overview.last.steps / overview.last.seconds).toFixed(2) + " it/s" : "—"], ["生成期间整机估算", overview.last?.wh ? overview.last.wh.toFixed(3) + " Wh" : "—"]]
+            model: [["今日 / 图库总数", overview.service.gallery.filter(m => m.date.startsWith(overview.today)).length + " / " + overview.service.gallery.length], ["最近耗时", overview.last ? win.imageDuration(overview.last.seconds) : "—"], ["平均速度（含加载）", overview.last ? (overview.last.steps / overview.last.seconds).toFixed(2) + " it/s" : "—"], ["生成期间整机估算", overview.last?.wh ? overview.last.wh.toFixed(3) + " Wh" : "—"]]
             delegate: Card {
                 required property var modelData
                 Layout.preferredWidth: 180
@@ -99,40 +102,103 @@ ColumnLayout {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 16
-            PanelTitle {
-                text: "生成队列 · " + overview.service.jobs.length
+            RowLayout {
+                PanelTitle {
+                    Layout.fillWidth: true
+                    text: "生成队列 · " + overview.service.jobs.length
+                }
+                LabelText {
+                    text: "单张耗时含模型加载，不含排队"
+                    font.pixelSize: 12
+                    color: win.colors.muted
+                }
+                Btn { text: "图片库"; kind: "link"; onClicked: win.imagePage(10) }
             }
             ListView {
+                id: queue
+                objectName: "imageQueue"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                model: overview.service.jobs
+                model: overview.service.jobs.concat(overview.service.gallery.slice(0, 8))
+                ScrollBar.vertical: ScrollBar {}
                 LabelText {
-                    visible: !parent.count
+                    visible: !queue.count
                     anchors.centerIn: parent
                     text: "暂无生成任务"
                     color: win.colors.muted
                 }
                 delegate: RowLayout {
+                    id: row
                     required property var modelData
                     required property int index
-                    width: ListView.view.width
-                    height: 42
+                    readonly property bool finished: !!modelData.url
+                    readonly property bool running: !finished && index === 0 && overview.service.active
+                    width: queue.width - 12
+                    height: 52
+                    spacing: 12
                     Pill {
-                        text: index === 0 ? "生成中" : "等待"
+                        text: row.finished ? "已完成" : row.running ? "生成中" : "等待中"
+                    }
+                    Image {
+                        Layout.preferredWidth: 38
+                        Layout.preferredHeight: 38
+                        visible: row.finished
+                        source: row.modelData.url || ""
+                        asynchronous: true
+                        sourceSize.width: 96
+                        fillMode: Image.PreserveAspectFit
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 48
+                        spacing: 2
+                        LabelText {
+                            Layout.fillWidth: true
+                            text: row.modelData.prompt || ""
+                            maximumLineCount: 1
+                        }
+                        LabelText {
+                            Layout.fillWidth: true
+                            text: row.modelData.model?.name || ""
+                            color: win.colors.muted
+                            font.pixelSize: 12
+                        }
                     }
                     LabelText {
-                        text: modelData.model.name + "  ·  " + modelData.prompt
-                        Layout.fillWidth: true
+                        objectName: "queueSize" + row.index
+                        text: win.imageSize(row.modelData)
+                        Layout.preferredWidth: 110
+                        horizontalAlignment: Text.AlignRight
                     }
-                    Btn {
-                        visible: index > 1
-                        text: "优先"
-                        onClicked: overview.service.promote(index)
+                    LabelText {
+                        objectName: "queueTime" + row.index
+                        Layout.preferredWidth: 135
+                        horizontalAlignment: Text.AlignRight
+                        color: row.running ? win.colors.accent : win.colors.text
+                        text: row.finished ? win.imageDuration(row.modelData.seconds) :
+                              row.running ? overview.service.progress :
+                              "已等 " + Math.max(0, Math.floor((overview.service.queueTime - row.modelData.queuedAt) / 1000)) + " 秒"
                     }
-                    Btn {
-                        text: "取消"
-                        onClicked: overview.service.cancel(index)
+                    RowLayout {
+                        Layout.preferredWidth: 144
+                        Item { Layout.fillWidth: true }
+                        LabelText {
+                            visible: row.finished
+                            text: (row.modelData.date || "").slice(5)
+                            font.pixelSize: 12
+                            color: win.colors.muted
+                        }
+                        Btn {
+                            visible: !row.finished && row.index > 1
+                            text: "优先"
+                            onClicked: overview.service.promote(row.index)
+                        }
+                        Btn {
+                            visible: !row.finished
+                            text: "取消"
+                            onClicked: overview.service.cancel(row.index)
+                        }
                     }
                 }
             }
@@ -149,13 +215,10 @@ ColumnLayout {
                     text: "图片生成 API"
                     Layout.fillWidth: true
                 }
-                Pill {
-                    text: overview.service.listening ? "运行中" : "已停止"
-                }
-                Btn {
-                    text: overview.service.listening ? "停止服务" : "启动服务"
-                    kind: overview.service.listening ? "danger" : "major"
-                    onClicked: overview.service.listen(!overview.service.listening, Number(port.text), lan.checked, key.text)
+                LabelText {
+                    text: "仅供外部应用调用，工作台可直接生成"
+                    color: win.colors.muted
+                    font.pixelSize: 13
                 }
             }
             RowLayout {
@@ -165,11 +228,13 @@ ColumnLayout {
                 }
                 Field {
                     id: port
+                    objectName: "imagePort"
                     Layout.preferredWidth: 94
                     text: String(overview.service.settings.port || 8091)
                 }
-                CheckBox {
+                StudioCheck {
                     id: lan
+                    objectName: "imageLan"
                     text: "局域网"
                     checked: !!overview.service.settings.lan
                 }

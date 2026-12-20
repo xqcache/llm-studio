@@ -13,6 +13,12 @@ ColumnLayout {
         const i = service.engines.findIndex(e => !e.installed);
         installer.show(Math.max(0, i));
     }
+    Component.onCompleted: {
+        if (!win.imageToolToInstall) return;
+        const row = service.engines.findIndex(e => e.id === win.imageToolToInstall && !e.installed);
+        win.imageToolToInstall = "";
+        if (row >= 0) installer.show(row);
+    }
     readonly property bool canMatch: service.engines.length > 0
     function matchAI() {
         const r = studio.matchTool(true, service.engines)

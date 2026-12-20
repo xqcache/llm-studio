@@ -5,15 +5,10 @@ import "../components"
 
 ColumnLayout {
     id: libPage
-    Component.onCompleted: {
-        if (!win.windows && Qt.platform.pluginName !== "offscreen" && library.models.length)
-            library.refreshCatalog();
-    }
     spacing: win.gap
     property string selection: studio.current.id || ""
     property var filtered: library.models.filter(x => (x.repo + " " + x.quant + " " + x.family).toLowerCase().includes(keyword.text.trim().toLowerCase()))
     property var item: filtered.find(x => x.id === selection) || filtered[0] || ({})
-    property var update: library.updates[item.id] || null
     property bool inUse: !win.off && item.id === studio.current.id
     property bool openActions: !transfer.tasks.length && !library.busy && win.canModify
     RowLayout {
@@ -158,11 +153,11 @@ ColumnLayout {
                         text: libPage.item.quant || ""
                     }
                     Btn {
-                        text: "检查更新"
+                        text: "更新与组件"
                         kind: "soft"
                         visible: !libPage.item.managedExternally
                         enabled: libPage.openActions
-                        onClicked: library.check(libPage.item.id)
+                        onClicked: win.showModelFiles(libPage.item.id)
                     }
                 }
                 LabelText {
@@ -226,9 +221,9 @@ ColumnLayout {
                         }
                     }
                 }
-                DraftAction { modelEntry: libPage.item }
+                LabelText { visible: !!libPage.item.draft; text: "DFlash2 · 已关联" }
                 Hint {
-                    text: libPage.item.managedExternally ? "从本机路径引用模型及组件，文件由现有工具管理。" : library.busy ? library.notice : libPage.update ? "发现 " + libPage.update.names.length + " 个变化文件，共 " + win.pretty(libPage.update.size) : libPage.inUse ? "当前模型正在使用中，停止服务后可更新或删除。" : "按分片核对版本，删除时保留共享文件。"
+                    text: libPage.item.managedExternally ? "从本机路径引用模型及组件，文件由现有工具管理。" : library.busy ? library.notice : libPage.inUse ? "当前模型正在使用中，停止服务后可更新或删除。" : "按分片核对版本，删除时保留共享文件。"
                 }
                 RowLayout {
                     Btn {
@@ -246,19 +241,6 @@ ColumnLayout {
                     }
                     Item {
                         Layout.fillWidth: true
-                    }
-                    Btn {
-                        text: "更新分片"
-                        visible: !!libPage.update
-                        enabled: !library.busy && !libPage.inUse && !transfer.tasks.some(t => t.status.id === libPage.item.id)
-                        kind: "major"
-                        onClicked: {
-                            let m = libPage.item;
-                            win.ask("下载变化的分片", libPage.update.names.join("\n") + "\n" + win.pretty(libPage.update.size), "更新", function () {
-                                library.update(m.id);
-                                win.page = 5;
-                            });
-                        }
                     }
                     Btn {
                         readonly property bool selectedModel: libPage.item.id === studio.current.id && !win.needsTool(libPage.item)

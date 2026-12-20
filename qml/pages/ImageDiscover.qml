@@ -49,7 +49,11 @@ ColumnLayout {
             if (request !== variants.request || !variants.visible) return
             variants.request = 0
             variants.parts = parts.slice()
-            if (variants.pending.length || variants.unresolved) dependencies.open()
+            if (variants.unresolved) dependencies.open()
+            else if (variants.pending.length) variants.includeParts()
+        }
+        function onPlan(entries, description) {
+            win.ask("确认下载组件", description, "下载", () => win.pictures.download(entries))
         }
         function onInspected(repo) {
             variants.show(repo);
@@ -284,7 +288,7 @@ ColumnLayout {
             if (!advice.ok) return
             filter.clear()
             const main = advice.files[0].file
-            if (advice.directory) confirmDirectory()
+            if (advice.directory) selectDirectory()
             else selectWeights(advice.files.slice(0, advice.mainCount))
             versions.currentIndex = advice.directory ? 0 : bundles.findIndex(f => f.file === main) + 1
             list.positionViewAtIndex(entries.findIndex(f => f.file === main), ListView.Contain)
@@ -295,6 +299,10 @@ ColumnLayout {
         readonly property var pending: parts.filter(p => p.entry && !p.local && !containsFile(p.entry))
         readonly property bool unresolved: parts.some(p => !!p.error)
         readonly property double extraBytes: pending.reduce((n,p) => n + p.entry.size, 0)
+        readonly property double bundledBytes: parts.reduce((n,p) =>
+            n + (p.entry && !p.local && containsFile(p.entry) ? p.entry.size : 0), 0)
+        readonly property string sources: Array.from(new Set(parts.filter(p => p.entry && !p.local &&
+            containsFile(p.entry)).map(p => p.entry.repo))).join("、")
         readonly property double reuseBytes: parts.reduce((n,p) => n + (p.local ? p.entry.size : 0), 0)
         function containsFile(entry) {
             return chosen.some(e => e.url === entry.url)
@@ -318,14 +326,9 @@ ColumnLayout {
                 if (request) primary = items[0].url
             }
         }
-        function confirmDirectory() {
+        function selectDirectory() {
             resetParts()
-            chosen = []
-            const size = entries.reduce((n, e) => n + e.size, 0)
-            win.ask("同步选择完整目录？", "目录模型需要权重分片、文本编码器、分词器、VAE 和配置。\n" +
-                    repo + " · " + entries.length + " 个文件 · " + win.downloadSize(size) +
-                    "\n确认后可继续调整，点击「开始下载」才会下载。", "勾选完整目录",
-                    () => { if (variants.visible) variants.chosen = variants.entries.slice() })
+            chosen = entries.slice()
         }
         function toggleFile(item, checked) {
             if (!checked) {
@@ -369,13 +372,14 @@ ColumnLayout {
             advice = studio.matchVersions(true, entries)
             open()
             if (compared) applyRecommendation()
-            else if (directory) confirmDirectory()
+            else if (advice.ok && advice.directory && !bundles.length) selectDirectory()
             else if (bundles.length === 1) pick(1)
+            else if (advice.ok && !advice.directory) applyRecommendation()
         }
         function pick(i) {
             versions.currentIndex = i
             if (i === 0) {
-                if (directory) confirmDirectory()
+                if (directory) selectDirectory()
                 else selectWeights([])
                 return;
             }
@@ -440,8 +444,10 @@ ColumnLayout {
                 clip: true
                 model: variants.entries.filter(e => e.file.toLowerCase().includes(filter.text.toLowerCase()))
                 ScrollBar.vertical: ScrollBar {}
-                delegate: CheckDelegate {
+                delegate: StudioCheck {
                     id: file
+                    rowStyle: true
+                    Accessible.name: modelData.file
                     required property var modelData
                     width: ListView.view.width
                     rightPadding: 16
@@ -487,12 +493,17 @@ ColumnLayout {
                 Item { Layout.fillWidth: true }
                 Btn {
                     kind: "link"
+                    objectName: "showImageDependencies"
                     text: variants.request ? "跳过核对" : "查看依赖"
                     onClicked: variants.request ? variants.resetParts() : dependencies.open()
                 }
             }
             Hint {
-                text: (variants.compared ? "已对比 " + variants.compared + " 个缓存仓库 · " : "") +
+                text: (variants.bundledBytes ? "已含配套组件 " + win.downloadSize(variants.bundledBytes) + " · " +
+                             variants.sources + "（可取消勾选）\n" :
+                       variants.directory && variants.chosen.length === variants.entries.length ?
+                             "已选完整目录，包含分片、编码器和配置。\n" : "") +
+                      (variants.compared ? "已对比 " + variants.compared + " 个缓存仓库 · " : "") +
                       (variants.advice.ok ? "AI推荐 " + variants.advice.label + "\n" : "") +
                       (variants.advice.reason || "") + "\n保存到  models/images/" + variants.repo
             }
@@ -510,7 +521,7 @@ ColumnLayout {
                     onClicked: variants.close()
                 }
                 Btn {
-                    text: "开始下载"
+                    text: variants.bundledBytes ? "下载模型和组件" : "开始下载"
                     kind: "major"
                     objectName: "imageDownload"
                     enabled: !!variants.chosen.length && !variants.request
@@ -605,6 +616,16 @@ ColumnLayout {
                     }
                 }
                 Item { Layout.fillWidth: true }
+                Btn {
+                    objectName: "weightsOnly"
+                    visible: variants.bundledBytes > 0
+                    text: "只选主权重"
+                    onClicked: {
+                        const urls = variants.parts.filter(p => p.entry).map(p => p.entry.url)
+                        variants.chosen = variants.chosen.filter(e => !urls.includes(e.url))
+                        dependencies.close()
+                    }
+                }
                 Btn {
                     objectName: "skipDependencies"
                     text: variants.pending.length ? "暂不勾选" : "关闭"

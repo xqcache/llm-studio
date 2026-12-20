@@ -7,57 +7,13 @@ ColumnLayout {
     id: panel
     objectName: "draftComponents"
     spacing: win.gap
-    property bool advanced: false
     readonly property var models: library.models.filter(m => !m.managedExternally)
     property string targetId: studio.current.id || ""
     readonly property var target: models.find(m => m.id === targetId) || models[0] || ({})
     readonly property var drafts: library.drafts
-    readonly property var preview: library.draftPreview
     readonly property bool available: win.canModify && !library.busy && !transfer.tasks.length
     readonly property bool canBind: available && !!target.id && (win.off || target.id !== studio.current.id)
     Component.onCompleted: library.refreshDrafts()
-    Connections {
-        target: library
-        function onDraftResults(repos) {
-            results.model = repos;
-            results.positionViewAtBeginning();
-            chooser.open();
-        }
-    }
-    Popup {
-        id: chooser
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        width: 540
-        height: 425
-        padding: 18
-        background: Card {}
-        contentItem: ColumnLayout {
-            RowLayout {
-                PanelTitle { text: "选择 DFlash2 仓库"; Layout.fillWidth: true }
-                Btn { kind: "icon"; glyph: "close"; onClicked: chooser.close() }
-            }
-            ListView {
-                id: results
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                ScrollBar.vertical: ScrollBar {}
-                delegate: ItemDelegate {
-                    required property string modelData
-                    width: results.width - 10
-                    height: 42
-                    contentItem: LabelText { text: modelData }
-                    onClicked: {
-                        repo.text = modelData;
-                        chooser.close();
-                        library.inspectDraft(repo.text);
-                    }
-                }
-            }
-        }
-    }
     Card {
         Layout.fillWidth: true
         Layout.preferredHeight: sourceBox.implicitHeight + 36
@@ -71,16 +27,15 @@ ColumnLayout {
                 Pill { text: "Splash" }
                 Item { Layout.fillWidth: true }
                 Btn {
-                    objectName: "draftAdvanced"
-                    text: panel.advanced ? "收起高级选项" : "高级选项"
-                    kind: "link"
-                    onClicked: panel.advanced = !panel.advanced
+                    text: "更新与组件"
+                    kind: "soft"
+                    onClicked: win.showModelFiles(panel.target.id || "")
                 }
                 Btn {
                     text: "刷新"
                     kind: "link"
                     enabled: panel.available
-                    onClicked: { library.refreshDrafts(); library.refreshCatalog(); }
+                    onClicked: library.refreshDrafts()
                 }
             }
             RowLayout {
@@ -91,7 +46,7 @@ ColumnLayout {
                     Layout.preferredHeight: 32
                     model: panel.models.map(m => m.repo + " · " + m.quant)
                     currentIndex: panel.models.findIndex(m => m.id === panel.target.id)
-                    displayText: currentText || "尚未安装主模型，仍可独立下载组件"
+                    displayText: currentText || "尚未安装主模型"
                     onActivated: i => panel.targetId = panel.models[i].id
                 }
                 Btn {
@@ -103,46 +58,6 @@ ColumnLayout {
                         win.ask("解除 DFlash2 关联？", panel.target.repo + " · " + panel.target.quant + "\n共享文件和其他模型的关联将保留。", "解除关联", () => library.bindDraft(id, ""));
                     }
                 }
-            }
-            DraftAction { modelEntry: panel.target }
-            RowLayout {
-                visible: panel.advanced
-                Field {
-                    id: repo
-                    objectName: "draftRepo"
-                    Layout.fillWidth: true
-                    placeholderText: "输入模型关键词或作者/仓库，留空浏览 DFlash2"
-                    onAccepted: if (panel.available) library.searchDrafts(text)
-                }
-                Btn {
-                    text: library.busy ? "处理中…" : repo.text.includes("/") ? "查询版本" : "搜索"
-                    kind: "major"
-                    enabled: panel.available
-                    onClicked: library.searchDrafts(repo.text)
-                }
-            }
-            RowLayout {
-                visible: panel.advanced && !!panel.preview.repo && panel.preview.repo === repo.text.trim()
-                LabelText {
-                    Layout.fillWidth: true
-                    text: "最新版本  " + (panel.preview.revision || "").slice(0, 10) + "   ·   " + win.pretty(panel.preview.bytes || 0) + "   ·   config.json + model.safetensors"
-                }
-                Btn {
-                    text: panel.preview.installed ? "已安装" : "下载此版本"
-                    enabled: panel.available && !panel.preview.installed
-                    kind: "soft"
-                    onClicked: {
-                        library.installDraft();
-                        if (transfer.status.id) win.page = 5;
-                    }
-                }
-            }
-            LabelText {
-                Layout.fillWidth: true
-                font.pixelSize: 12
-                color: win.colors.muted
-                text: panel.advanced ? "手动安装仅供已确认兼容的组件，可在下方切换或回退版本。"
-                    : "自动匹配所选主模型，校验通过后关联。更新保留旧版，不影响其他模型。回退或手动选择请打开高级选项。"
             }
         }
     }
@@ -158,7 +73,7 @@ ColumnLayout {
             anchors.centerIn: parent
             visible: !list.count
             color: win.colors.muted
-            text: "暂无 DFlash2 组件，在上方查询仓库即可下载"
+            text: "暂无 DFlash2 组件，请在「发现模型」中获取"
         }
         delegate: Card {
             id: row
@@ -191,12 +106,6 @@ ColumnLayout {
                         onClicked: library.verifyDraft(row.modelData.folder)
                     }
                     Btn {
-                        visible: panel.advanced
-                        text: "检查更新"
-                        enabled: panel.available && !!row.modelData.repo
-                        onClicked: { repo.text = row.modelData.repo; library.inspectDraft(repo.text); }
-                    }
-                    Btn {
                         text: "移到废纸篓"
                         kind: "danger"
                         enabled: panel.available && !row.modelData.references.length
@@ -208,7 +117,6 @@ ColumnLayout {
                     Item { Layout.fillWidth: true }
                     Btn {
                         objectName: "bindDraft"
-                        visible: panel.advanced
                         text: row.bound ? "已关联" : panel.target.draft ? "更换为此版本" : "关联到所选模型"
                         kind: "major"
                         enabled: panel.canBind && row.modelData.ready && !row.bound

@@ -3,6 +3,8 @@ import QtQuick
 Row {
     id: sound
     property color ink
+    property bool active: studio.state !== "off"
+    property bool waiting: studio.state === "waiting"
     height: 22
     spacing: 2
     Repeater {
@@ -12,15 +14,15 @@ Row {
             required property int modelData
             anchors.verticalCenter: parent.verticalCenter
             width: 3
-            height: studio.state === "off" ? 3 : modelData
+            height: sound.active ? modelData : 3
             color: sound.ink
             radius: 2
             SequentialAnimation on height {
-                running: win.motion && studio.state !== "off"
+                running: win.motion && sound.active
                 loops: Animation.Infinite
                 NumberAnimation {
                     to: modelData
-                    duration: studio.state === "waiting" ? 900 : 275 + index * 47
+                    duration: sound.waiting ? 900 : 275 + index * 47
                     easing.type: Easing.InOutSine
                 }
                 NumberAnimation {
@@ -29,7 +31,7 @@ Row {
                     easing.type: Easing.InOutSine
                 }
                 onRunningChanged: if (!running)
-                    parent.height = studio.state === "off" ? 3 : modelData
+                    parent.height = sound.active ? modelData : 3
             }
         }
     }

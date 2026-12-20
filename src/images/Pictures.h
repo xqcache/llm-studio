@@ -2,6 +2,7 @@
 #include "network/Transfer.h"
 #include "models/Discovery.h"
 #include <QImage>
+#include <QTemporaryDir>
 
 class Pictures final : public QObject {
     Q_OBJECT
@@ -22,7 +23,8 @@ class Pictures final : public QObject {
     Q_PROPERTY(QVariantList downloads READ downloads NOTIFY transfersChanged)
     Q_PROPERTY(QVariantList gallery READ gallery NOTIFY historyChanged)
     Q_PROPERTY(QVariantList presets MEMBER presets NOTIFY historyChanged)
-    Q_PROPERTY(QVariantList jobs MEMBER jobs NOTIFY changed)
+    Q_PROPERTY(QVariantList jobs MEMBER jobs NOTIFY jobsChanged)
+    Q_PROPERTY(qint64 queueTime READ queueTime NOTIFY changed)
     Q_PROPERTY(QVariantMap settings MEMBER settings NOTIFY catalogChanged)
     Q_PROPERTY(QString status MEMBER status NOTIFY changed)
     Q_PROPERTY(QString progress MEMBER progress NOTIFY changed)
@@ -35,6 +37,7 @@ class Pictures final : public QObject {
     QObject *feed() { return &discovery; }
     explicit Pictures(QObject *host);
     ~Pictures() override;
+    qint64 queueTime() const { return queueClock.elapsed(); }
     bool generating() const { return !current.isEmpty(); }
     bool loaded() const { return worker.state() != QProcess::NotRunning; }
     bool listening() const { return api.isListening(); }
@@ -55,6 +58,10 @@ class Pictures final : public QObject {
     static QVariantMap componentRules(const QString &name);
     Q_INVOKABLE QVariantMap suggest(QString name, QString engine, QString kind = {}) const;
     Q_INVOKABLE bool selectable(QString file, QString role) const;
+    Q_INVOKABLE bool usableComponent(QString file, QString role) const;
+    Q_INVOKABLE QVariantMap automaticProfile(QString file) const;
+    Q_INVOKABLE bool useLocal(QString file);
+    Q_INVOKABLE void completeLocal(QString file);
     Q_INVOKABLE void scan();
     Q_INVOKABLE void search(QString term, QString type);
     bool checkingCards() const { return cards.busy(); }
@@ -85,10 +92,16 @@ class Pictures final : public QObject {
     Q_INVOKABLE void erase(QStringList ids);
     Q_INVOKABLE void exportImages(QStringList ids, QUrl destination, bool clean);
     Q_INVOKABLE void copy(QString id);
+    Q_INVOKABLE bool pasteReference();
+    Q_INVOKABLE bool supportsPhotos() const;
+    Q_INVOKABLE void choosePhoto();
+    Q_INVOKABLE QString referenceLabel(QString file) const;
+    Q_INVOKABLE QUrl referencePreview(QString file) const;
     Q_INVOKABLE void restore(QUrl file);
     Q_INVOKABLE void interrupt();
   signals:
     void changed();
+    void jobsChanged();
     void catalogChanged();
     void historyChanged();
     void transfersChanged();
@@ -101,6 +114,7 @@ class Pictures final : public QObject {
     void message(QString text);
     void optimized(QString prompt);
     void restored(QVariantMap job);
+    void referenceImported(QString file);
     void plan(QVariantList entries, QString description);
 
   private:
@@ -112,7 +126,10 @@ class Pictures final : public QObject {
     bool searching = false;
     int queryRevision = 0;
     int dependencyRevision = 0;
-    List dependencyFiles;
+    List dependencyFiles, checkedParts;
+    QString dependencyWeight;
+    bool storeProfile(Map model, bool select);
+    void configureDownloaded(const List &entries, const QString &primary, const List &parts);
     QSet<QString> invalidComponents;
     void resolveDependencies(int revision, List parts, bool editor);
     static List versionFiles(const QJsonObject &obj);
@@ -123,7 +140,9 @@ class Pictures final : public QObject {
     QList<Transfer *> transfers;
     QProcess worker, installer;
     QTimer idle, timeout, sample;
-    QElapsedTimer elapsed;
+    QElapsedTimer queueClock, elapsed;
+    QTemporaryDir references;
+    void importReference(const QImage &image);
     QTcpServer api;
     QHash<QString, QPointer<QTcpSocket>> clients;
     QByteArray output, errors;

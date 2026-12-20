@@ -21,7 +21,7 @@ ColumnLayout {
             placeholderText: "按日期、模型、提示词搜索"
             Layout.fillWidth: true
         }
-        CheckBox {
+        StudioCheck {
             id: star
             text: "仅收藏"
         }
@@ -84,7 +84,8 @@ ColumnLayout {
                     font.pixelSize: 12
                 }
                 RowLayout {
-                    CheckBox {
+                    StudioCheck {
+                        Accessible.name: "选择图片 " + tile.modelData.date
                         checked: gallery.selected.includes(tile.modelData.id)
                         onClicked: gallery.selected = checked ? gallery.selected.concat([tile.modelData.id]) : gallery.selected.filter(k => k !== tile.modelData.id)
                     }
@@ -117,7 +118,7 @@ ColumnLayout {
             kind: "link"
             onClicked: gallery.selected = []
         }
-        CheckBox {
+        StudioCheck {
             id: clean
             text: "移除元数据"
             checked: true
@@ -162,7 +163,7 @@ ColumnLayout {
             }
             LabelText {
                 property var m: details.itemData
-                text: [m.model?.name, m.width + " × " + m.height, m.steps + " 步", "CFG " + m.cfg, "种子 " + m.seed].join("   ·   ")
+                text: [m.model?.name, win.imageSize(m), win.imageDuration(m.seconds), m.steps + " 步", "CFG " + m.cfg, "种子 " + m.seed].join("   ·   ")
                 Layout.fillWidth: true
                 color: win.colors.secondary
             }

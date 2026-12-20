@@ -67,6 +67,7 @@ QString Pictures::executable(QString engine) const {
         ;
 }
 Map Pictures::componentRules(const QString &name) {
+    if (name.trimmed().isEmpty()) return {};
     for (const auto &f : families) {
         if (name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption)))
             return {{"kind", f.id}, {"encoder", f.encoder}, {"vae", f.vae}, {"directory", f.directory}};
@@ -129,6 +130,11 @@ QString Pictures::componentRole(const QString &relative) {
         if (base.contains(pattern)) return role;
     return {};
 }
+bool Pictures::usableComponent(QString file, QString role) const {
+    if (file.isEmpty() || invalidComponents.contains(file) || !QFileInfo(resolve(file)).isFile()) return false;
+    const auto detected = componentRole(file);
+    return detected.isEmpty() || detected == role;
+}
 bool Pictures::selectable(QString file, QString role) const {
     // Other local imports remain available through the file picker.
     if (!file.startsWith("models/images/") || invalidComponents.contains(file)) return false;
@@ -141,10 +147,33 @@ bool Pictures::selectable(QString file, QString role) const {
            !file.section('/', 3).contains(auxiliary);
 }
 Map Pictures::suggest(QString name, QString engine, QString kind) const {
+    if (kind.isEmpty()) {
+        if (name.trimmed().isEmpty()) return {};
+        // Ignore unrelated parent directories of manually imported weights.
+        const auto resolved = resolve(name);
+        const QFileInfo local(resolved.isEmpty() ? QString() : QDir::cleanPath(resolved));
+        QString identity = name;
+        if (QDir::isAbsolutePath(name) && local.exists()) identity = local.fileName();
+        if (local.isDir()) {
+            QFile index(QDir(local.filePath()).filePath("model_index.json"));
+            if (index.open(QIODevice::ReadOnly) && index.size() <= 65536) {
+                const auto metadata = QJsonDocument::fromJson(index.readAll()).object();
+                identity += "/" + metadata["_name_or_path"].toString() + "/" + metadata["_class_name"].toString();
+            }
+        }
+        kind = componentRules(identity).value("kind").toString();
+        // A generic Lumina2 header alone does not identify a Turbo model.
+        if (kind.isEmpty() && local.fileName().contains(QRegularExpression("^zit[_. -]", QRegularExpression::CaseInsensitiveOption))) {
+            QFile gguf(local.filePath());
+            if (gguf.open(QIODevice::ReadOnly)) {
+                const auto header = gguf.read(4096);
+                if (header.startsWith("GGUF") && header.contains("general.architecture") && header.contains("lumina2"))
+                    kind = "turbo";
+            }
+        }
+    }
     for (const auto &f : families) {
-        if (kind.isEmpty() ? !name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption))
-                           : kind != f.id)
-            continue;
+        if (kind != f.id) continue;
         if (engine == "mlx" && !f.directory) return {};
         Map m{{"kind", f.id}, {"steps", f.steps}, {"cfg", f.cfg}};
         if (engine == "sd" && !f.encoder.isEmpty()) {
@@ -168,6 +197,37 @@ Map Pictures::suggest(QString name, QString engine, QString kind) const {
         return m;
     }
     return {};
+}
+Map Pictures::automaticProfile(QString file) const {
+    static const QRegularExpression shard(R"(-\d{5}-of-\d{5}\.)");
+    if (!files.contains(file) || !selectable(file, "model") || file.contains(shard)) return {};
+    const bool directory = file.endsWith('/');
+    if (directory && !QDir(resolve(file) + "/transformer").exists()) return {};
+    if (!directory && !QFileInfo(resolve(file)).isFile()) return {};
+    for (const auto &value : engines()) {
+        const auto tool = value.toMap();
+        if (tool["directory"].toBool() != directory) continue;
+        auto m = suggest(file, idOf(tool));
+        if (m.isEmpty()) continue;
+        m["model"] = file;
+        m["engine"] = idOf(tool);
+        const auto base = directory ? file.section('/', 3, 3) : QFileInfo(file).completeBaseName();
+        QString title = base;
+        QSet<QString> names;
+        for (auto p : profiles) names.insert(p.toMap()["name"].toString());
+        for (int i = 2; names.contains(title); ++i) title = base + QString(" (%1)").arg(i);
+        m["name"] = title;
+        return m;
+    }
+    return {};
+}
+bool Pictures::useLocal(QString file) {
+    for (const auto &v : profiles)
+        if (v.toMap().value("model") == file) return false;
+    auto m = automaticProfile(file);
+    if (m.isEmpty() || !validate(m).isEmpty()) return false;
+    m["id"] = id();
+    return saveProfile(m);
 }
 QString Pictures::validate(Map m) const {
     bool known = false;

@@ -48,6 +48,8 @@ List checkLocal(List parts, List files, const QString &root) {
 void Pictures::cancelDependencies() {
     ++dependencyRevision;
     dependencyFiles.clear();
+    checkedParts.clear();
+    dependencyWeight.clear();
 }
 
 int Pictures::prepareDependencies(Map weight) {
@@ -80,6 +82,7 @@ int Pictures::prepareDependencies(Map weight) {
         if (matches.size() == 1) part["entry"] = matches.first();
         v = part;
     }
+    dependencyWeight = weight.value("rel").toString();
     const int revision = dependencyRevision;
     // Even a fully cached plan must wait until the picker has saved its request id.
     QTimer::singleShot(0, this, [this,revision,parts] { resolveDependencies(revision,parts,false); });
@@ -125,13 +128,17 @@ void Pictures::resolveDependencies(int revision, List parts, bool editor) {
         const auto rows = watch->result();
         List downloads;
         QStringList details;
+        qint64 bytes = 0;
         for (const auto &v : rows) {
             const auto part = v.toMap();
             const auto entry = part["entry"].toMap();
             const bool reuse = part.contains("local");
             if (part.contains("invalid")) invalidComponents.insert(part["invalid"].toString());
             if (reuse) invalidComponents.remove(part["local"].toString());
-            if (!entry.isEmpty() && !reuse) downloads << entry;
+            if (!entry.isEmpty() && !reuse) {
+                downloads << entry;
+                bytes += entry["size"].toLongLong();
+            }
             if (!editor) continue;
             if (entry.isEmpty()) {
                 emit message(part["title"].toString() + " · " + part["error"].toString());
@@ -142,9 +149,16 @@ void Pictures::resolveDependencies(int revision, List parts, bool editor) {
                        QLocale().formattedDataSize(entry["size"].toLongLong()));
         }
         dependencyFiles = downloads;
+        checkedParts = rows;
         if (!editor) emit dependenciesReady(revision,rows);
-        else if (downloads.isEmpty()) { scan(); emit message("组件已在本地，校验通过"); }
-        else emit plan(downloads, details.join("\n"));
+        else if (downloads.isEmpty()) {
+            scan();
+            configureDownloaded({}, dependencyWeight, rows);
+            emit message("组件已在本地，校验通过");
+        } else {
+            details << "合计下载 " + QLocale().formattedDataSize(bytes);
+            emit plan(downloads, details.join("\n"));
+        }
     });
     watch->setFuture(QtConcurrent::run(checkLocal,parts,files,home()));
 }

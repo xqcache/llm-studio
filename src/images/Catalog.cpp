@@ -233,6 +233,15 @@ void Pictures::components(QString kind, bool acceleration) {
     auto sources = componentSources(kind);
     if (!sources.isEmpty()) resolveDependencies(dependencyRevision, sources, true);
 }
+void Pictures::completeLocal(QString file) {
+    const auto model = automaticProfile(file);
+    if (model.isEmpty() || file.endsWith('/')) return;
+    cancelDependencies();
+    const auto sources = componentSources(model["kind"].toString());
+    if (sources.isEmpty()) return;
+    dependencyWeight = file;
+    resolveDependencies(dependencyRevision, sources, true);
+}
 List Pictures::downloads() const {
     List result;
     for (auto t : transfers)
@@ -260,6 +269,44 @@ void Pictures::fetch(List entries, QString name, std::function<QString(List)> pu
     });
     task->setProperty("tool", name.startsWith("引擎 · "));
     task->begin({{"id", id()}, {"repo", name}, {"quant", "图片生成"}, {"picture", true}}, entries);
+}
+void Pictures::configureDownloaded(const List &entries, const QString &primary, const List &parts) {
+    // Only register complete, validated downloads. Never change the user's current selection.
+    QSet<QString> installed, configured;
+    for (const auto &v : profiles) configured.insert(v.toMap()["model"].toString());
+    for (const auto &v : entries) installed.insert(v.toMap()["rel"].toString());
+    QSet<QString> models;
+    for (const auto &file : installed) {
+        if (file.section('/',5).startsWith("transformer/"))
+            models.insert(file.section('/',0,4) + "/");
+        else if (selectable(file, "model"))
+            models.insert(file);
+    }
+    if (!primary.isEmpty() && !parts.isEmpty() && files.contains(primary)) models.insert(primary);
+    for (const auto &file : models) {
+        if (configured.contains(file)) continue;
+        auto m = automaticProfile(file);
+        if (m.isEmpty()) continue;
+        const auto sources = componentSources(m["kind"].toString());
+        if (!file.endsWith('/') && !sources.isEmpty()) {
+            if (primary != file || parts.size() != sources.size()) continue;
+            m.remove("encoder");
+            m.remove("vae");
+            for (const auto &v : parts) {
+                const auto part = v.toMap();
+                const auto role = part.value("role").toString();
+                auto rel = part.value("local").toString();
+                if (rel.isEmpty()) {
+                    rel = part.value("entry").toMap().value("rel").toString();
+                    if (!installed.contains(rel)) continue;
+                }
+                if (!part.contains("error") && files.contains(rel)) m[role] = rel;
+            }
+        }
+        if (!validate(m).isEmpty()) continue;
+        m["id"] = id();
+        storeProfile(m, false);
+    }
 }
 void Pictures::download(List requested) {
     if (blocked() || requested.isEmpty())
@@ -295,7 +342,12 @@ void Pictures::download(List requested) {
         scan();
         return;
     }
-    fetch(batch, batch.first().toMap()["repo"].toString(), [this](List staged) -> QString {
+    // The picker may have been reused by the time this finishes. A partial
+    // directory selection must not register as a complete model.
+    const bool complete = !candidates.isEmpty() && std::all_of(candidates.cbegin(), candidates.cend(),
+        [&requested](const QVariant &item) { return requested.contains(item); });
+    fetch(batch, batch.first().toMap()["repo"].toString(),
+          [this, primary = dependencyWeight, parts = checkedParts, complete](List staged) -> QString {
         for (auto v : staged) {
             auto f = v.toMap();
             auto rel = f.value("rel").toString();
@@ -305,6 +357,12 @@ void Pictures::download(List requested) {
             invalidComponents.remove(rel);
         }
         scan();
+        if (!complete) {
+            staged.removeIf([](const QVariant &item) {
+                return item.toMap().value("rel").toString().section('/',5).startsWith("transformer/");
+            });
+        }
+        configureDownloaded(staged, primary, parts);
         return {};
     });
 }

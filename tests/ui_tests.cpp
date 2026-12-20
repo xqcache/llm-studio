@@ -225,8 +225,15 @@ class StudioUi : public QObject {
             {"siblings",List{Map{{"rfilename","config.json"}},Map{{"rfilename","model.safetensors"}}}}}};
         view.library.catalogStatus = "ready";
         view.library.draftsChanged();
+        QVERIFY(!findVisual(w->contentItem(),"autoDraft"));
+        QVERIFY(QMetaObject::invokeMethod(w,"showModelFiles",Q_ARG(QVariant,QVariant("sample"))));
+        QCOMPARE(w->property("page").toInt(),4);
+        auto *files = w->findChild<QObject *>("modelFiles");
+        QVERIFY(files);
         QTRY_VERIFY(findVisual(w->contentItem(),"autoDraft"));
         QTRY_COMPARE(findVisual(w->contentItem(),"autoDraft")->property("text").toString(),QString("一键更新"));
+        QVERIFY(QMetaObject::invokeMethod(files,"close"));
+        w->setProperty("page",3);
         w->setProperty("showDrafts",true);
         QTRY_VERIFY(findVisual(w->contentItem(),"bindDraft"));
         auto *bind = findVisual(w->contentItem(),"bindDraft");
@@ -238,7 +245,10 @@ class StudioUi : public QObject {
         }
         view.library.bindDraft("sample",{});
         QTRY_VERIFY(findVisual(w->contentItem(),"bindDraft") && findVisual(w->contentItem(),"bindDraft")->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(w,"showModelFiles",Q_ARG(QVariant,QVariant("sample"))));
+        QTRY_VERIFY(findVisual(w->contentItem(),"autoDraft"));
         QTRY_COMPARE(findVisual(w->contentItem(),"autoDraft")->property("text").toString(),QString("下载并关联"));
+        QVERIFY(QMetaObject::invokeMethod(files,"close"));
         if (!shots.isEmpty()) {
             QTest::qWait(200);
             QVERIFY(w->grabWindow().save(shots + "/draft-install.png"));
@@ -391,6 +401,41 @@ class StudioUi : public QObject {
         QVERIFY(!QFileInfo::exists(path("config/profiles/llama/sample.json")));
     }
 
+    void imageServiceHeader() {
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->resize(1060,710);
+        w->setProperty("page",0);
+        auto *power = findVisual(w->contentItem(),"imagePower");
+        QVERIFY(power && !power->isVisible());
+        w->setProperty("imageMode",true);
+        QTRY_VERIFY(power->isVisible() && power->isEnabled());
+        auto *port = findVisual(w->contentItem(),"imagePort");
+        auto *lan = findVisual(w->contentItem(),"imageLan");
+        QVERIFY(port && lan && !lan->property("checked").toBool());
+        QTcpServer probe;
+        QVERIFY(probe.listen(QHostAddress::LocalHost,0));
+        port->setProperty("text",QString::number(probe.serverPort()));
+        probe.close();
+        QVERIFY(QMetaObject::invokeMethod(power,"clicked"));
+        QTRY_VERIFY(view.studio.images.listening());
+        QCOMPARE(power->property("text").toString(),QString("停止服务"));
+        QVERIFY(w->property("off").toBool());
+        QVERIFY(QMetaObject::invokeMethod(power,"clicked"));
+        QTRY_VERIFY(!view.studio.images.listening());
+        QCOMPARE(power->property("text").toString(),QString("启动服务"));
+        if (const auto shots = qEnvironmentVariable("STUDIO_CATALOG_SHOTS"); !shots.isEmpty()) {
+            for (const auto &mode : {"light","dark"}) {
+                view.studio.setViewOption("appearance", mode);
+                QTest::qWait(180);
+                QVERIFY(w->grabWindow().save(shots+"/overview-"+mode+".png"));
+            }
+            view.studio.setViewOption("appearance","system");
+        }
+        w->setProperty("imageMode",false);
+        QVERIFY(!power->isVisible());
+    }
     void imageDependencies() {
         TestWindow view;
         auto *w = view.window();
@@ -428,23 +473,28 @@ class StudioUi : public QObject {
         auto selected = [&] { return picker->property("chosen").value<QJSValue>().toVariant().toList(); };
         pic.setProperty("candidates", List{other, main});
         emit pic.inspected(repo);
-        click("matchImageVersion");
+        QTRY_COMPARE(selected().size(),3);
+        QVERIFY(!prompt->property("visible").toBool());
+        QCOMPARE(picker->property("bundledBytes").toDouble(),5703294488.);
+        if (!qEnvironmentVariable("STUDIO_CATALOG_SHOTS").isEmpty()) {
+            QTest::qWait(150);
+            QVERIFY(w->grabWindow().save(qEnvironmentVariable("STUDIO_CATALOG_SHOTS") + "/auto-files.png"));
+        }
+        click("showImageDependencies");
         QTRY_VERIFY(prompt->property("visible").toBool());
-        QCOMPARE(selected().size(),1);
         QCOMPARE(selected().first().toMap()["file"],main["file"]);
-        QCOMPARE(picker->property("extraBytes").toDouble(),5703294488.);
+        QCOMPARE(picker->property("extraBytes").toDouble(),0.);
         const auto folder = qEnvironmentVariable("STUDIO_CATALOG_SHOTS");
         if (!folder.isEmpty()) {
             QTest::qWait(150);
             QVERIFY(w->grabWindow().save(folder + "/dependencies.png"));
         }
-        click("skipDependencies");
+        click("weightsOnly");
         QCOMPARE(selected().size(),1);
         QVERIFY(pic.downloads().isEmpty());
         QVERIFY(QMetaObject::invokeMethod(picker,"pick",Q_ARG(QVariant,QVariant(1))));
-        QTRY_VERIFY(prompt->property("visible").toBool());
-        click("includeDependencies");
-        QCOMPARE(selected().size(),3);
+        QTRY_COMPARE(selected().size(),3);
+        QVERIFY(!prompt->property("visible").toBool());
         QCOMPARE(selected().first().toMap()["file"],other["file"]);
         QVERIFY(pic.downloads().isEmpty());
         QVERIFY(QMetaObject::invokeMethod(picker,"pick",Q_ARG(QVariant,QVariant(2))));
@@ -461,6 +511,7 @@ class StudioUi : public QObject {
         put(vae);
         const List batch{main,enc,vae};
         auto cleanup = qScopeGuard([&] {
+            QFile::remove(path("config/pictures.json"));
             for (auto v : batch) QFile::remove(path(v.toMap()["rel"].toString()));
             pic.scan();
         });
@@ -471,12 +522,19 @@ class StudioUi : public QObject {
         }
         pic.setProperty("candidates",List{main});
         emit pic.inspected(repo);
-        QTRY_VERIFY(prompt->property("visible").toBool());
-        click("includeDependencies");
-        QCOMPARE(selected().size(),3);
+        QTRY_COMPARE(selected().size(),3);
+        QVERIFY(!prompt->property("visible").toBool());
         click("imageDownload");
         QTRY_VERIFY(pic.downloads().isEmpty());
         for (auto v : batch) QVERIFY(QFileInfo::exists(path(v.toMap()["rel"].toString())));
+        const auto configured = pic.selectedProfile();
+        QCOMPARE(configured["model"], main["rel"]);
+        QCOMPARE(configured["kind"], "qwen21");
+        QCOMPARE(configured["engine"], "sd");
+        QCOMPARE(configured["encoder"], enc["rel"]);
+        QCOMPARE(configured["vae"], vae["rel"]);
+        QCOMPARE(configured["steps"], 35);
+        QVERIFY(pic.validate(configured).isEmpty());
         auto suggestion = pic.suggest(main["rel"].toString(),"sd");
         QCOMPARE(suggestion["encoder"],enc["rel"]);
         QCOMPARE(suggestion["vae"],vae["rel"]);
@@ -502,11 +560,9 @@ class StudioUi : public QObject {
         const auto decoder = entry(bundle,"vae/ae.safetensors",1048576);
         pic.setProperty("candidates",List{base,text,decoder});
         emit pic.inspected(bundle);
-        QTRY_VERIFY(prompt->property("visible").toBool());
-        QCOMPARE(selected().size(),1);
-        QCOMPARE(picker->property("extraBytes").toInt(),11534336);
-        click("includeDependencies");
-        QCOMPARE(selected().size(),3);
+        QTRY_COMPARE(selected().size(),3);
+        QVERIFY(!prompt->property("visible").toBool());
+        QCOMPARE(picker->property("bundledBytes").toInt(),11534336);
         QVERIFY(pic.downloads().isEmpty());
         auto forged = enc;
         forged["url"] = "https://example.invalid/not-approved";
@@ -1483,6 +1539,61 @@ class StudioUi : public QObject {
             QVERIFY(QMetaObject::invokeMethod(session,"cancel"));
         }
     }
+    void pasteImageReference() {
+        if (QGuiApplication::platformName() != "offscreen") QSKIP("Use only the isolated clipboard");
+        QString path;
+        {
+            TestWindow view;
+            auto *w = view.window();
+            QVERIFY(w && QTest::qWaitForWindowExposed(w));
+            w->setProperty("painting",true);
+            w->setProperty("page",9);
+            QTRY_VERIFY(w->findChild<QQuickItem *>("imageReference"));
+            auto *field = w->findChild<QQuickItem *>("imageReference");
+            auto *prompt = w->findChild<QQuickItem *>("imagePrompt");
+            auto *preview = w->findChild<QQuickItem *>("referencePreview");
+            QVERIFY(field && prompt && preview);
+            auto *clip = QGuiApplication::clipboard();
+            prompt->forceActiveFocus();
+            clip->setText("still life");
+            QTest::keyClick(w,Qt::Key_V,Qt::ControlModifier);
+            QTRY_COMPARE(prompt->property("text").toString(),"still life");
+            QImage image(18,12,QImage::Format_RGB32);
+            image.fill(Qt::blue);
+            image.setText("Description","metadata");
+            clip->setImage(image);
+            for (auto *item : {prompt,field}) {
+                item->forceActiveFocus();
+                QTest::keyClick(w,Qt::Key_V,Qt::ControlModifier);
+                const auto file = field->property("text").toString();
+                QVERIFY(!file.isEmpty() && file != path);
+                path = file;
+                QTRY_COMPARE(preview->property("status").toInt(),1);
+                QCOMPARE(QImage(path).size(),image.size());
+                QVERIFY(QImage(path).text("Description").isEmpty());
+                QCOMPARE(prompt->property("text").toString(),"still life");
+            }
+            clip->clear();
+            QTRY_VERIFY(preview->isVisible() && preview->height() > 120);
+            auto *zoom = w->findChild<QObject *>("imageZoom");
+            auto *enlarge = w->findChild<QQuickItem *>("enlargeReference");
+            QVERIFY(zoom && enlarge && enlarge->isEnabled());
+            QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier,
+                              enlarge->mapToScene(enlarge->boundingRect().center()).toPoint());
+            QTRY_VERIFY(zoom->property("visible").toBool());
+            QCOMPARE(zoom->property("preview").toUrl().toLocalFile(),path);
+            QVERIFY(QMetaObject::invokeMethod(zoom,"close"));
+            QVERIFY(QMetaObject::invokeMethod(w->findChild<QQuickItem *>("clearReference"),"clicked"));
+            QTRY_VERIFY(!preview->isVisible());
+            QVERIFY(field->property("text").toString().isEmpty());
+            if (view.studio.images.supportsPhotos()) {
+                auto *button = w->findChild<QQuickItem *>("chooseReference");
+                QVERIFY(button && QMetaObject::invokeMethod(button,"clicked"));
+                QTRY_VERIFY(w->findChild<QObject *>("referenceSources")->property("visible").toBool());
+            }
+        }
+        QVERIFY(!QFile::exists(path));
+    }
     void pasteIntoChat() {
         if (QGuiApplication::platformName() != "offscreen") QSKIP("Use only the isolated clipboard");
         TestWindow view;
@@ -1927,6 +2038,9 @@ class StudioUi : public QObject {
         auto *editor=w->findChild<QObject *>("imageProfileEditor");
         QVERIFY(editor);
         QTRY_VERIFY(editor->property("visible").toBool());
+        auto *manual = editor->findChild<QObject *>("manualArchitecture");
+        QVERIFY(manual && manual->property("visible").toBool());
+        QVERIFY(!editor->property("detected").toBool());
         capture("editor");
         QMetaObject::invokeMethod(editor,"close");
         pic.setProperty("results",List{Map{{"repo",repo},{"downloads",123456},{"kind","GGUF"}},
@@ -2037,6 +2151,10 @@ class StudioUi : public QObject {
         m["encoder"] = enc;
         m["vae"] = "models/missing.safetensors";
         QVERIFY(!pic.validate(m).isEmpty());
+        QVERIFY(pic.automaticProfile(enc).isEmpty());
+        QVERIFY(pic.automaticProfile(vae).isEmpty());
+        QCOMPARE(pic.automaticProfile(main)["kind"], "turbo");
+        QVERIFY(pic.validate(pic.automaticProfile(main)).isEmpty());
         QCOMPARE(Pictures::componentRole(enc), "encoder");
         QCOMPARE(Pictures::componentRole(vae), "vae");
         auto *w = view.window();
@@ -2049,13 +2167,34 @@ class StudioUi : public QObject {
         m["encoder"] = m["vae"] = projection;
         QVERIFY(QMetaObject::invokeMethod(editor, "show", Q_ARG(QVariant, QVariant(m))));
         QTRY_VERIFY(editor->property("visible").toBool());
-        QVERIFY(QMetaObject::invokeMethod(editor, "matchLocal"));
+        QVERIFY(editor->property("detected").toBool());
+        QCOMPARE(editor->property("selectedKind"), "turbo");
+        auto *manual = editor->findChild<QObject *>("manualArchitecture");
+        QVERIFY(manual && !manual->property("visible").toBool());
+        QCOMPARE(manual->property("count").toInt(), 0);
+        QVERIFY(editor->property("simple").toBool());
+        if (!qEnvironmentVariable("STUDIO_CATALOG_SHOTS").isEmpty()) {
+            QTest::qWait(150);
+            QVERIFY(w->grabWindow().save(qEnvironmentVariable("STUDIO_CATALOG_SHOTS") + "/auto-model.png"));
+        }
         for (QString role : {"model", "encoder", "vae"}) {
             auto *picker = editor->findChild<QObject *>("imagePicker_" + role);
             QVERIFY(picker);
             QCOMPARE(picker->property("count").toInt(), 1);
             QCOMPARE(picker->property("currentText").toString(), role == "model" ? main : role == "encoder" ? enc : vae);
         }
+        QMetaObject::invokeMethod(editor, "close");
+        const auto clearProfile = qScopeGuard([] { QFile::remove(path("config/pictures.json")); });
+        auto *library = w->findChild<QObject *>("imageLibrary");
+        QVERIFY(library->property("ready").toBool());
+        QVERIFY(QMetaObject::invokeMethod(library, "choose"));
+        QTRY_VERIFY(w->findChild<QObject *>("imageWorkbench"));
+        QCOMPARE(pic.selectedProfile()["model"], main);
+        QCOMPARE(pic.selectedProfile()["steps"], 9);
+        QCOMPARE(pic.selectedProfile()["cfg"].toInt(), 1);
+        QVERIFY(!pic.useLocal(main));
+        auto *install = findVisual(w->contentItem(), "generateOrInstall");
+        QVERIFY(install && install->property("text").toString().contains("stable-diffusion.cpp"));
     }
     void modelProxyPreference() {
         const auto original = settings();
@@ -2112,7 +2251,18 @@ HTTPServer(("127.0.0.1",int(sys.argv[sys.argv.index("--listen-port")+1])),Handle
                                  {"model", "models/mock.safetensors"}}));
         Map job{{"prompt", "test"}, {"width", 512}, {"height", 512}, {"profile", "demo"},
                 {"steps", 5},       {"seed", 17},   {"cfg", 3}};
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->resize(1060,710);
+        w->setProperty("imageMode",true);
+        w->setProperty("page",0);
         QVERIFY(pic.submit(job, 3));
+        auto *queue = findVisual(w->contentItem(),"imageQueue");
+        QVERIFY(queue);
+        QTRY_COMPARE(queue->property("count").toInt(),3);
+        QTRY_VERIFY(findVisual(queue,"queueSize0") && findVisual(queue,"queueTime1"));
+        QCOMPARE(findVisual(queue,"queueSize0")->property("text").toString(),"512 × 512");
+        QVERIFY(findVisual(queue,"queueTime1")->property("text").toString().startsWith("已等"));
         pic.promote(2);
         pic.cancel(2);
         QTRY_VERIFY_WITH_TIMEOUT(!pic.generating() && pic.property("jobs").toList().isEmpty(), 15000);
@@ -2120,6 +2270,12 @@ HTTPServer(("127.0.0.1",int(sys.argv[sys.argv.index("--listen-port")+1])),Handle
         QVERIFY(pic.loaded());
         QCOMPARE(pic.gallery().first().toMap()["seed"].toInt(), 19);
         auto entry = pic.gallery().first().toMap();
+        QVERIFY(!entry.contains("queuedAt"));
+        QVERIFY(entry["seconds"].toDouble() > 0);
+        QTRY_COMPARE(queue->property("count").toInt(),2);
+        QTRY_VERIFY(findVisual(queue,"queueSize0") && findVisual(queue,"queueTime0"));
+        QCOMPARE(findVisual(queue,"queueSize0")->property("text").toString(),"1 × 1");
+        QVERIFY(findVisual(queue,"queueTime0")->property("text").toString().endsWith("秒"));
         QSignalSpy restored(&pic, &Pictures::restored);
         pic.restore(entry["url"].toUrl());
         QCOMPARE(restored.size(), 1);

@@ -453,7 +453,6 @@ ColumnLayout {
                     onClicked: {
                         library.install(variants.selected, variants.vision, variants.projector, variants.draft);
                         variants.close();
-                        win.page = 5;
                     }
                 }
             }

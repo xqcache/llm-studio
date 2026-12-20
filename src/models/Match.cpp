@@ -193,7 +193,7 @@ Map Match::picture(const Device &d, const List &entries) {
     Map best;
     int high = -1;
     const auto consider = [&](const QString &label, List files, bool directory) {
-        const auto rules = repoRules.isEmpty() ? Pictures::componentRules(label) : repoRules;
+        const auto rules = repoRules.isEmpty() ? Pictures::componentRules(repo + "/" + label) : repoRules;
         const int mainCount = files.size();
         QStringList missing;
         double reserve = 0;

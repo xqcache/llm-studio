@@ -63,8 +63,23 @@ ApplicationWindow {
     readonly property var imageInventory: imageMode ? pictures.inventory : []
     property bool painting: false
     property var imageDraft: ({})
+    property string imageToolToInstall: ""
     readonly property bool imageSection: [0,3,4,7].includes(page)
     readonly property var imagePages: ["ImageOverview","","","ImageLibrary","ImageDiscover","","","ImageTools"]
+    ModelFiles { id: modelFiles }
+    function imageSize(m) {
+        return (m.resultWidth || m.width) + " × " + (m.resultHeight || m.height)
+    }
+    function imageDuration(seconds) {
+        if (!(seconds >= 0)) return "—"
+        const tenths = Math.round(seconds * 10)
+        return (tenths >= 600 ? Math.floor(tenths / 600) + " 分 " : "") +
+               (tenths % 600 / 10).toFixed(1) + " 秒"
+    }
+    function showModelFiles(target) {
+        page = 4
+        modelFiles.show(target)
+    }
     function imagePage(index) {
         if (index === 9) { painting = true; imageMode = true }
         else if (index !== 10) imageMode = true
@@ -78,9 +93,6 @@ ApplicationWindow {
             if (win.imagePolicy > 0) win.pictures.checkCards(win.imageOwner)
         }
         function onMessage(text) { win.msg(text) }
-        function onPlan(entries, description) {
-            win.ask("确认下载组件",description,"下载",()=>win.pictures.download(entries))
-        }
     }
     onPageChanged: if (page !== 3) showDrafts = false
     readonly property string engineId: studio.profile.engine || studio.settings.defaultEngine || ""
@@ -606,6 +618,30 @@ ApplicationWindow {
                         }
                     }
                 }
+                RowLayout {
+                    visible: win.page === 0 && win.imageMode
+                    spacing: 10
+                    readonly property color stateTint: win.pictures.listening ? win.colors.positive : win.colors.muted
+                    Equalizer {
+                        ink: parent.stateTint
+                        active: win.pictures.listening
+                        waiting: false
+                    }
+                    LabelText {
+                        text: win.pictures.listening ? "API 运行中" : "API 已停止"
+                        color: parent.stateTint
+                        font.pixelSize: 13
+                    }
+                    Btn {
+                        objectName: "imagePower"
+                        text: win.pictures.listening ? "停止服务" : "启动服务"
+                        kind: win.pictures.listening ? "danger" : "major"
+                        glyph: win.pictures.listening ? "stop" : "play"
+                        tip: "图片生成 API · 工作台生图无需开启"
+                        enabled: !!content.item?.toggleApi
+                        onClicked: content.item.toggleApi()
+                    }
+                }
                 Btn {
                     objectName: "addModelButton"
                     visible: win.page === 3
@@ -613,6 +649,12 @@ ApplicationWindow {
                     kind: "major"
                     text: "添加模型"
                     onClicked: win.page = 4
+                }
+                Btn {
+                    visible: win.page === 4
+                    text: "更新与组件"
+                    objectName: "manageModelFiles"
+                    onClicked: win.showModelFiles(win.imageMode ? win.pictures.settings.selected : studio.current.id)
                 }
                 Btn {
                     objectName: "aiMatch"
