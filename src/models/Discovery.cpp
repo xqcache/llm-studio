@@ -19,27 +19,41 @@ void Discovery::setFilter(QString owner, int mode) {
     updateView(reset);
 }
 
+void Discovery::setScrolling(bool moving) {
+    scrolling = moving;
+    if (!moving && deferred) updateView(false);
+}
+
 void Discovery::syncResults() {
-    if (!publishing) updateView(false);
+    if (publishing) return;
+    // README checks can insert rows above the viewport. Coalesce those changes
+    // until motion settles, including checks that finish between ranking pages.
+    if (scrolling && rows.size() == total) deferred = true;
+    else updateView(false);
 }
 
 void Discovery::publish(bool switching) {
     // Both catalogs forward these signals to their own search listeners.
     // Keep the model current before notification and avoid syncing it twice.
     QScopedValueRollback<bool> guard(publishing, true);
-    updateView(false);
+    updateView(false, scrolling && !switching && !rankings[latest].replace);
     if (switching) emit reset();
     else emit loaded();
 }
 
-void Discovery::updateView(bool reset) {
+void Discovery::updateView(bool reset, bool tailOnly) {
+    // During motion only process the incoming page. No index above the
+    // viewport changes. Reconcile earlier matches and authors once at rest.
+    deferred = tailOnly;
     QList<int> next;
     QSet<QString> names;
-    int matches = 0, pending = 0, errors = 0;
-    for (int i = 0; i < rows.size(); ++i) {
+    int matches = tailOnly ? scoped : 0;
+    int pending = tailOnly ? unchecked : 0;
+    int errors = tailOnly ? failed : 0;
+    for (int i = tailOnly ? total : 0; i < rows.size(); ++i) {
         const auto item = rows.at(i).toMap();
         const auto name = item.value("repo").toString().section('/',0,0);
-        names.insert(name);
+        if (!tailOnly) names.insert(name);
         if (!author.isEmpty() && author.compare(name, Qt::CaseInsensitive)) continue;
         ++matches;
         const bool marked = !item.value("marker").toString().isEmpty();
@@ -52,7 +66,7 @@ void Discovery::updateView(bool reset) {
 
     // Pages append to the source. README completions can insert matches between
     // existing cards. Neither operation should reset GridView or stop a flick.
-    if (!reset) {
+    if (!tailOnly && !reset) {
         int pos = 0;
         for (int i = 0; i < positions.size(); ++i) {
             while (pos < next.size() && next.at(pos) < positions.at(i)) ++pos;
@@ -63,7 +77,14 @@ void Discovery::updateView(bool reset) {
             }
         }
     }
-    if (reset) {
+    if (tailOnly) {
+        if (!next.isEmpty()) {
+            beginInsertRows({}, shown.size(), shown.size() + next.size() - 1);
+            positions += next;
+            for (int i : std::as_const(next)) shown << rows.at(i);
+            endInsertRows();
+        }
+    } else if (reset) {
         beginResetModel();
         positions = next;
         shown.clear();
@@ -97,6 +118,7 @@ void Discovery::updateView(bool reset) {
         total = rows.size();
         emit countsChanged();
     }
+    if (tailOnly) return;
     if (names.size() != owners.size() || reset ||
         !std::all_of(owners.cbegin(),owners.cend(),[&](const QString &s){ return names.contains(s); })) {
         owners = names.values();
@@ -214,7 +236,7 @@ void Discovery::fetch(bool replace) {
         const bool visible = active && recent == latest;
         auto *reply = rank.pending;
         reply->deleteLater();
-        const auto data = QJsonDocument::fromJson(reply->readAll());
+        const auto data = reply->error() ? QJsonDocument{} : QJsonDocument::fromJson(reply->readAll());
         if (reply->error() || !data.isArray()) {
             rank.pending = nullptr;
             rank.error = replace && rank.ready ? "刷新失败，已保留原列表" : "暂时无法加载，检查网络后重试";

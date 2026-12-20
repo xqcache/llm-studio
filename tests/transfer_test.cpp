@@ -125,6 +125,12 @@ class DownloadTest : public QObject {
             QCOMPARE(requests, 1);
             QSignalSpy reset(&feed, &QAbstractItemModel::modelReset);
             QSignalSpy inserted(&feed, &QAbstractItemModel::rowsInserted);
+            feed.setScrolling(true);
+            auto late = rows.at(1).toMap();
+            late["marker"] = "模型说明 · uncensored";
+            rows[1] = late;
+            feed.syncResults();
+            QCOMPARE(feed.rowCount(), 1);
             feed.next(8);
             feed.next(8);
             QTRY_VERIFY(!feed.loading());
@@ -132,6 +138,11 @@ class DownloadTest : public QObject {
             QCOMPARE(feed.rowCount(), 9);
             QCOMPARE(feed.totalCount(), 216);
             QCOMPARE(inserted.size(), 8);
+            QCOMPARE(feed.scopedCount(), 216);
+            feed.setScrolling(false);
+            QCOMPARE(feed.rowCount(), 10);
+            QCOMPARE(inserted.size(), 9);
+            QCOMPARE(feed.candidates().at(1).toMap(), late);
             QCOMPARE(reset.size(), 0);
             QVERIFY(feed.more());
             feed.setFilter("absent", 1);

@@ -30,6 +30,7 @@ class Discovery final : public QAbstractListModel {
     int failedCount() const { return failed; }
     Q_INVOKABLE QVariantList candidates() const { return shown; }
     Q_INVOKABLE void setFilter(QString owner, int policy);
+    Q_INVOKABLE void setScrolling(bool moving);
     void syncResults();
     VersionCache versions;
     Q_INVOKABLE void warmVersion(const QString &repo) { versions.warm(repo); }
@@ -67,7 +68,8 @@ class Discovery final : public QAbstractListModel {
     QStringList owners;
     QVariantList shown;
     QList<int> positions;
-    void updateView(bool reset);
+    void updateView(bool reset, bool tailOnly = false);
+    bool scrolling = false, deferred = false;
     void publish(bool switching);
     bool publishing = false;
     struct Ranking {

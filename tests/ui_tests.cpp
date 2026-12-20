@@ -1691,16 +1691,35 @@ class StudioUi : public QObject {
             QSignalSpy added(feed, &QAbstractItemModel::rowsInserted);
             QVERIFY(QMetaObject::invokeMethod(grid, "flick", Q_ARG(double, 0.), Q_ARG(double, -1800.)));
             QVERIFY(grid->property("flicking").toBool());
-            // A delayed README match and an appended page arrive during the same flick.
+            // A late match would move an existing card. Only the tail can be
+            // added while the flick is active, even across multiple notifications.
             models[40] = Map{{"repo","demo/model40-GGUF"},{"kind","GGUF"},{"marker","uncensored"},{"downloads",40}};
-            for (int i = 240; i < 264; ++i)
-                models << Map{{"repo",QString("demo/model%1-GGUF").arg(i)},{"kind","GGUF"},{"downloads",i},{"marker","uncensored"}};
             catalog->setProperty("results", models);
-            QCOMPARE(grid->property("count").toInt(), 145);
-            QCOMPARE(reset.size(), 0);
-            QCOMPARE(added.size(), 2);
+            feed->syncResults();
+            QCOMPARE(grid->property("count").toInt(), 120);
+            QCOMPARE(added.size(), 0);
+            for (int i = 240; i < 264; ++i)
+                feed->rows << Map{{"repo",QString("demo/model%1-GGUF").arg(i)},{"kind","GGUF"},{"downloads",i},{"marker","uncensored"}};
+            feed->publish(false);
+            QCOMPARE(grid->property("count").toInt(), 144);
+            QCOMPARE(added.size(), 1);
             QVERIFY(grid->property("flicking").toBool());
             QTRY_VERIFY(grid->property("contentY").toReal() > 500);
+            QTRY_COMPARE(grid->property("count").toInt(), 145);
+            QCOMPARE(added.size(), 2);
+            QCOMPARE(reset.size(), 0);
+            QCOMPARE(grid->property("boundsBehavior").toInt(), 0); // Flickable.StopAtBounds
+
+            // A short forward flick well before the final row should now
+            // prefetch. The offline reply leaves the cached list intact.
+            feed->rankings[0].error.clear();
+            emit feed->changed();
+            const auto end = grid->property("originY").toReal() + grid->property("contentHeight").toReal() - grid->height();
+            grid->setProperty("contentY", end - 1.6 * grid->height());
+            QVERIFY(QMetaObject::invokeMethod(grid, "flick", Q_ARG(double, 0.), Q_ARG(double, -550.)));
+            QTRY_VERIFY(!feed->error().isEmpty());
+            QVERIFY(grid->property("contentY").toReal() < end - grid->property("cellHeight").toReal());
+            QCOMPARE(grid->property("count").toInt(), 145);
         }
     }
     void pictureRecommendations() {
@@ -1735,6 +1754,9 @@ class StudioUi : public QObject {
             auto *retry = findVisual(w->contentItem(), "loadMoreModels");
             QVERIFY(retry && retry->isVisible());
             QCOMPARE(retry->property("text").toString(), QString("重试"));
+            QVERIFY(QMetaObject::invokeMethod(retry, "clicked"));
+            QTRY_VERIFY(!feed->loading());
+            QVERIFY(!grid->property("pagingStarted").toBool());
             if (images && qEnvironmentVariableIsSet("STUDIO_CATALOG_SHOTS")) {
                 QTest::qWait(120);
                 QVERIFY(w->grabWindow().scaledToWidth(1000, Qt::SmoothTransformation)

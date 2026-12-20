@@ -12,9 +12,36 @@ GridView {
     model: feed
     reuseItems: true
     cacheBuffer: cellHeight * 2
+    // A pending page can take several seconds. Keep the list on its last
+    // real row instead of bouncing through empty space while it arrives.
+    boundsBehavior: feed.active && (feed.more || feed.loading) ? Flickable.StopAtBounds : Flickable.DragAndOvershootBounds
+    readonly property bool navigating: moving || bar.pressed
+    property bool pagingStarted: false
+    property int requestedAt: -1
+    property real previousY: 0
+    function resetPaging() {
+        pagingStarted = false
+        requestedAt = -1
+    }
+    Timer {
+        id: settle
+        interval: 90
+        onTriggered: grid.feed.setScrolling(false)
+    }
+    onNavigatingChanged: {
+        if (!initialized) return
+        if (navigating) {
+            settle.stop()
+            feed.setScrolling(true)
+        } else {
+            settle.restart()
+        }
+    }
+    Component.onDestruction: if (initialized && feed) feed.setScrolling(false)
     function updateFilter() {
         if (!initialized) return
         retry.stop()
+        resetPaging()
         feed.setFilter(owner, policyMode)
         recentOffset = downloadsOffset = 0
         positionViewAtBeginning()
@@ -92,19 +119,31 @@ GridView {
         switching = false
     }
     function requestPage() {
+        // Retrying an initial load or refresh is not a request for more pages.
+        if (!feed.error) pagingStarted = true
+        requestedAt = count
         const columns = Math.max(1, Math.floor(width / cellWidth))
         feed.next(Math.max(1, Math.ceil(height / cellHeight)) * columns)
     }
     function loadNearEnd() {
-        if (!switching && contentHeight > height && feed.active && feed.more && !feed.loading && !feed.error &&
-                contentY + height >= originY + contentHeight - cellHeight)
-            requestPage()
+        if (!initialized || switching || contentHeight <= height || !feed.active ||
+                !feed.more || feed.loading || feed.error || count <= requestedAt) return
+        // Filtering alone must not start a scan. Once the user asks for more,
+        // fill the ranking cache and warm versions up to two viewports ahead.
+        if (filtered && !pagingStarted) return
+        const distance = originY + contentHeight - contentY - height
+        if (distance <= (pagingStarted ? 2 * height : cellHeight)) requestPage()
     }
-    onContentYChanged: if (moving || bar.pressed) loadNearEnd()
-    onMovementEnded: loadNearEnd()
+    onContentYChanged: {
+        const forward = contentY > previousY
+        previousY = contentY
+        if (forward && navigating) loadNearEnd()
+    }
+    onMovementEnded: if (atYEnd) loadNearEnd()
     Connections {
         target: grid.feed
         function onReset() {
+            grid.resetPaging()
             grid.savedOffset = grid.switching ? (grid.feed.latest ? grid.recentOffset : grid.downloadsOffset) : -1
             grid.positionViewAtBeginning()
         }
@@ -254,7 +293,10 @@ GridView {
                     text: grid.feed.refreshing ? "刷新中…" : "刷新"
                     kind: "link"
                     enabled: !grid.feed.loading
-                    onClicked: grid.feed.refresh()
+                    onClicked: {
+                        grid.resetPaging()
+                        grid.feed.refresh()
+                    }
                 }
                 Segment {
                     objectName: "feedSort"
