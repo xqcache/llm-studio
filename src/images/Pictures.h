@@ -1,10 +1,11 @@
 #pragma once
 #include "network/Transfer.h"
-#include "models/ModelCards.h"
+#include "models/Discovery.h"
 #include <QImage>
 
 class Pictures final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QObject *feed READ feed CONSTANT)
     Q_PROPERTY(QVariantList engines READ engines NOTIFY catalogChanged)
     Q_PROPERTY(QVariantList profiles MEMBER profiles NOTIFY catalogChanged)
     Q_PROPERTY(QVariantList inventory READ inventory NOTIFY catalogChanged)
@@ -31,6 +32,7 @@ class Pictures final : public QObject {
     Q_PROPERTY(bool active READ generating NOTIFY changed)
     Q_PROPERTY(bool busy READ occupied NOTIFY changed)
   public:
+    QObject *feed() { return &discovery; }
     explicit Pictures(QObject *host);
     ~Pictures() override;
     bool generating() const { return !current.isEmpty(); }
@@ -45,7 +47,6 @@ class Pictures final : public QObject {
     QVariantList downloads() const;
     Q_INVOKABLE QVariantMap suggest(QString name, QString engine) const;
     Q_INVOKABLE void scan();
-    Q_INVOKABLE void showRecommendations();
     Q_INVOKABLE void search(QString term, QString type);
     bool checkingCards() const { return cards.busy(); }
     bool cardsCoolingDown() const { return cards.coolingDown(); }
@@ -101,6 +102,7 @@ class Pictures final : public QObject {
     bool searching = false;
     int queryRevision = 0;
     ModelCards cards;
+    Discovery discovery{true, results, cards};
     QString installation, status = "就绪", progress, token, secret;
     QNetworkAccessManager net, loopback;
     QList<Transfer *> transfers;

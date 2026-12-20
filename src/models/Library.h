@@ -1,11 +1,13 @@
 #pragma once
 #include "network/Transfer.h"
-#include "ModelCards.h"
+#include "Discovery.h"
 class Library : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QObject *feed READ feed CONSTANT)
     Q_PROPERTY(QVariantList models READ models NOTIFY changed)
     Q_PROPERTY(bool checkingCards READ checkingCards NOTIFY cardProgress)
     Q_PROPERTY(bool cardsCoolingDown READ cardsCoolingDown NOTIFY cardProgress)
+    Q_PROPERTY(bool hasPrevious READ hasPrevious NOTIFY searchCompleted)
     Q_PROPERTY(QString searchAuthor MEMBER searchAuthor NOTIFY searchCompleted)
     Q_PROPERTY(QString searchTerm MEMBER searchTerm NOTIFY searchCompleted)
     Q_PROPERTY(QVariantList results MEMBER hits NOTIFY searchChanged)
@@ -18,6 +20,7 @@ class Library : public QObject {
     Q_PROPERTY(QVariantMap draftMatches READ draftMatches NOTIFY draftsChanged)
     Q_PROPERTY(QString catalogStatus MEMBER catalogStatus NOTIFY draftsChanged)
   public:
+    QObject *feed() { return &discovery; }
     QVariantMap draftMatches() const;
     Q_INVOKABLE void refreshCatalog();
     Q_INVOKABLE void syncDraft(QString id);
@@ -37,6 +40,8 @@ class Library : public QObject {
     explicit Library(QObject *p = nullptr);
     QVariantList models() const { return external + items; }
     QVariantMap find(const QString &id) const;
+    bool hasPrevious() const { return !previous.value("results").toList().isEmpty(); }
+    Q_INVOKABLE void restoreSearch();
     Q_INVOKABLE void search(QString query, QString author = {});
     Q_INVOKABLE void inspect(QString repo);
     Q_INVOKABLE void checkCards(QString owner, bool retry = false);
@@ -65,7 +70,7 @@ class Library : public QObject {
   private:
     QNetworkAccessManager net;
     QVariantList external, items, hits, options;
-    QVariantMap updates, preview;
+    QVariantMap updates, preview, previous;
     QVariantList catalog;
     QString catalogStatus;
     QNetworkAccessManager catalogNet;
@@ -78,6 +83,7 @@ class Library : public QObject {
     QString notice, searchAuthor, searchTerm;
     void cacheResults();
     ModelCards cards;
+    Discovery discovery{false, hits, cards};
     bool waiting = false;
     void note(QString s, bool pending = false);
     void get(QString url, std::function<void(QJsonDocument)> done);

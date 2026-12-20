@@ -17,6 +17,31 @@ class NetworkChecks : public QObject {
         QNetworkProxyFactory::setUseSystemConfiguration(true);
         QVERIFY(QNetworkProxyFactory::usesSystemConfiguration());
     }
+    void discoverPages() {
+        for (bool images : {false, true}) {
+            List rows;
+            ModelCards cards;
+            Discovery feed(images, rows, cards);
+            feed.ensure();
+            QTRY_VERIFY_WITH_TIMEOUT(!feed.loading(), 25000);
+            QVERIFY2(feed.more() && !rows.isEmpty(), qPrintable(feed.property("error").toString()));
+            const auto first = rows.size();
+            feed.next();
+            feed.next();
+            QTRY_VERIFY_WITH_TIMEOUT(!feed.loading(), 25000);
+            QVERIFY2(rows.size() > first, qPrintable(feed.property("error").toString()));
+            QSet<QString> ids;
+            for (const auto &entry : std::as_const(rows))
+                ids.insert(entry.toMap()["repo"].toString().toLower());
+            QCOMPARE(ids.size(), rows.size());
+            qInfo() << (images ? "Image" : "Language") << first << rows.size();
+            feed.refresh(true);
+            QVERIFY(rows.isEmpty());
+            QTRY_VERIFY_WITH_TIMEOUT(!feed.loading(), 25000);
+            QVERIFY2(!rows.isEmpty() && !rows.first().toMap()["modified"].toString().isEmpty(),
+                     qPrintable(feed.property("error").toString()));
+        }
+    }
     void discoverAuthor() {
         Library lib;
         QSignalSpy searched(&lib,&Library::searchCompleted);

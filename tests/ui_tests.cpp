@@ -36,6 +36,9 @@ struct TestWindow {
     Studio studio{&library};
     QQmlApplicationEngine engine;
     TestWindow() {
+        // Never start a remote feed during an unrelated offscreen UI test.
+        static_cast<Discovery *>(library.feed())->endpoint = "qrc:/offline-feed";
+        static_cast<Discovery *>(studio.images.feed())->endpoint = "qrc:/offline-feed";
         engine.rootContext()->setContextProperty("toolsManager", &tools);
         engine.rootContext()->setContextProperty("studio", &studio);
         engine.rootContext()->setContextProperty("library", &library);
@@ -1275,55 +1278,93 @@ class StudioUi : public QObject {
         QVERIFY2(!pic.property("candidates").toList().isEmpty(), qPrintable(pic.property("queryStatus").toString()));
     }
     void pictureRecommendations() {
-        TestWindow view;
-        auto *w = view.window();
-        QVERIFY(w);
-        w->resize(1060, 710);
-        w->setProperty("imageMode", true);
-        w->setProperty("page", 4);
-        auto &pic = view.studio.images;
-        const auto initial = pic.property("results").toList();
-        QVERIFY(initial.size() >= 4);
-        QVERIFY(!pic.property("searching").toBool());
-        QVERIFY(pic.property("downloads").toList().isEmpty());
-        QSet<QString> repos;
-        for (const auto &v : initial) {
-            auto item = v.toMap();
-            const auto repo = item["repo"].toString();
-            QVERIFY(safeRepo(repo) && !repos.contains(repo));
-            repos.insert(repo);
-            for (const auto &key : {"title", "use", "hint", "kind"})
-                QVERIFY(!item.value(key).toString().isEmpty());
-            QVERIFY(QFile::exists(":/resources/icons/art-" + item["icon"].toString() + ".svg"));
-        }
-        QTRY_VERIFY(w->findChild<QObject *>("imageDiscover"));
-        auto *page = w->findChild<QObject *>("imageDiscover");
-        auto *grid = w->findChild<QObject *>("imageResults");
-        auto *back = w->findChild<QObject *>("returnToImageRecommendations");
-        QVERIFY(grid && back);
-        QCOMPARE(grid->property("count").toInt(), int(initial.size()));
-        QVERIFY(page->property("recommended").toBool());
-        const auto folder = qEnvironmentVariable("STUDIO_CATALOG_SHOTS");
-        if (!folder.isEmpty()) {
-            for (const auto &mode : {"light", "dark"}) {
-                view.studio.setViewOption("appearance", mode);
-                QTest::qWait(220);
-                QVERIFY(w->grabWindow().scaledToWidth(1000, Qt::SmoothTransformation)
-                            .save(folder + "/recommended-" + mode + ".png"));
+        for (bool images : {true, false}) {
+            TestWindow view;
+            auto *w = view.window();
+            QVERIFY(w);
+            w->resize(1060, 710);
+            QObject *catalog = images ? static_cast<QObject *>(&view.studio.images) : &view.library;
+            auto *feed = static_cast<Discovery *>(catalog->property("feed").value<QObject *>());
+            QVERIFY(feed && !feed->loading());
+            const auto initial = feed->picks;
+            QVERIFY(initial.size() >= 4);
+            QSet<QString> repos;
+            for (const auto &v : initial) {
+                auto item = v.toMap();
+                const auto repo = item["repo"].toString();
+                QVERIFY(safeRepo(repo) && !repos.contains(repo));
+                repos.insert(repo);
+                for (const auto &key : {"title", "use", "kind"})
+                    QVERIFY(!item.value(key).toString().isEmpty());
+                QVERIFY(QFile::exists(":/resources/icons/art-" + item["icon"].toString() + ".svg"));
             }
-            view.studio.setViewOption("appearance", "system");
+            w->setProperty("imageMode", images);
+            w->setProperty("page", 4);
+            const QString name = images ? "imageResults" : "discoveryResults";
+            QTRY_VERIFY(w->findChild<QObject *>(name));
+            auto *grid = w->findChild<QObject *>(name);
+            QTRY_VERIFY(!feed->loading() && !feed->error.isEmpty());
+            QCOMPARE(grid->property("count").toInt(), 0);
+            QVERIFY(view.studio.images.downloads().isEmpty());
+            auto *retry = findVisual(w->contentItem(), "loadMoreModels");
+            QVERIFY(retry && retry->isVisible());
+            QCOMPARE(retry->property("text").toString(), QString("重试"));
+            if (images && qEnvironmentVariableIsSet("STUDIO_CATALOG_SHOTS")) {
+                QTest::qWait(120);
+                QVERIFY(w->grabWindow().scaledToWidth(1000, Qt::SmoothTransformation)
+                            .save(qEnvironmentVariable("STUDIO_CATALOG_SHOTS") + "/offline.png"));
+            }
+            auto *expand = findVisual(w->contentItem(), "expandPicks");
+            QVERIFY(expand && expand->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(expand, "clicked"));
+            QVERIFY(grid->property("expanded").toBool());
+            QTRY_VERIFY(findVisual(w->contentItem(), "pick-" + initial.last().toMap()["repo"].toString()));
+            QVERIFY(QMetaObject::invokeMethod(expand, "clicked"));
+            List popular;
+            for (int i = 0; i < 12; ++i)
+                popular << Map{{"repo",QString("Example/Community-%1-GGUF").arg(i)}, {"kind","GGUF"},
+                               {"downloads",12345}, {"checked",true}};
+            catalog->setProperty("results",popular);
+            feed->error.clear();
+            feed->cursor = "more";
+            emit feed->changed();
+            emit feed->loaded();
+            QCOMPARE(grid->property("count").toInt(), 12);
+            const auto folder = qEnvironmentVariable("STUDIO_CATALOG_SHOTS");
+            if (!folder.isEmpty()) {
+                for (const auto &mode : {"light", "dark"}) {
+                    view.studio.setViewOption("appearance", mode);
+                    QTest::qWait(200);
+                    QVERIFY(w->grabWindow().scaledToWidth(1000, Qt::SmoothTransformation)
+                                .save(folder + (images ? "/recommended-" : "/language-") + mode + ".png"));
+                }
+                view.studio.setViewOption("appearance", "system");
+            }
+            grid->setProperty("contentY", 340);
+            emit feed->appending();
+            popular << Map{{"repo","Someone/New-Model"},{"kind","GGUF"},{"downloads",12}};
+            catalog->setProperty("results",popular);
+            emit feed->loaded();
+            QCOMPARE(grid->property("count").toInt(), 13);
+            QCOMPARE(grid->property("contentY").toInt(),340);
+            QVERIFY(QMetaObject::invokeMethod(grid, "positionViewAtEnd"));
+            QVERIFY(QMetaObject::invokeMethod(grid, "movementEnded"));
+            QVERIFY(feed->loading());
+            QTRY_VERIFY(!feed->loading());
+            QVERIFY(!feed->error.isEmpty());
+            QCOMPARE(grid->property("count").toInt(), 13);
+            auto *sort = findVisual(w->contentItem(), "feedSort");
+            QVERIFY(sort && QMetaObject::invokeMethod(sort,"pick",Q_ARG(int, 1)));
+            QTRY_VERIFY(feed->latest && !feed->loading());
+            feed->leave();
+            catalog->setProperty("results", List{});
+            auto *back = w->findChild<QObject *>(images ? "returnToImageRecommendations" : "returnToLanguageRecommendations");
+            QVERIFY(back && back->property("visible").toBool());
+            QVERIFY(QMetaObject::invokeMethod(back, "clicked"));
+            QTRY_VERIFY(feed->active && !feed->latest && !feed->loading());
+            QCOMPARE(feed->picks, initial);
+            QVERIFY(!back->property("visible").toBool());
         }
-        pic.setProperty("results", List{Map{{"repo","Someone/New-Model"},{"kind","GGUF"},{"downloads",12}}});
-        QCOMPARE(grid->property("count").toInt(), 1);
-        QVERIFY(!page->property("recommended").toBool());
-        QVERIFY(back->property("visible").toBool());
-        pic.setProperty("results", List{});
-        pic.setProperty("queryStatus", "没有匹配结果");
-        QCOMPARE(grid->property("count").toInt(), 0);
-        QVERIFY(QMetaObject::invokeMethod(back, "clicked"));
-        QCOMPARE(pic.property("results").toList(), initial);
-        QVERIFY(pic.property("queryStatus").toString().isEmpty());
-        QVERIFY(!back->property("visible").toBool());
     }
     void pictureFilters() {
         QVERIFY(ModelCards::marker("Uncensored/Art", "并非无审查", {"nsfw"}).isEmpty());

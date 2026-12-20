@@ -1,0 +1,44 @@
+[
+  {
+    "repo": "Qwen/Qwen3-4B-GGUF",
+    "title": "Qwen3 4B",
+    "use": "日常对话",
+    "icon": "bolt",
+    "kind": "GGUF"
+  },
+  {
+    "repo": "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
+    "title": "Qwen2.5 Coder 7B",
+    "use": "代码助手",
+    "icon": "layers",
+    "kind": "GGUF"
+  },
+  {
+    "repo": "unsloth/gemma-3-4b-it-GGUF",
+    "title": "Gemma 3 4B",
+    "use": "看图问答",
+    "icon": "landscape",
+    "kind": "GGUF"
+  },
+  {
+    "repo": "unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF",
+    "title": "DeepSeek R1 Distill 7B",
+    "use": "逻辑推理",
+    "icon": "flower",
+    "kind": "GGUF"
+  },
+  {
+    "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+    "title": "Llama 3.1 8B",
+    "use": "英文写作",
+    "icon": "type",
+    "kind": "GGUF"
+  },
+  {
+    "repo": "prithivMLmods/Xiaomi-OCR-0-GGUF",
+    "title": "Xiaomi-OCR-0",
+    "use": "文档识别",
+    "icon": "camera",
+    "kind": "GGUF"
+  }
+]

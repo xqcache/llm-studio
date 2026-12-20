@@ -33,10 +33,13 @@ ColumnLayout {
             library.search(library.searchTerm)
     }
     function search() {
+        if (library.busy) return
         authorDelay.stop()
         let s = term.text.trim();
         if (/^([a-zA-Z0-9_.-]+)\/[a-zA-Z0-9_.-]+$/.test(s))
             library.inspect(s);
+        else if (!s && !owner)
+            library.feed.refresh(false)
         else
             library.search(s, author.text);
     }
@@ -45,7 +48,7 @@ ColumnLayout {
             id: term
             objectName: "search"
             text: library.searchTerm
-            placeholderText: "输入模型名称或完整的 作者/仓库"
+            placeholderText: "搜索 Hugging Face 模型或输入作者/仓库"
             Layout.fillWidth: true
             onAccepted: browse.search()
         }
@@ -102,6 +105,7 @@ ColumnLayout {
         }
     }
     RowLayout {
+        visible: !library.feed.active || library.hasPrevious || library.busy || library.checkingCards || browse.filtered || !!library.notice
         SearchStatus {
             running: library.busy || library.checkingCards
             label: library.busy ? library.notice : library.cardsCoolingDown ? "镜像限流，等待自动重试…" : "正在核对模型说明…"
@@ -130,8 +134,34 @@ ColumnLayout {
             enabled: !library.busy
             onClicked: browse.resetFilters()
         }
+        Btn {
+            visible: library.feed.active && library.hasPrevious && !browse.filtered
+            text: "上次搜索"
+            kind: "link"
+            enabled: !library.busy
+            onClicked: {
+                library.restoreSearch()
+                term.text = library.searchTerm
+                author.text = library.searchAuthor
+            }
+        }
+        Btn {
+            objectName: "returnToLanguageRecommendations"
+            visible: !library.feed.active
+            text: "返回推荐"
+            kind: "link"
+            enabled: !library.busy
+            onClicked: {
+                term.clear()
+                author.clear()
+                win.languageOwner = ""
+                win.languagePolicy = 0
+                policy.currentIndex = 0
+                library.feed.refresh(false)
+            }
+        }
         LabelText {
-            visible: !library.busy && !library.checkingCards
+            visible: !library.busy && !library.checkingCards && (!library.feed.active || !!library.notice)
             Layout.maximumWidth: browse.filtered ? 170 : 420
             Layout.minimumWidth: 0
             color: win.colors.muted
@@ -139,47 +169,42 @@ ColumnLayout {
             font.pixelSize: 13
         }
     }
-    GridView {
+    DiscoveryGrid {
         id: results
+        feed: library.feed
+        filtered: browse.filtered
+        onInspect: repo => library.inspect(repo)
         enabled: !library.busy
         opacity: library.busy ? 0.55 : 1
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        clip: true
-        cellWidth: width / 2
-        cellHeight: 174
         objectName: "discoveryResults"
         model: browse.scoped.filter(r => policy.currentIndex === 0 ||
             (policy.currentIndex === 1 ? !!r.marker : !!r.checked && !r.marker))
-        ScrollBar.vertical: ScrollBar {}
         delegate: Item {
-            id: repo
+            id: languageRow
             required property var modelData
             required property int index
             width: results.cellWidth
             height: results.cellHeight
             Card {
                 anchors.fill: parent
-                anchors.rightMargin: repo.index % 2 === 0 ? 8 : 1
-                anchors.leftMargin: repo.index % 2 === 0 ? 0 : 8
+                anchors.rightMargin: languageRow.index % 2 === 0 ? 8 : 1
+                anchors.leftMargin: languageRow.index % 2 === 0 ? 0 : 8
                 anchors.bottomMargin: 15
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 18
                     spacing: 9
                     RowLayout {
-                        Avatar {
-                            side: 43
-                        }
+                        RepositoryBadge { repo: languageRow.modelData.repo }
                         ColumnLayout {
                             Layout.fillWidth: true
                             PanelTitle {
                                 Layout.fillWidth: true
-                                text: repo.modelData.family || repo.modelData.repo.split("/").pop()
+                                text: languageRow.modelData.family || languageRow.modelData.repo.split("/").pop()
                             }
                             LabelText {
                                 Layout.fillWidth: true
-                                text: repo.modelData.repo
+                                text: languageRow.modelData.repo
                                 color: win.colors.muted
                                 font.pixelSize: 12
                                 elide: Text.ElideMiddle
@@ -193,12 +218,12 @@ ColumnLayout {
                             ink: win.colors.muted
                         }
                         Pill {
-                            text: library.models.some(m => m.repo === repo.modelData.repo) ? "已安装" : "可选版本"
+                            text: library.models.some(m => m.repo === languageRow.modelData.repo) ? "已安装" : "可选版本"
                         }
-                        UncensoredPill { marker: repo.modelData.marker || "" }
+                        UncensoredPill { marker: languageRow.modelData.marker || "" }
                         LabelText {
                             Layout.fillWidth: true
-                            text: "下载  " + Number(repo.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
+                            text: library.feed.active && library.feed.latest && languageRow.modelData.modified ? languageRow.modelData.modified : "下载  " + Number(languageRow.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
                             color: win.colors.muted
                             horizontalAlignment: Text.AlignRight
                             font.pixelSize: 12
@@ -217,7 +242,7 @@ ColumnLayout {
                             kind: "soft"
                             glyph: "plus"
                             enabled: !library.busy
-                            onClicked: library.inspect(repo.modelData.repo)
+                            onClicked: library.inspect(languageRow.modelData.repo)
                         }
                     }
                 }
@@ -225,7 +250,7 @@ ColumnLayout {
         }
         Column {
             anchors.centerIn: parent
-            visible: !results.count
+            visible: !results.count && !library.feed.active
             spacing: 16
             Glyph {
                 glyph: "search"
@@ -243,7 +268,7 @@ ColumnLayout {
                 text: browse.filtered ? "重置筛选" : "浏览热门模型"
                 kind: "link"
                 enabled: !library.busy
-                onClicked: if (browse.filtered) browse.resetFilters(); else { term.clear(); library.search("") }
+                onClicked: if (browse.filtered) browse.resetFilters(); else { term.clear(); library.feed.refresh(false) }
             }
         }
     }

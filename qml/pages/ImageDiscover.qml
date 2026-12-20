@@ -8,13 +8,13 @@ ColumnLayout {
     id: discover
     objectName: "imageDiscover"
     readonly property var service: win.pictures
-    readonly property bool recommended: !!service.results[0]?.title
+    readonly property bool recommended: service.feed.active
     function showRecommendations() {
         win.imageOwner = "";
         win.imageType = 0;
         win.imagePolicy = 0;
         term.clear();
-        service.showRecommendations();
+        service.feed.refresh(false);
     }
     readonly property var authors: ["全部作者"].concat(Array.from(new Set(service.results.map(m => m.repo.split("/")[0]))).sort())
     readonly property string filterAuthor: win.imageOwner
@@ -30,6 +30,11 @@ ColumnLayout {
     }
     spacing: win.gap
     function search() {
+        if (service.searching) return;
+        if (!term.text.trim() && !type.currentIndex) {
+            service.feed.refresh(false);
+            return;
+        }
         service.search(term.text.trim(), ["image", "lora", "all"][type.currentIndex]);
     }
     Connections {
@@ -46,7 +51,7 @@ ColumnLayout {
             id: term
             objectName: "imageSearch"
             Layout.fillWidth: true
-            placeholderText: "输入模型名称或完整的 作者/仓库"
+            placeholderText: "搜索 Hugging Face 模型或输入作者/仓库"
             text: discover.service.queryTerm
             onAccepted: discover.search()
         }
@@ -63,6 +68,7 @@ ColumnLayout {
         ChoiceBox {
             id: type
             Layout.preferredWidth: 116
+            enabled: !discover.service.searching
             model: ["图片生成", "LoRA", "全部类型"]
             currentIndex: win.imageType
             onActivated: i => {
@@ -84,7 +90,7 @@ ColumnLayout {
             ToolTip.text: "按仓库名、标签和模型说明中的无审查关键词筛选，仅标注 NSFW 不计入"
         }
         Btn {
-            text: term.text.trim() ? "搜索" : "热门模型"
+            text: "搜索"
             glyph: "search"
             kind: "major"
             enabled: !discover.service.searching
@@ -92,12 +98,9 @@ ColumnLayout {
         }
     }
     RowLayout {
+        visible: !discover.recommended || discover.service.searching || discover.service.checkingCards ||
+                 discover.markedOnly || !!discover.filterAuthor || !!discover.service.queryStatus
         Layout.minimumHeight: 22
-        PanelTitle {
-            visible: discover.recommended && !discover.service.searching
-            text: "推荐模型"
-            font.pixelSize: 15
-        }
         SearchStatus {
             running: discover.service.searching || discover.service.checkingCards
             label: discover.service.searching ? discover.service.queryStatus : discover.service.cardsCoolingDown ? "镜像限流，等待自动重试…" : "正在核对模型说明…"
@@ -139,17 +142,16 @@ ColumnLayout {
             onClicked: win.imagePage(3)
         }
     }
-    GridView {
+    DiscoveryGrid {
         id: grid
+        feed: discover.service.feed
+        filtered: discover.markedOnly || !!discover.filterAuthor
+        featuredModels: feed.picks.filter(m => (!discover.markedOnly || !!m.marker) &&
+                         (!discover.filterAuthor || m.repo.split("/")[0] === discover.filterAuthor))
+        onInspect: repo => discover.service.inspect(repo)
         objectName: "imageResults"
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        clip: true
-        cellWidth: width / 2
-        cellHeight: 174
         enabled: !discover.service.searching
         opacity: enabled ? 1 : 0.56
-        ScrollBar.vertical: ScrollBar {}
         model: discover.scoped.filter(m => !discover.markedOnly || !!m.marker)
         delegate: Item {
             id: entry
@@ -169,21 +171,11 @@ ColumnLayout {
                     anchors.margins: 17
                     spacing: 8
                     RowLayout {
-                        Image {
-                            visible: !!entry.modelData.icon
-                            source: entry.modelData.icon ? "qrc:/resources/icons/art-" + entry.modelData.icon + ".svg" : ""
-                            Layout.preferredWidth: 43
-                            Layout.preferredHeight: 43
-                            sourceSize: Qt.size(86, 86)
-                        }
-                        Avatar {
-                            visible: !entry.modelData.icon
-                            side: 43
-                        }
+                        RepositoryBadge { repo: entry.repo }
                         ColumnLayout {
                             Layout.fillWidth: true
                             PanelTitle {
-                                text: entry.modelData.title || entry.repo.split("/")[1]
+                                text: entry.repo.split("/")[1]
                                 Layout.fillWidth: true
                                 elide: Text.ElideMiddle
                             }
@@ -203,12 +195,12 @@ ColumnLayout {
                             ink: win.colors.muted
                         }
                         Pill {
-                            text: entry.modelData.use || (entry.local ? "已下载文件" : "可选版本")
+                            text: entry.local ? "已下载文件" : "可选版本"
                         }
                         UncensoredPill { marker: entry.modelData.marker || "" }
                         LabelText {
                             Layout.fillWidth: true
-                            text: entry.modelData.title ? (entry.local ? "已下载文件" : "")
+                            text: discover.recommended && discover.service.feed.latest && entry.modelData.modified ? entry.modelData.modified
                                 : "下载  " + Number(entry.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
                             horizontalAlignment: Text.AlignRight
                             color: win.colors.muted
@@ -219,7 +211,7 @@ ColumnLayout {
                     RowLayout {
                         LabelText {
                             Layout.fillWidth: true
-                            text: entry.modelData.hint || (entry.local ? "查看版本与组件" : "选择权重与配套文件")
+                            text: entry.local ? "查看版本与组件" : "选择权重与配套文件"
                             color: win.colors.muted
                             elide: Text.ElideRight
                             font.pixelSize: 12
@@ -235,7 +227,7 @@ ColumnLayout {
             }
         }
         ColumnLayout {
-            visible: !grid.count && !discover.service.searching && !discover.service.checkingCards
+            visible: !discover.recommended && !grid.count && !discover.service.searching && !discover.service.checkingCards
             anchors.centerIn: parent
             spacing: 12
             Glyph {

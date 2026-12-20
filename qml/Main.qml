@@ -44,8 +44,20 @@ ApplicationWindow {
     Connections {
         target: library
         function onSearchCompleted() {
-            win.languageOwner = library.searchAuthor
+            if (!library.feed.active) win.languageOwner = library.searchAuthor
             if (win.languagePolicy > 0) library.checkCards(win.languageOwner)
+        }
+    }
+    Connections {
+        target: library.feed
+        function onLoaded() {
+            if (win.languagePolicy > 0) library.checkCards(win.languageOwner)
+        }
+    }
+    Connections {
+        target: win.pictures.feed
+        function onLoaded() {
+            if (win.imagePolicy > 0) win.pictures.checkCards(win.imageOwner)
         }
     }
     readonly property var imageInventory: imageMode ? pictures.inventory : []

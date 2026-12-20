@@ -43,7 +43,20 @@ Pictures::Pictures(QObject *host) : QObject(host) {
         emit changed();
     });
     scan();
-    showRecommendations();
+    bool directories = false;
+    for (const auto &engine : engines())
+        directories |= engine.toMap().value("directory").toBool();
+    discovery.loadPicks(directories);
+    connect(&discovery, &Discovery::reset, this, [this] {
+        ++queryRevision;
+        searching = false;
+        inspecting.clear();
+        queryTerm.clear();
+        queryStatus.clear();
+        emit found();
+        emit cardProgress();
+    });
+    connect(&discovery, &Discovery::loaded, this, &Pictures::found);
 }
 Pictures::~Pictures() {
     interrupt();

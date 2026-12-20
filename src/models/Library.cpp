@@ -89,19 +89,17 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
     connect(this, &Library::changed, this, &Library::draftsChanged);
     connect(&transfer, &Transfer::validated, this, [this](Map m, List files) { commit(transfer, m, files); });
     connect(&transfer, &Transfer::message, this, &Library::message);
-    const auto cached = read("cache/metadata/results.json");
-    searchAuthor = cached.value("author").toString();
-    searchTerm = cached.value("query").toString();
-    hits = cached.value("results").toList();
-    for (auto &entry : hits) {
-        auto item = entry.toMap();
-        if (!item.contains("marker")) {
-            item["marker"] = ModelCards::marker(item.value("repo").toString(), {});
-            entry = item;
-        }
-    }
-    if (!hits.isEmpty())
-        notice = "上次检索的结果";
+    previous = read("cache/metadata/results.json");
+    discovery.loadPicks();
+    connect(&discovery, &Discovery::reset, this, [this] {
+        searchTerm.clear();
+        searchAuthor.clear();
+        if (!waiting) note({});
+        emit searchChanged();
+        emit searchCompleted();
+        emit cardProgress();
+    });
+    connect(&discovery, &Discovery::loaded, this, &Library::searchChanged);
     restoreDownloads();
     connect(&transfer, &Transfer::tasksChanged, this, &Library::saveDownloads);
 }
@@ -206,8 +204,29 @@ void Library::get(QString url, std::function<void(QJsonDocument)> done) {
         done(d);
     });
 }
+void Library::restoreSearch() {
+    if (waiting || !hasPrevious()) return;
+    stopCards();
+    discovery.leave();
+    searchAuthor = previous.value("author").toString();
+    searchTerm = previous.value("query").toString();
+    hits = previous.value("results").toList();
+    for (auto &entry : hits) {
+        auto item = entry.toMap();
+        if (!item.contains("marker")) {
+            item["marker"] = ModelCards::marker(item.value("repo").toString(), {});
+            entry = item;
+        }
+    }
+    note("上次检索的结果");
+    emit searchChanged();
+    emit searchCompleted();
+}
+
 void Library::cacheResults() {
-    write("cache/metadata/results.json", {{"results",hits},{"query",searchTerm},{"author",searchAuthor}});
+    if (discovery.browsing()) return;
+    previous = {{"results",hits},{"query",searchTerm},{"author",searchAuthor}};
+    write("cache/metadata/results.json", previous);
 }
 
 void Library::stopCards() {
@@ -236,7 +255,11 @@ void Library::search(QString query, QString author) {
         emit message("作者请填写仓库斜线前的用户名或组织名");
         return;
     }
+    if (waiting) return;
     stopCards();
+    discovery.leave();
+    hits.clear();
+    emit searchChanged();
     QString path = "?filter=gguf&limit=500&sort=downloads&direction=-1";
     if (!query.isEmpty()) path += "&search=" + QString::fromLatin1(QUrl::toPercentEncoding(query));
     if (!author.isEmpty()) path += "&author=" + author;
