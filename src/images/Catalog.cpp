@@ -118,10 +118,12 @@ Map Pictures::describe(QString file) const {
 void Pictures::stopCards() {
     if (!cards.busy()) return;
     cards.stop();
+    emit found();
     emit cardProgress();
 }
 void Pictures::checkCards(QString owner, bool retry) {
     if (searching) return;
+    stopCards();
     cards.start(results, owner, retry, [this] {
         emit found();
         emit cardProgress();
@@ -157,14 +159,12 @@ void Pictures::search(QString term, QString type) {
             if (!safeRepo(repo))
                 continue;
             auto tags = obj["tags"].toVariant().toStringList();
-            results << Map{{"repo", repo},
-                           {"marker", ModelCards::marker(repo, obj["description"].toString(), tags)},
-                           {"downloads", obj["downloads"].toInteger()},
-                           {"kind", tags.contains("lora") ? "LoRA"
-                                    : tags.contains("gguf") || repo.contains("gguf", Qt::CaseInsensitive)
-                                        ? "GGUF"
-                                    : tags.contains("safetensors") ? "Safetensors"
-                                                                   : "模型仓库"}};
+            const auto kind = tags.contains("lora") ? "LoRA"
+                : tags.contains("gguf") || repo.contains("gguf", Qt::CaseInsensitive) ? "GGUF"
+                : tags.contains("safetensors") ? "Safetensors" : "模型仓库";
+            Map item{{"repo", repo}, {"downloads", obj["downloads"].toInteger()}, {"kind", kind}};
+            cards.annotate(item, obj, tags);
+            results << item;
         }
         searching = false;
         queryStatus.clear();

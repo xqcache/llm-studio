@@ -214,6 +214,7 @@ void Library::stopCards() {
     if (!checkingCards()) return;
     cards.stop();
     cacheResults();
+    emit searchChanged();
     emit cardProgress();
 }
 
@@ -254,8 +255,9 @@ void Library::search(QString query, QString author) {
             if (!safeRepo(id) || (!author.isEmpty() && id.section('/',0,0).compare(author,Qt::CaseInsensitive)) ||
                 (!id.contains("gguf", Qt::CaseInsensitive) && !tags.contains("gguf",Qt::CaseInsensitive)))
                 continue;
-            hits << Map{{"repo", id}, {"downloads", o.value("downloads").toInteger()}, {"family", family(id)},
-                        {"marker", ModelCards::marker(id,o.value("description").toString())}};
+            Map item{{"repo", id}, {"downloads", o.value("downloads").toInteger()}, {"family", family(id)}};
+            cards.annotate(item, o);
+            hits << item;
         }
         cacheResults();
         note(hits.isEmpty() ? QString("没有匹配的 GGUF 模型，请调整关键词或筛选条件") : QString("HF Mirror · %1 个 GGUF 仓库").arg(hits.size()));

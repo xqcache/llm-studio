@@ -174,15 +174,7 @@ ColumnLayout {
                         Pill {
                             text: library.models.some(m => m.repo === repo.modelData.repo) ? "已安装" : "可选版本"
                         }
-                        Pill {
-                            visible: !!repo.modelData.marker
-                            text: "标注无审查"
-                            color: win.colors.warningBg
-                            ink: win.colors.warning
-                            HoverHandler { id: markerHover }
-                            ToolTip.visible: markerHover.hovered
-                            ToolTip.text: (repo.modelData.marker || "") + " · 未实测"
-                        }
+                        UncensoredPill { marker: repo.modelData.marker || "" }
                         LabelText {
                             Layout.fillWidth: true
                             text: "下载  " + Number(repo.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)

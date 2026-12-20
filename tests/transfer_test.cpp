@@ -5,6 +5,57 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
+    void parallelModelCards() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        ModelCards cards;
+        cards.endpoint = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        List results;
+        for (int i = 0; i < 7; ++i) {
+            Map item{{"repo", QString("demo/art%1").arg(i)}};
+            cards.annotate(item, {{"sha", "rev1"}});
+            results << item;
+        }
+        int updates = 0;
+        cards.start(results, {}, false, [&] { ++updates; });
+        // Keep all responses pending until six separate requests reach the server.
+        QList<QTcpSocket *> sockets;
+        for (int i = 0; i < 6; ++i) {
+            QTRY_VERIFY(server.hasPendingConnections());
+            auto *socket = server.nextPendingConnection();
+            QTRY_VERIFY(socket->canReadLine());
+            sockets << socket;
+        }
+        QCOMPARE(cards.jobs.size(), 6);
+        QCOMPARE(cards.queue.size(), 1);
+        for (auto *socket : sockets) {
+            auto request = socket->readLine();
+            const QByteArray body = request.contains("/art0/") ? "uncensored" : "ordinary";
+            socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                          QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        }
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *last = server.nextPendingConnection();
+        QTRY_VERIFY(last->canReadLine());
+        last->write("HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n");
+        QTRY_VERIFY(!cards.busy());
+        QVERIFY(updates > 0);
+        QVERIFY(results.last().toMap()["failed"].toBool());
+        auto cached = [&](int i, QString revision) {
+            Map item{{"repo", QString("demo/art%1").arg(i)}};
+            cards.annotate(item, {{"sha", revision}});
+            return item;
+        };
+        QVERIFY(cached(0, "rev1")["marker"].toString().contains("uncensored"));
+        QVERIFY(cached(1, "rev1")["checked"].toBool());
+        QVERIFY(!cached(0, "rev2")["checked"].toBool());
+        QVERIFY(!cached(6, "rev1")["checked"].toBool());
+        cards.start(results, {}, true, [&] { ++updates; });
+        QVERIFY(cards.busy());
+        cards.stop();
+        QVERIFY(!cards.busy());
+    }
     void restartDownloads() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

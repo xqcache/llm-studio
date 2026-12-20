@@ -2,6 +2,7 @@
 #include "core/Data.h"
 #include "engine/Registry.h"
 #include <QNetworkReply>
+#include <QtConcurrent/QtConcurrentRun>
 #include <functional>
 #include <utility>
 
@@ -35,9 +36,33 @@ class ModelCards : public QObject {
         return match.hasMatch() ? "模型说明 · " + match.captured(1) : QString();
     }
 
-    bool busy() const { return !jobs.isEmpty() || !queue.isEmpty(); }
+    // Reuse both positive and negative README matches, never connection errors.
+    void annotate(QVariantMap &item, const QJsonObject &metadata, const QStringList &tags = {}) {
+        const QString repo = item.value("repo").toString();
+        const auto revision = metadata["sha"].toString(metadata["lastModified"].toString());
+        item["cardRevision"] = revision;
+        item["marker"] = marker(repo, metadata["description"].toString(), tags);
+        if (item.value("marker").toString().isEmpty()) {
+            const auto *saved = cache.object(repo);
+            if (saved && saved->revision == revision && !saved->expiry.hasExpired()) {
+                item["marker"] = saved->label;
+                item["checked"] = true;
+            }
+        }
+    }
+
+    ModelCards() {
+        refresh.setSingleShot(true);
+        refresh.setInterval(100);
+        connect(&refresh, &QTimer::timeout, this, [this] { notify(); });
+    }
+    bool busy() const { return parsing || !jobs.isEmpty() || !queue.isEmpty(); }
     ~ModelCards() override { stop(); }
     void stop() {
+        ++generation;
+        parsing = 0;
+        refresh.stop();
+        changed = {};
         queue.clear();
         const auto pending = std::exchange(jobs, {});
         for (auto *reply : pending) {
@@ -47,8 +72,9 @@ class ModelCards : public QObject {
         }
     }
 
-    void start(QVariantList &items, QString owner, bool retry, std::function<void()> changed) {
+    void start(QVariantList &items, QString owner, bool retry, std::function<void()> onChanged) {
         stop();
+        changed = std::move(onChanged);
         owner = owner.trimmed();
         for (int i = 0; i < items.size() && queue.size() < 20; ++i) {
             const auto item = items.at(i).toMap();
@@ -59,41 +85,78 @@ class ModelCards : public QObject {
                 (retry || !item.value("failed").toBool()))
                 queue.append(i);
         }
-        fetch(items, changed);
+        fetch(items);
     }
 
   private:
+    friend class DownloadTest;
+    struct Match {
+        QString revision, label;
+        QDeadlineTimer expiry{15 * 60 * 1000};
+    };
+    QCache<QString, Match> cache{1024};
+    QString endpoint = Registry::modelEndpoint;
     QNetworkAccessManager network;
     QSet<QNetworkReply *> jobs;
     QList<int> queue;
-    void fetch(QVariantList &items, std::function<void()> changed) {
-        while (jobs.size() < 3 && !queue.isEmpty()) {
+    quint64 generation = 0;
+    int parsing = 0;
+    QTimer refresh;
+    std::function<void()> changed;
+    void notify() {
+        refresh.stop();
+        if (auto callback = changed) callback();
+    }
+    void finish(QVariantList &items, int i, const QString &repo, bool checked, const QString &label = {}) {
+        auto item = items.value(i).toMap();
+        if (item.value("repo") == repo) {
+            if (checked) {
+                item["marker"] = label;
+                cache.insert(repo, new Match{item.value("cardRevision").toString(), label});
+            }
+            item["checked"] = checked;
+            item["failed"] = !checked;
+            items[i] = item;
+        }
+        fetch(items);
+        if (!busy()) notify();
+        else if (!refresh.isActive()) refresh.start();
+    }
+    void fetch(QVariantList &items) {
+        // Bound both outstanding downloads and buffered work on the global thread pool.
+        while (jobs.size() + parsing < 6 && !queue.isEmpty()) {
             const int i = queue.takeFirst();
             const auto repo = items.at(i).toMap().value("repo").toString();
-            QNetworkRequest request{QUrl(Registry::modelEndpoint + repo + "/raw/main/README.md")};
+            QNetworkRequest request{QUrl(endpoint + repo + "/raw/main/README.md")};
             request.setTransferTimeout(12000);
             auto *r = network.get(request);
             jobs.insert(r);
-            QObject::connect(r, &QNetworkReply::readyRead, r, [r] {
+            connect(r, &QNetworkReply::readyRead, r, [r] {
                 if (r->bytesAvailable() > 1024 * 1024) r->abort();
             });
-            QObject::connect(r, &QNetworkReply::finished, this, [this, &items, changed, i, repo, r] {
+            connect(r, &QNetworkReply::finished, this, [this, &items, i, repo, r] {
                 r->deleteLater();
                 jobs.remove(r);
                 const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                auto item = items.value(i).toMap();
-                const bool ok = code == 200 && r->error() == QNetworkReply::NoError &&
-                    !r->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("text/html") &&
-                    r->bytesAvailable() <= 1024 * 1024;
-                if (item.value("repo") == repo) {
-                    if (ok) item["marker"] = marker(repo, QString::fromUtf8(r->readAll()));
-                    item["checked"] = ok || code == 404;
-                    item["failed"] = !item["checked"].toBool();
-                    items[i] = item;
-                }
                 if (code == 429 || code == 403) queue.clear();
-                fetch(items, changed);
-                changed();
+                if (code != 200 || r->error() != QNetworkReply::NoError ||
+                    r->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("text/html") ||
+                    r->bytesAvailable() > 1024 * 1024) {
+                    finish(items, i, repo, code == 404);
+                    return;
+                }
+                ++parsing;
+                auto *watcher = new QFutureWatcher<QString>(this);
+                connect(watcher, &QFutureWatcher<QString>::finished, this,
+                        [this, &items, watcher, i, repo, batch = generation] {
+                    watcher->deleteLater();
+                    if (generation != batch) return;
+                    --parsing;
+                    finish(items, i, repo, true, watcher->result());
+                });
+                watcher->setFuture(QtConcurrent::run([repo, bytes = r->readAll()] {
+                    return marker(repo, QString::fromUtf8(bytes));
+                }));
             });
         }
     }

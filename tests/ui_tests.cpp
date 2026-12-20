@@ -1302,6 +1302,11 @@ class StudioUi : public QObject {
         QVERIFY(QMetaObject::invokeMethod(filter, "activated", Q_ARG(int, 1)));
         QCOMPARE(grid->property("count").toInt(), 2);
         QVERIFY(!pic.checkingCards());
+        QTRY_VERIFY(findVisual(w->contentItem(), "uncensoredPill"));
+        auto *badge = findVisual(w->contentItem(), "uncensoredPill");
+        QTRY_VERIFY(badge->isVisible());
+        QCOMPARE(badge->property("text").toString(), QString("标注无审查"));
+        QVERIFY(!badge->property("marker").toString().isEmpty());
         QVERIFY(QMetaObject::invokeMethod(author, "activated", Q_ARG(int, 1)));
         QCOMPARE(grid->property("count").toInt(), 1);
         results[2] = Map{{"repo","Alice/Style"}, {"kind","LoRA"}, {"downloads", 123},

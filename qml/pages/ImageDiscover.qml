@@ -172,6 +172,7 @@ ColumnLayout {
                         Pill {
                             text: entry.local ? "已下载文件" : "可选版本"
                         }
+                        UncensoredPill { marker: entry.modelData.marker || "" }
                         LabelText {
                             Layout.fillWidth: true
                             text: "下载  " + Number(entry.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
@@ -184,13 +185,9 @@ ColumnLayout {
                     RowLayout {
                         LabelText {
                             Layout.fillWidth: true
-                            text: entry.modelData.marker ? "标注无审查 · " + entry.modelData.marker.split(" · ")[0]
-                                                        : entry.local ? "查看版本与组件" : "选择权重与配套文件"
-                            color: entry.modelData.marker ? win.colors.accent : win.colors.muted
+                            text: entry.local ? "查看版本与组件" : "选择权重与配套文件"
+                            color: win.colors.muted
                             elide: Text.ElideRight
-                            HoverHandler { id: markerHover }
-                            ToolTip.visible: markerHover.hovered && !!entry.modelData.marker
-                            ToolTip.text: (entry.modelData.marker || "") + " · 未实测"
                             font.pixelSize: 12
                         }
                         Btn {
