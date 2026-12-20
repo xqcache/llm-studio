@@ -78,14 +78,23 @@ class ModelCards : public QObject {
     }
 
     void start(QVariantList &items, QString owner, bool retry, std::function<void()> onChanged) {
-        stop();
-        changed = std::move(onChanged);
         owner = owner.trimmed();
-        connect(&cooldown, &QTimer::timeout, this, [this, &items] {
-            fetch(items);
-            notify();
-        });
-        for (int i = 0; i < items.size(); ++i) {
+        // Appending a ranking page must not abort in-flight README checks.
+        const bool extend = busy() && !retry && &items == source && owner == currentOwner &&
+                            items.size() >= queuedThrough;
+        if (!extend) {
+            stop();
+            source = &items;
+            currentOwner = owner;
+            queuedThrough = 0;
+            connect(&cooldown, &QTimer::timeout, this, [this, &items] {
+                fetch(items);
+                notify();
+            });
+        }
+        changed = std::move(onChanged);
+        const int first = std::exchange(queuedThrough, int(items.size()));
+        for (int i = first; i < items.size(); ++i) {
             const auto item = items.at(i).toMap();
             const auto repo = item.value("repo").toString();
             if (!Data::safeRepo(repo) || (!owner.isEmpty() && repo.section('/', 0, 0).compare(owner, Qt::CaseInsensitive)))
@@ -109,7 +118,9 @@ class ModelCards : public QObject {
     QSet<QNetworkReply *> jobs;
     QList<int> queue;
     quint64 generation = 0;
-    int parsing = 0;
+    int parsing = 0, queuedThrough = 0;
+    const QVariantList *source = nullptr;
+    QString currentOwner;
     QTimer refresh, cooldown;
     QSet<int> retried;
     std::function<void()> changed;

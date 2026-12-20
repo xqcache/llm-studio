@@ -5,6 +5,106 @@ using namespace Data;
 Discovery::Discovery(bool images, List &rows, ModelCards &cards)
     : images(images), rows(rows), cards(cards) {}
 
+QVariant Discovery::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || role != Qt::UserRole) return {};
+    return shown.value(index.row());
+}
+
+void Discovery::setFilter(QString owner, int mode) {
+    owner = owner.trimmed();
+    const bool reset = owner != author || policy != mode;
+    author = owner;
+    policy = mode;
+    if (reset) cancelPaging();
+    updateView(reset);
+}
+
+void Discovery::syncResults() {
+    if (!publishing) updateView(false);
+}
+
+void Discovery::publish(bool switching) {
+    // Both catalogs forward these signals to their own search listeners.
+    // Keep the model current before notification and avoid syncing it twice.
+    QScopedValueRollback<bool> guard(publishing, true);
+    updateView(false);
+    if (switching) emit reset();
+    else emit loaded();
+}
+
+void Discovery::updateView(bool reset) {
+    QList<int> next;
+    QSet<QString> names;
+    int matches = 0, pending = 0, errors = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto item = rows.at(i).toMap();
+        const auto name = item.value("repo").toString().section('/',0,0);
+        names.insert(name);
+        if (!author.isEmpty() && author.compare(name, Qt::CaseInsensitive)) continue;
+        ++matches;
+        const bool marked = !item.value("marker").toString().isEmpty();
+        const bool checked = item.value("checked").toBool();
+        const bool error = item.value("failed").toBool();
+        pending += !checked && !marked && !error;
+        errors += error;
+        if (!policy || (policy == 1 ? marked : checked && !marked)) next << i;
+    }
+
+    // Pages append to the source. README completions can insert matches between
+    // existing cards. Neither operation should reset GridView or stop a flick.
+    if (!reset) {
+        int pos = 0;
+        for (int i = 0; i < positions.size(); ++i) {
+            while (pos < next.size() && next.at(pos) < positions.at(i)) ++pos;
+            if (pos == next.size() || next.at(pos) != positions.at(i) ||
+                shown.at(i).toMap().value("repo") != rows.at(positions.at(i)).toMap().value("repo")) {
+                reset = true;
+                break;
+            }
+        }
+    }
+    if (reset) {
+        beginResetModel();
+        positions = next;
+        shown.clear();
+        for (int i : std::as_const(positions)) shown << rows.at(i);
+        endResetModel();
+    } else {
+        for (int i = 0; i < next.size();) {
+            if (i < positions.size() && next.at(i) == positions.at(i)) {
+                const auto &row = rows.at(next.at(i));
+                if (shown.at(i) != row) {
+                    shown[i] = row;
+                    emit dataChanged(index(i), index(i), {Qt::UserRole});
+                }
+                ++i;
+                continue;
+            }
+            int end = i + 1;
+            while (end < next.size() && (i == positions.size() || next.at(end) != positions.at(i))) ++end;
+            beginInsertRows({},i,end-1);
+            for (; i < end; ++i) {
+                positions.insert(i,next.at(i));
+                shown.insert(i,rows.at(next.at(i)));
+            }
+            endInsertRows();
+        }
+    }
+    if (matches != scoped || pending != unchecked || errors != failed || total != rows.size()) {
+        scoped = matches;
+        unchecked = pending;
+        failed = errors;
+        total = rows.size();
+        emit countsChanged();
+    }
+    if (names.size() != owners.size() || reset ||
+        !std::all_of(owners.cbegin(),owners.cend(),[&](const QString &s){ return names.contains(s); })) {
+        owners = names.values();
+        owners.sort(Qt::CaseInsensitive);
+        emit authorsChanged();
+    }
+}
+
 void Discovery::loadPicks(bool directories) {
     QFile file(images ? ":/resources/image-recommendations.json" : ":/resources/language-recommendations.json");
     if (!file.open(QIODevice::ReadOnly)) return;
@@ -28,6 +128,7 @@ void Discovery::saveRows() {
 }
 
 void Discovery::leave() {
+    rankings[latest].remaining = 0;
     versions.clearQueue();
     saveRows();
     active = false;
@@ -40,6 +141,7 @@ void Discovery::ensure() {
 
 void Discovery::selectOrder(bool recent) {
     if (active && started && latest == recent) return;
+    rankings[latest].remaining = 0;
     const bool entering = !active || !started;
     saveRows();
     cards.stop();
@@ -48,15 +150,15 @@ void Discovery::selectOrder(bool recent) {
     const auto &rank = rankings[latest];
     rows = rank.items;
     emit changed();
-    emit reset();
+    publish(true);
     if (!rank.ready && !rank.pending && rank.error.isEmpty()) fetch(true);
     else if (rank.ready) emit loaded();
-    if (entering) {
-        versions.prime(picks);
+    if (entering) versions.prime(picks);
+    if (rank.ready) {
         // Searching clears the prefetch queue. Resume any unfinished ranking entries
         // without treating an older cached ranking as a new revision announcement.
-        for (int i = qMin(24, int(rows.size())) - 1; i >= 0; --i)
-            versions.warm(rows.at(i).toMap().value("repo").toString());
+        for (int i = qMin(24, int(shown.size())) - 1; i >= 0; --i)
+            versions.warm(shown.at(i).toMap().value("repo").toString());
     }
 }
 
@@ -64,9 +166,26 @@ void Discovery::refresh() {
     if (active && !loading()) fetch(true);
 }
 
-void Discovery::next() {
-    if (active && !loading() && (more() || !error().isEmpty()))
-        fetch(!error().isEmpty() && rankings[latest].replace);
+void Discovery::cancelPaging() {
+    auto &rank = rankings[latest];
+    rank.remaining = 0;
+    if (!active || rank.replace || !rank.pending || publishing) return;
+    auto *reply = std::exchange(rank.pending, nullptr);
+    reply->disconnect(this);
+    reply->abort();
+    reply->deleteLater();
+    emit changed();
+}
+
+void Discovery::next(int screenSize) {
+    if (!active || loading() || (!more() && error().isEmpty())) return;
+    auto &rank = rankings[latest];
+    const bool replace = !error().isEmpty() && rank.replace;
+    // Bound sparse-filter scans, even if the upstream keeps advertising cursors.
+    rank.target = (policy || !author.isEmpty()) ? qMax(1, screenSize) : 24;
+    rank.remaining = replace ? 0 : (policy == 1 && author.isEmpty() ? 11 : 4);
+    rank.startRow = rows.size();
+    fetch(replace);
 }
 
 void Discovery::fetch(bool replace) {
@@ -77,7 +196,9 @@ void Discovery::fetch(bool replace) {
     query.addQueryItem("filter", images ? "text-to-image" : "gguf");
     query.addQueryItem("sort", latest ? "lastModified" : "downloads");
     query.addQueryItem("direction", "-1");
-    query.addQueryItem("limit", "24");
+    // Marked models are sparse. Batch metadata reads, keeping initial loads small.
+    const bool sparse = !replace && policy == 1 && author.isEmpty();
+    query.addQueryItem("limit", sparse ? "96" : "24");
     for (const auto *field : {"sha", "downloads", "tags", "lastModified"})
         query.addQueryItem("expand[]", field);
     if (!replace) query.addQueryItem("cursor", rank.cursor);
@@ -91,10 +212,11 @@ void Discovery::fetch(bool replace) {
         // A background response can fill its own cache, never the other tab or a search.
         auto &rank = rankings[recent];
         const bool visible = active && recent == latest;
-        auto *reply = std::exchange(rank.pending, nullptr);
+        auto *reply = rank.pending;
         reply->deleteLater();
         const auto data = QJsonDocument::fromJson(reply->readAll());
         if (reply->error() || !data.isArray()) {
+            rank.pending = nullptr;
             rank.error = replace && rank.ready ? "刷新失败，已保留原列表" : "暂时无法加载，检查网络后重试";
             if (visible) emit changed();
             return;
@@ -113,7 +235,6 @@ void Discovery::fetch(bool replace) {
             rank.ready = true;
         } else if (visible) {
             saveRows();
-            emit appending();
         }
         rank.visited.insert(rank.cursor);
         rank.cursor = rank.visited.contains(token) || data.array().isEmpty() ? QString() : token;
@@ -141,11 +262,34 @@ void Discovery::fetch(bool replace) {
             page << item;
         }
         rank.items += page;
-        if (active) versions.prime(page);
-        if (!visible) return;
+        if (!visible) {
+            rank.pending = nullptr;
+            return;
+        }
         rows = rank.items;
+        // Observe revisions for every repository, but avoid fetching large
+        // manifests for hundreds of filtered-out candidates during one click.
+        const int first = rows.size() - page.size();
+        for (const auto &v : std::as_const(page)) {
+            const auto item = v.toMap();
+            versions.observe(item.value("repo").toString(), item.value("cardRevision").toString());
+        }
+        publish(false);
+        rank.pending = nullptr;
+        if (!active || latest != recent) return;
+        const auto begin = std::lower_bound(positions.cbegin(), positions.cend(), first);
+        versions.prime(shown.mid(begin - positions.cbegin()));
+        // Count new visible matches only. Earlier README results may have
+        // arrived during the request and must not consume this page budget.
+        const auto firstNew = std::lower_bound(positions.cbegin(), positions.cend(), rank.startRow);
+        if (!replace && rank.remaining > 0 && rows.size() - rank.startRow < 288 &&
+            positions.cend() - firstNew < rank.target && more()) {
+            --rank.remaining;
+            fetch(false);
+            return;
+        }
+        rank.remaining = 0;
         emit changed();
-        emit loaded();
     });
     emit changed();
 }

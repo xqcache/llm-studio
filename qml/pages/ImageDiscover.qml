@@ -19,12 +19,12 @@ ColumnLayout {
         term.clear();
         service.feed.selectOrder(false);
     }
-    readonly property var authors: ["全部作者"].concat(Array.from(new Set(service.results.map(m => m.repo.split("/")[0]))).sort())
+    readonly property var authors: ["全部作者"].concat(Array.from(service.feed.authors))
     readonly property string filterAuthor: win.imageOwner
     readonly property bool markedOnly: policy.currentIndex === 1
-    readonly property var scoped: service.results.filter(m => !filterAuthor || m.repo.split("/")[0] === filterAuthor)
-    readonly property int pending: scoped.filter(m => !m.marker && !m.checked && !m.failed).length
-    readonly property int failed: scoped.filter(m => m.failed).length
+    readonly property int scopedCount: service.feed.scopedCount
+    readonly property int pending: service.feed.uncheckedCount
+    readonly property int failed: service.feed.failedCount
     function updateCards() {
         if (markedOnly)
             service.checkCards(filterAuthor);
@@ -121,7 +121,7 @@ ColumnLayout {
             font.pixelSize: 13
             elide: Text.ElideRight
             text: discover.service.queryStatus || (discover.markedOnly
-                ? "匹配 " + grid.count + " / " + discover.scoped.length
+                ? "匹配 " + grid.count + " / " + discover.scopedCount
                     + (discover.pending ? "  ·  待查 " + discover.pending : "")
                     + (discover.failed ? "  ·  失败 " + discover.failed : "")
                 : (discover.recommended ? "" : "HF Mirror  ·  ") + grid.count + " 个仓库")
@@ -161,12 +161,15 @@ ColumnLayout {
         objectName: "imageResults"
         enabled: !discover.service.searching
         opacity: enabled ? 1 : 0.56
-        model: discover.scoped.filter(m => !discover.markedOnly || !!m.marker)
+        owner: discover.filterAuthor
+        policyMode: discover.markedOnly ? 1 : 0
         delegate: Item {
             id: entry
-            required property var modelData
+            required property var record
+            readonly property var modelData: record
             required property int index
             Component.onCompleted: discover.service.feed.warmVersion(entry.repo)
+            GridView.onReused: discover.service.feed.warmVersion(entry.repo)
             readonly property string repo: modelData.repo
             readonly property bool local: discover.service.files.some(f => f.startsWith("models/images/" + repo + "/"))
             width: grid.cellWidth
@@ -248,10 +251,10 @@ ColumnLayout {
             }
             PanelTitle {
                 Layout.alignment: Qt.AlignHCenter
-                text: discover.service.queryStatus || (discover.markedOnly && discover.scoped.length ? "当前未找到标注无审查的模型" : "查找图片生成模型")
+                text: discover.service.queryStatus || (discover.markedOnly && discover.scopedCount ? "当前未找到标注无审查的模型" : "查找图片生成模型")
             }
             LabelText {
-                text: discover.markedOnly && discover.scoped.length
+                text: discover.markedOnly && discover.scopedCount
                     ? (discover.pending || discover.failed ? "可恢复已停止的核对，或重试失败项。" : "切回「全部模型」查看其他结果。")
                     : "按名称搜索，或输入作者/仓库直接查看版本。"
                 color: win.colors.muted

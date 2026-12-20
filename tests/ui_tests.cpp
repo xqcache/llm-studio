@@ -1650,6 +1650,59 @@ class StudioUi : public QObject {
         QCOMPARE(manifests, 5);
         QVERIFY(!lib.waiting);
     }
+    void discoveryScrolling() {
+        for (bool images : {false, true}) {
+            TestWindow view;
+            auto *w = view.window();
+            QVERIFY(w);
+            w->resize(1060, 710);
+            auto *catalog = images ? static_cast<QObject *>(&view.studio.images) : &view.library;
+            auto *feed = static_cast<Discovery *>(catalog->property("feed").value<QObject *>());
+            List models;
+            for (int i = 0; i < 240; ++i)
+                models << Map{{"repo",QString("demo/model%1-GGUF").arg(i)},{"kind","GGUF"},{"downloads",i},
+                              {"marker",i % 2 ? "uncensored" : ""},{"checked",true}};
+            catalog->setProperty("results", models.mid(0, 2));
+            feed->rankings[0].cursor = "more";
+            w->setProperty("imageMode", images);
+            w->setProperty("page", 4);
+            const auto name = images ? "imageResults" : "discoveryResults";
+            QTRY_VERIFY(w->findChild<QQuickItem *>(name));
+            auto *grid = w->findChild<QQuickItem *>(name);
+            QTRY_COMPARE(grid->property("count").toInt(), 2);
+            w->setProperty(images ? "imagePolicy" : "languagePolicy", 1);
+            QTRY_COMPARE(grid->property("count").toInt(), 1);
+            QTest::qWait(50);
+            QVERIFY(!feed->loading() && feed->error().isEmpty());
+            auto *more = findVisual(w->contentItem(), "loadMoreModels");
+            QVERIFY(more && more->isVisible());
+            QSignalSpy clicks(more, SIGNAL(clicked()));
+            QTest::mouseClick(w, Qt::LeftButton, {}, more->mapToScene(more->boundingRect().center()).toPoint());
+            QCOMPARE(clicks.size(), 1);
+            QCOMPARE(feed->rankings[0].target, 2 * qCeil(grid->height() / grid->property("cellHeight").toReal()));
+            // The offline endpoint can finish before mouseClick returns.
+            QTRY_VERIFY(!feed->loading());
+            QVERIFY(feed->more() && !feed->error().isEmpty());
+            catalog->setProperty("results", models);
+            QTRY_COMPARE(grid->property("count").toInt(), 120);
+            QTest::qWait(50);
+            grid->setProperty("contentY", 500.);
+            QSignalSpy reset(feed, &QAbstractItemModel::modelReset);
+            QSignalSpy added(feed, &QAbstractItemModel::rowsInserted);
+            QVERIFY(QMetaObject::invokeMethod(grid, "flick", Q_ARG(double, 0.), Q_ARG(double, -1800.)));
+            QVERIFY(grid->property("flicking").toBool());
+            // A delayed README match and an appended page arrive during the same flick.
+            models[40] = Map{{"repo","demo/model40-GGUF"},{"kind","GGUF"},{"marker","uncensored"},{"downloads",40}};
+            for (int i = 240; i < 264; ++i)
+                models << Map{{"repo",QString("demo/model%1-GGUF").arg(i)},{"kind","GGUF"},{"downloads",i},{"marker","uncensored"}};
+            catalog->setProperty("results", models);
+            QCOMPARE(grid->property("count").toInt(), 145);
+            QCOMPARE(reset.size(), 0);
+            QCOMPARE(added.size(), 2);
+            QVERIFY(grid->property("flicking").toBool());
+            QTRY_VERIFY(grid->property("contentY").toReal() > 500);
+        }
+    }
     void pictureRecommendations() {
         for (bool images : {true, false}) {
             TestWindow view;
@@ -1715,7 +1768,6 @@ class StudioUi : public QObject {
                 view.studio.setViewOption("appearance", "system");
             }
             grid->setProperty("contentY", 340);
-            emit feed->appending();
             popular << Map{{"repo","Someone/New-Model"},{"kind","GGUF"},{"downloads",12}};
             catalog->setProperty("results",popular);
             emit feed->loaded();

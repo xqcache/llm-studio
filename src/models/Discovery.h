@@ -3,8 +3,13 @@
 #include "VersionCache.h"
 
 // A session-local feed. Repository inspection and downloads stay in the respective catalog.
-class Discovery final : public QObject {
+class Discovery final : public QAbstractListModel {
     Q_OBJECT
+    Q_PROPERTY(QStringList authors READ authors NOTIFY authorsChanged)
+    Q_PROPERTY(int scopedCount READ scopedCount NOTIFY countsChanged)
+    Q_PROPERTY(int uncheckedCount READ uncheckedCount NOTIFY countsChanged)
+    Q_PROPERTY(int failedCount READ failedCount NOTIFY countsChanged)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
     Q_PROPERTY(QVariantList picks MEMBER picks CONSTANT)
     Q_PROPERTY(bool active MEMBER active NOTIFY changed)
     Q_PROPERTY(bool latest MEMBER latest NOTIFY changed)
@@ -15,6 +20,17 @@ class Discovery final : public QObject {
     Q_PROPERTY(bool refreshing READ refreshing NOTIFY changed)
   public:
     Discovery(bool images, QVariantList &rows, ModelCards &cards);
+    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : shown.size(); }
+    QHash<int,QByteArray> roleNames() const override { return {{Qt::UserRole, "record"}}; }
+    QVariant data(const QModelIndex &index, int role) const override;
+    QStringList authors() const { return owners; }
+    int scopedCount() const { return scoped; }
+    int totalCount() const { return total; }
+    int uncheckedCount() const { return unchecked; }
+    int failedCount() const { return failed; }
+    Q_INVOKABLE QVariantList candidates() const { return shown; }
+    Q_INVOKABLE void setFilter(QString owner, int policy);
+    void syncResults();
     VersionCache versions;
     Q_INVOKABLE void warmVersion(const QString &repo) { versions.warm(repo); }
     void loadPicks(bool directories = false);
@@ -28,12 +44,14 @@ class Discovery final : public QObject {
     Q_INVOKABLE void ensure();
     Q_INVOKABLE void selectOrder(bool recent);
     Q_INVOKABLE void refresh();
-    Q_INVOKABLE void next();
+    Q_INVOKABLE void next(int screenSize = 24);
+    void cancelPaging();
 
   signals:
     void changed();
+    void authorsChanged();
+    void countsChanged();
     void reset();
-    void appending();
     void loaded();
 
   private:
@@ -44,10 +62,19 @@ class Discovery final : public QObject {
     QVariantList &rows;
     QVariantList picks;
     ModelCards &cards;
+    QString author;
+    int policy = 0, total = 0, scoped = 0, unchecked = 0, failed = 0;
+    QStringList owners;
+    QVariantList shown;
+    QList<int> positions;
+    void updateView(bool reset);
+    void publish(bool switching);
+    bool publishing = false;
     struct Ranking {
         QVariantList items;
         QString cursor, error;
         QSet<QString> visited;
+        int remaining = 0, startRow = 0, target = 24;
         QTime updated;
         bool ready = false, replace = true;
         QNetworkReply *pending = nullptr;

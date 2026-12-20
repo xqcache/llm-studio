@@ -119,6 +119,7 @@ Map Pictures::describe(QString file) const {
             {"format", label.isEmpty() ? (info.isDir() ? QString("目录") : info.suffix().toUpper()) : label}};
 }
 void Pictures::stopCards() {
+    discovery.cancelPaging();
     if (!cards.busy()) return;
     cards.stop();
     emit found();
@@ -126,7 +127,6 @@ void Pictures::stopCards() {
 }
 void Pictures::checkCards(QString owner, bool retry) {
     if (searching) return;
-    stopCards();
     cards.start(results, owner, retry, [this] {
         emit found();
         emit cardProgress();

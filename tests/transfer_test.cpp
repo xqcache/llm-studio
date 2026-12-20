@@ -83,6 +83,69 @@ class DownloadTest : public QObject {
         QVERIFY(!feed.loading());
         QCOMPARE(rows.first().toMap()["repo"].toString(), "demo/recent-GGUF");
     }
+    void filteredPages() {
+        for (bool images : {false, true}) {
+            QTcpServer server;
+            QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+            List rows;
+            ModelCards cards;
+            Discovery feed(images, rows, cards);
+            feed.endpoint = QString("http://127.0.0.1:%1/api/models").arg(server.serverPort());
+            feed.network.setProxy(QNetworkProxy::NoProxy);
+            int requests = 0;
+            connect(&server, &QTcpServer::newConnection, &server, [&] {
+                while (server.hasPendingConnections()) {
+                    auto *s = server.nextPendingConnection();
+                    connect(s, &QTcpSocket::readyRead, s, [&, s] {
+                        if (!s->canReadLine() || s->property("handled").toBool()) return;
+                        s->setProperty("handled", true);
+                        const auto line = s->readLine();
+                        s->readAll();
+                        if (requests) QVERIFY(line.contains("cursor=" + QByteArray::number(requests)));
+                        ++requests;
+                        // One match per page. Page three repeats the previous page.
+                        const int page = requests == 3 ? 2 : requests;
+                        QJsonArray models;
+                        for (int i = 0; i < 24; ++i)
+                            models.append(QJsonObject{{"id", QString("demo/m%1-%2-GGUF").arg(page).arg(i)
+                                + (i ? "" : "-uncensored")}});
+                        auto body = QJsonDocument(models).toJson();
+                        s->write("HTTP/1.1 200 OK\r\nConnection: close\r\nLink: <https://example.org/?cursor="
+                                 + QByteArray::number(requests) + ">; rel=next\r\nContent-Length: "
+                                 + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                        s->disconnectFromHost();
+                    });
+                }
+            });
+            feed.ensure();
+            QTRY_VERIFY(!feed.loading());
+            feed.setFilter({}, 1);
+            QCOMPARE(feed.rowCount(), 1);
+            QVERIFY(!feed.loading());
+            QCOMPARE(requests, 1);
+            QSignalSpy reset(&feed, &QAbstractItemModel::modelReset);
+            QSignalSpy inserted(&feed, &QAbstractItemModel::rowsInserted);
+            feed.next(8);
+            feed.next(8);
+            QTRY_VERIFY(!feed.loading());
+            QCOMPARE(requests, 10);
+            QCOMPARE(feed.rowCount(), 9);
+            QCOMPARE(feed.totalCount(), 216);
+            QCOMPARE(inserted.size(), 8);
+            QCOMPARE(reset.size(), 0);
+            QVERIFY(feed.more());
+            feed.setFilter("absent", 1);
+            feed.next(8);
+            QTRY_VERIFY(!feed.loading());
+            QCOMPARE(requests, 15);
+            QCOMPARE(feed.rowCount(), 0);
+            QVERIFY(feed.more());
+            feed.next(8);
+            QVERIFY(feed.loading());
+            feed.setFilter({}, 0);
+            QVERIFY(!feed.loading() && feed.more() && feed.error().isEmpty());
+        }
+    }
     void entireModelCardSearch() {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));
@@ -114,7 +177,14 @@ class DownloadTest : public QObject {
             }
         });
         bool paused = false;
-        cards.start(results, "demo", false, [&] { paused |= cards.coolingDown(); });
+        const auto notify = [&] { paused |= cards.coolingDown(); };
+        const auto tail = results.mid(7);
+        results.resize(7);
+        cards.start(results, "demo", false, notify);
+        const auto jobs = cards.jobs;
+        results += tail;
+        cards.start(results, "demo", false, notify);
+        QVERIFY(!jobs.isEmpty() && jobs == cards.jobs);
         QTRY_VERIFY_WITH_TIMEOUT(!cards.busy(), 10000);
         QVERIFY(paused);
         QCOMPARE(requests.size(), 55);

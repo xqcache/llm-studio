@@ -6,6 +6,21 @@ GridView {
     id: grid
     required property var feed
     required property bool filtered
+    required property string owner
+    required property int policyMode
+    property bool initialized: false
+    model: feed
+    reuseItems: true
+    cacheBuffer: cellHeight * 2
+    function updateFilter() {
+        if (!initialized) return
+        retry.stop()
+        feed.setFilter(owner, policyMode)
+        recentOffset = downloadsOffset = 0
+        positionViewAtBeginning()
+    }
+    onOwnerChanged: updateFilter()
+    onPolicyModeChanged: updateFilter()
     property bool expanded: false
     property var featuredModels: filtered ? [] : feed.picks
     property real savedOffset: -1
@@ -32,7 +47,7 @@ GridView {
     }
     function compare() {
         if (!enabled) return
-        const candidates = Array.from(feed.active ? featuredModels : []).concat(Array.from(model))
+        const candidates = Array.from(feed.active ? featuredModels : []).concat(Array.from(feed.candidates()))
         if (!candidates.length && !feed.loading) {
             win.msg("当前筛选没有可比较的模型")
             return
@@ -60,6 +75,8 @@ GridView {
     ScrollBar.vertical: ScrollBar { id: bar }
 
     Component.onCompleted: {
+        initialized = true
+        updateFilter()
         feed.ensure()
         Qt.callLater(positionViewAtBeginning)
     }
@@ -74,28 +91,26 @@ GridView {
         feed.selectOrder(recent)
         switching = false
     }
+    function requestPage() {
+        const columns = Math.max(1, Math.floor(width / cellWidth))
+        feed.next(Math.max(1, Math.ceil(height / cellHeight)) * columns)
+    }
     function loadNearEnd() {
-        if (!switching && feed.active && feed.more && !feed.loading && !feed.error &&
+        if (!switching && contentHeight > height && feed.active && feed.more && !feed.loading && !feed.error &&
                 contentY + height >= originY + contentHeight - cellHeight)
-            feed.next()
+            requestPage()
     }
     onContentYChanged: if (moving || bar.pressed) loadNearEnd()
     onMovementEnded: loadNearEnd()
-    onFilteredChanged: {
-        retry.stop()
-        recentOffset = downloadsOffset = 0
-        Qt.callLater(positionViewAtBeginning)
-    }
     Connections {
         target: grid.feed
         function onReset() {
             grid.savedOffset = grid.switching ? (grid.feed.latest ? grid.recentOffset : grid.downloadsOffset) : -1
             grid.positionViewAtBeginning()
         }
-        function onAppending() {
-            grid.savedOffset = Math.max(0, grid.contentY - grid.originY)
-        }
         function onLoaded() {
+            // Incremental inserts keep both the viewport and flick velocity.
+            if (grid.savedOffset < 0) return
             const y = grid.savedOffset
             grid.savedOffset = -1
             grid.forceLayout()
@@ -225,7 +240,8 @@ GridView {
                     Layout.fillWidth: true
                     font.pixelSize: 13
                     color: win.colors.muted
-                    text: "Hugging Face" + (grid.feed.updated ? "  ·  " + grid.feed.updated + " 更新" : "")
+                    text: (grid.filtered ? "匹配 " + grid.count + " / 已加载 " + grid.feed.totalCount :
+                           "已加载 " + grid.count + " 个模型") + (grid.feed.updated ? "  ·  " + grid.feed.updated + " 更新" : "")
                 }
                 LabelText {
                     visible: grid.count > 0 && !!grid.feed.error
@@ -270,7 +286,7 @@ GridView {
             text: grid.feed.error ? "重试" : "加载更多"
             objectName: "loadMoreModels"
             kind: "link"
-            onClicked: grid.feed.next()
+            onClicked: grid.requestPage()
         }
         Item { Layout.fillWidth: true }
     }

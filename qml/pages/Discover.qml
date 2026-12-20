@@ -9,11 +9,11 @@ ColumnLayout {
     function matchAI() { results.matchAI() }
     id: browse
     spacing: win.gap
-    readonly property var authors: ["全部作者"].concat(Array.from(new Set(library.results.map(r => r.repo.split("/")[0]))).sort((a,b) => a.localeCompare(b)))
+    readonly property var authors: ["全部作者"].concat(Array.from(library.feed.authors))
     readonly property string owner: author.text.trim().toLowerCase()
-    readonly property var scoped: library.results.filter(r => !owner || r.repo.split("/")[0].toLowerCase() === owner)
-    readonly property int pending: scoped.filter(r => !r.marker && !r.checked && !r.failed).length
-    readonly property int failed: scoped.filter(r => !!r.failed).length
+    readonly property int scopedCount: library.feed.scopedCount
+    readonly property int pending: library.feed.uncheckedCount
+    readonly property int failed: library.feed.failedCount
     Timer {
         id: authorDelay
         interval: 350
@@ -116,7 +116,7 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         LabelText {
             visible: browse.filtered
-            text: "匹配 " + results.count + " / " + browse.scoped.length +
+            text: "匹配 " + results.count + " / " + browse.scopedCount +
                   (policy.currentIndex && browse.pending ? " · 待查 " + browse.pending : "") +
                   (policy.currentIndex && browse.failed ? " · 失败 " + browse.failed : "")
             color: win.colors.accent
@@ -180,13 +180,15 @@ ColumnLayout {
         enabled: !library.busy
         opacity: library.busy ? 0.55 : 1
         objectName: "discoveryResults"
-        model: browse.scoped.filter(r => policy.currentIndex === 0 ||
-            (policy.currentIndex === 1 ? !!r.marker : !!r.checked && !r.marker))
+        owner: browse.owner
+        policyMode: policy.currentIndex
         delegate: Item {
             id: languageRow
-            required property var modelData
+            required property var record
+            readonly property var modelData: record
             required property int index
             Component.onCompleted: library.feed.warmVersion(languageRow.modelData.repo)
+            GridView.onReused: library.feed.warmVersion(languageRow.modelData.repo)
             width: results.cellWidth
             height: results.cellHeight
             Card {

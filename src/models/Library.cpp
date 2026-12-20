@@ -92,6 +92,7 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
     previous = read("cache/metadata/results.json");
     discovery.versions.configure([](const QJsonObject &obj) { return parse(obj.toVariantMap()); });
     discovery.loadPicks();
+    connect(this, &Library::searchChanged, &discovery, &Discovery::syncResults);
     connect(&discovery, &Discovery::reset, this, [this] {
         searchTerm.clear();
         searchAuthor.clear();
@@ -232,6 +233,7 @@ void Library::cacheResults() {
 }
 
 void Library::stopCards() {
+    discovery.cancelPaging();
     if (!checkingCards()) return;
     cards.stop();
     cacheResults();
@@ -240,7 +242,6 @@ void Library::stopCards() {
 }
 
 void Library::checkCards(QString owner, bool retry) {
-    stopCards();
     if (waiting) return;
     cards.start(hits, owner, retry, [this] {
         if (!checkingCards()) cacheResults();

@@ -35,6 +35,25 @@ class NetworkChecks : public QObject {
         QVERIFY(!lib.property("busy").toBool());
         QVERIFY(!lib.transfer.busy());
     }
+    void discoverFiltered() {
+        for (bool images : {true, false}) {
+            List rows;
+            ModelCards cards;
+            Discovery feed(images, rows, cards);
+            feed.ensure();
+            QTRY_VERIFY_WITH_TIMEOUT(!feed.loading(), 25000);
+            QVERIFY2(feed.more(), qPrintable(feed.error()));
+            feed.setFilter({}, 1);
+            const int before = feed.rowCount();
+            QVERIFY(!feed.loading());
+            feed.next(8);
+            QTRY_VERIFY_WITH_TIMEOUT(!feed.loading(), 90000);
+            QVERIFY2(feed.error().isEmpty(), qPrintable(feed.error()));
+            qInfo() << (images ? "Image" : "Language") << before << "->" << feed.rowCount()
+                    << "matched in" << feed.totalCount() << "repositories";
+            QVERIFY(feed.rowCount() >= before + 8 || feed.totalCount() >= 312 || !feed.more());
+        }
+    }
     void discoverPages() {
         for (bool images : {false, true}) {
             List rows;
