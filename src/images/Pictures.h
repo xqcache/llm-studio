@@ -48,6 +48,10 @@ class Pictures final : public QObject {
     QVariantMap selectedProfile() const { return profile(settings.value("selected").toString()); }
     QString validate(QVariantMap model) const;
     QVariantList downloads() const;
+    static bool componentPath(const QString &relative);
+    static QVariantList componentSources(const QString &kind);
+    Q_INVOKABLE int prepareDependencies(QVariantMap weight);
+    Q_INVOKABLE void cancelDependencies();
     static QVariantMap componentRules(const QString &name);
     Q_INVOKABLE QVariantMap suggest(QString name, QString engine) const;
     Q_INVOKABLE void scan();
@@ -91,6 +95,7 @@ class Pictures final : public QObject {
     void cardProgress();
     void searchCompleted();
     void inspected(QString repo);
+    void dependenciesReady(int request, QVariantList parts);
     void releasesChanged();
     void message(QString text);
     void optimized(QString prompt);
@@ -105,6 +110,10 @@ class Pictures final : public QObject {
     QString queryStatus, queryTerm, inspecting;
     bool searching = false;
     int queryRevision = 0;
+    int dependencyRevision = 0;
+    List dependencyFiles;
+    QSet<QString> invalidComponents;
+    void resolveDependencies(int revision, List parts, bool editor);
     static List versionFiles(const QJsonObject &obj);
     ModelCards cards;
     Discovery discovery{true, results, cards};

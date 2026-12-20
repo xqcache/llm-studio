@@ -391,6 +391,130 @@ class StudioUi : public QObject {
         QVERIFY(!QFileInfo::exists(path("config/profiles/llama/sample.json")));
     }
 
+    void imageDependencies() {
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->resize(1060,710);
+        w->setProperty("imageMode",true);
+        w->setProperty("page",4);
+        QTRY_VERIFY(findVisual(w->contentItem(),"imageSearch"));
+        auto &pic = view.studio.images;
+        auto &cache = static_cast<Discovery *>(pic.feed())->versions.cache;
+        const QString repo = "Example/Qwen-Image-2.1-Quantized";
+        auto entry = [](QString origin,QString file,qint64 size) {
+            return Map{{"repo",origin},{"file",file},{"url","https://example.invalid/" + origin + "/" + file},
+                       {"rel","models/images/" + origin + "/0123456789ab/" + file},
+                       {"size",size},{"sha256",QString::fromLatin1(QCryptographicHash::hash(
+                           QByteArray("sample"),QCryptographicHash::Sha256).toHex())}};
+        };
+        auto main = entry(repo,"qwen-image-2.1-Q8_0.gguf",7687183136LL);
+        auto other = entry(repo,"qwen-image-2.1-Q4_0.gguf",4187593114LL);
+        auto enc = entry("Qwen/Qwen3-VL-8B-Instruct-GGUF","Qwen3VL-8B-Instruct-Q4_K_M.gguf",5027784800LL);
+        auto vae = entry("Comfy-Org/Qwen-Image-2.1","vae/qwen_image_2.1_vae_bf16.safetensors",675509688);
+        auto put = [&](const Map &m) {
+            cache.insert(m["repo"].toString(),new VersionCache::Manifest{{},List{m},{}});
+        };
+        put(enc);
+        put(vae);
+        auto *picker = w->findChild<QObject *>("imageVersions");
+        auto *prompt = w->findChild<QObject *>("imageDependencies");
+        QVERIFY(picker && prompt);
+        auto click = [&](QString name) {
+            auto *btn = findVisual(w->contentItem(),name);
+            QVERIFY(btn && btn->isEnabled() && btn->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(btn,"clicked"));
+        };
+        auto selected = [&] { return picker->property("chosen").value<QJSValue>().toVariant().toList(); };
+        pic.setProperty("candidates", List{other, main});
+        emit pic.inspected(repo);
+        click("matchImageVersion");
+        QTRY_VERIFY(prompt->property("visible").toBool());
+        QCOMPARE(selected().size(),1);
+        QCOMPARE(selected().first().toMap()["file"],main["file"]);
+        QCOMPARE(picker->property("extraBytes").toDouble(),5703294488.);
+        const auto folder = qEnvironmentVariable("STUDIO_CATALOG_SHOTS");
+        if (!folder.isEmpty()) {
+            QTest::qWait(150);
+            QVERIFY(w->grabWindow().save(folder + "/dependencies.png"));
+        }
+        click("skipDependencies");
+        QCOMPARE(selected().size(),1);
+        QVERIFY(pic.downloads().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(picker,"pick",Q_ARG(QVariant,QVariant(1))));
+        QTRY_VERIFY(prompt->property("visible").toBool());
+        click("includeDependencies");
+        QCOMPARE(selected().size(),3);
+        QCOMPARE(selected().first().toMap()["file"],other["file"]);
+        QVERIFY(pic.downloads().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(picker,"pick",Q_ARG(QVariant,QVariant(2))));
+        QVERIFY(QMetaObject::invokeMethod(picker,"pick",Q_ARG(QVariant,QVariant(0))));
+        QTest::qWait(50);
+        QVERIFY(!prompt->property("visible").toBool());
+        QVERIFY(selected().isEmpty());
+        QVERIFY(pic.suggest(repo,"mlx").isEmpty());
+        QCOMPARE(pic.suggest(repo,"sd")["kind"],"qwen21");
+        // Exercise the real resumable transfer path using small, fully staged offline fixtures.
+        QVERIFY(QDir().mkpath(path("cache/downloads")));
+        enc["size"] = vae["size"] = main["size"] = 6;
+        put(enc);
+        put(vae);
+        const List batch{main,enc,vae};
+        auto cleanup = qScopeGuard([&] {
+            for (auto v : batch) QFile::remove(path(v.toMap()["rel"].toString()));
+            pic.scan();
+        });
+        for (auto v : batch) {
+            QFile f(path("cache/downloads/" + digest("image:" + v.toMap()["url"].toString()) + ".part"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("sample"),6);
+        }
+        pic.setProperty("candidates",List{main});
+        emit pic.inspected(repo);
+        QTRY_VERIFY(prompt->property("visible").toBool());
+        click("includeDependencies");
+        QCOMPARE(selected().size(),3);
+        click("imageDownload");
+        QTRY_VERIFY(pic.downloads().isEmpty());
+        for (auto v : batch) QVERIFY(QFileInfo::exists(path(v.toMap()["rel"].toString())));
+        auto suggestion = pic.suggest(main["rel"].toString(),"sd");
+        QCOMPARE(suggestion["encoder"],enc["rel"]);
+        QCOMPARE(suggestion["vae"],vae["rel"]);
+        emit pic.inspected(repo);
+        QTRY_COMPARE(picker->property("reuseBytes").toInt(),12);
+        QCOMPARE(selected().size(),1);
+        QVERIFY(!prompt->property("visible").toBool());
+        QFile corrupt(path(enc["rel"].toString()));
+        QVERIFY(corrupt.open(QIODevice::WriteOnly));
+        QCOMPARE(corrupt.write("broken"),6);
+        corrupt.close();
+        click("matchImageVersion");
+        QTRY_VERIFY(prompt->property("visible").toBool());
+        QVERIFY(picker->property("unresolved").toBool());
+        QVERIFY(!pic.suggest(main["rel"].toString(),"sd").contains("encoder"));
+        QCOMPARE(picker->property("reuseBytes").toInt(),6);
+        QCOMPARE(selected().size(),1);
+        QVERIFY(pic.downloads().isEmpty());
+        click("skipDependencies");
+        const QString bundle = "Example/Z-Image-Turbo";
+        const auto base = entry(bundle,"model-Q5_K.gguf",1073741824);
+        const auto text = entry(bundle,"text_encoders/qwen_3_4b.safetensors",10485760);
+        const auto decoder = entry(bundle,"vae/ae.safetensors",1048576);
+        pic.setProperty("candidates",List{base,text,decoder});
+        emit pic.inspected(bundle);
+        QTRY_VERIFY(prompt->property("visible").toBool());
+        QCOMPARE(selected().size(),1);
+        QCOMPARE(picker->property("extraBytes").toInt(),11534336);
+        click("includeDependencies");
+        QCOMPARE(selected().size(),3);
+        QVERIFY(pic.downloads().isEmpty());
+        auto forged = enc;
+        forged["url"] = "https://example.invalid/not-approved";
+        pic.download({forged});
+        QVERIFY(pic.downloads().isEmpty());
+        QCOMPARE(pic.prepareDependencies(decoder),0);
+    }
+
     void catalogMatching() {
         TestWindow view;
         auto *w = view.window();

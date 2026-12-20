@@ -45,6 +45,12 @@ ColumnLayout {
         function onSearchCompleted() {
             grid.positionViewAtBeginning();
         }
+        function onDependenciesReady(request, parts) {
+            if (request !== variants.request || !variants.visible) return
+            variants.request = 0
+            variants.parts = parts.slice()
+            if (variants.pending.length || variants.unresolved) dependencies.open()
+        }
         function onInspected(repo) {
             variants.show(repo);
         }
@@ -274,10 +280,73 @@ ColumnLayout {
         function applyRecommendation() {
             if (!advice.ok) return
             filter.clear()
-            chosen = advice.files.slice()
-            const main = chosen[0].file
+            const main = advice.files[0].file
+            if (advice.directory) confirmDirectory()
+            else selectWeights(advice.files.slice(0, advice.mainCount))
             versions.currentIndex = advice.directory ? 0 : bundles.findIndex(f => f.file === main) + 1
             list.positionViewAtIndex(entries.findIndex(f => f.file === main), ListView.Contain)
+        }
+        property int request: 0
+        property var parts: []
+        property string primary: ""
+        readonly property var pending: parts.filter(p => p.entry && !p.local && !containsFile(p.entry))
+        readonly property bool unresolved: parts.some(p => !!p.error)
+        readonly property double extraBytes: pending.reduce((n,p) => n + p.entry.size, 0)
+        readonly property double reuseBytes: parts.reduce((n,p) => n + (p.local ? p.entry.size : 0), 0)
+        function containsFile(entry) {
+            return chosen.some(e => e.url === entry.url)
+        }
+        function resetParts() {
+            discover.service.cancelDependencies()
+            request = 0
+            parts = []
+            primary = ""
+        }
+        onClosed: {
+            dependencies.close()
+            resetParts()
+        }
+        function selectWeights(items) {
+            resetParts()
+            chosen = items
+            if (!items.length) versions.currentIndex = 0
+            if (items.length) {
+                request = discover.service.prepareDependencies(items[0])
+                if (request) primary = items[0].url
+            }
+        }
+        function confirmDirectory() {
+            resetParts()
+            chosen = []
+            const size = entries.reduce((n, e) => n + e.size, 0)
+            win.ask("同步选择完整目录？", "目录模型需要权重分片、文本编码器、分词器、VAE 和配置。\n" +
+                    repo + " · " + entries.length + " 个文件 · " + win.downloadSize(size) +
+                    "\n确认后可继续调整，点击「开始下载」才会下载。", "勾选完整目录",
+                    () => { if (variants.visible) variants.chosen = variants.entries.slice() })
+        }
+        function toggleFile(item, checked) {
+            if (!checked) {
+                if (item.url === primary) {
+                    versions.currentIndex = 0
+                    const extra = parts.filter(p => p.entry).map(p => p.entry.url)
+                    chosen = chosen.filter(e => !extra.includes(e.url))
+                    resetParts()
+                }
+                chosen = chosen.filter(e => e.url !== item.url)
+                return
+            }
+            if (!primary || (!request && !parts.length)) {
+                const id = discover.service.prepareDependencies(item)
+                if (id) {
+                    primary = item.url
+                    request = id
+                }
+            }
+            if (!containsFile(item)) chosen = chosen.concat([item])
+        }
+        function includeParts() {
+            chosen = chosen.concat(pending.map(p => p.entry))
+            dependencies.close()
         }
         property var entries: []
         property var chosen: []
@@ -290,21 +359,27 @@ ColumnLayout {
             entries = discover.service.candidates.slice();
             filter.clear();
             versions.currentIndex = 0;
-            chosen = directory ? entries.slice() : bundles.length === 1 ? [bundles[0]] : [];
+            resetParts()
+            chosen = []
             grid.cancelMatch()
             compared = grid.compared
             advice = studio.matchVersions(true, entries)
             open()
             if (compared) applyRecommendation()
+            else if (directory) confirmDirectory()
+            else if (bundles.length === 1) pick(1)
         }
         function pick(i) {
+            versions.currentIndex = i
             if (i === 0) {
-                chosen = directory ? entries.slice() : [];
+                if (directory) confirmDirectory()
+                else selectWeights([])
                 return;
             }
             const file = bundles[i - 1];
             const shard = file.file.match(/^(.*)-\d{5}-of-(\d{5})\./);
-            chosen = shard ? bundles.filter(f => f.file.startsWith(shard[1] + "-") && f.file.includes("-of-" + shard[2] + ".")) : [file];
+            selectWeights(shard ? bundles.filter(f => f.file.startsWith(shard[1] + "-") &&
+                          f.file.includes("-of-" + shard[2] + ".")) : [file])
         }
         contentItem: ColumnLayout {
             spacing: 12
@@ -342,11 +417,17 @@ ColumnLayout {
                 }
                 Btn {
                     text: "全选当前"
-                    onClicked: variants.chosen = variants.chosen.concat(list.model.filter(e => !variants.chosen.some(c => c.url === e.url)))
+                    onClicked: {
+                        const extra = list.model.filter(e => !variants.containsFile(e))
+                        if (extra.length === 1) variants.toggleFile(extra[0], true)
+                        else if (extra.length) win.ask("勾选当前全部文件？", "将加入 " + extra.length +
+                            " 个文件，可能包含多个量化版本及配套组件。", "全部勾选",
+                            () => variants.chosen = variants.chosen.concat(extra))
+                    }
                 }
                 Btn {
                     text: "清空"
-                    onClicked: variants.chosen = []
+                    onClicked: variants.selectWeights([])
                 }
             }
             ListView {
@@ -376,7 +457,35 @@ ColumnLayout {
                             font.pixelSize: 13
                         }
                     }
-                    onClicked: variants.chosen = checked ? variants.chosen.concat([modelData]) : variants.chosen.filter(e => e.url !== modelData.url)
+                    onClicked: variants.toggleFile(modelData, checked)
+                }
+            }
+            RowLayout {
+                visible: variants.request > 0 || variants.parts.length > 0
+                SearchStatus {
+                    running: variants.request > 0
+                    label: "正在核对依赖和本地文件…"
+                }
+                Repeater {
+                    model: variants.parts
+                    delegate: Btn {
+                        required property var modelData
+                        kind: "soft"
+                        text: modelData.title + (modelData.local ? " · 本地复用" : modelData.error ? " · 待核对" :
+                              variants.containsFile(modelData.entry) ? " · 已勾选" : " · 未勾选")
+                        glyph: modelData.entry && (modelData.local || variants.containsFile(modelData.entry)) ? "check" : ""
+                        tip: modelData.local || (modelData.entry || modelData).file
+                        onClicked: {
+                            if (modelData.error || modelData.local || !variants.containsFile(modelData.entry)) dependencies.open()
+                            else variants.toggleFile(modelData.entry, false)
+                        }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Btn {
+                    kind: "link"
+                    text: variants.request ? "跳过核对" : "查看依赖"
+                    onClicked: variants.request ? variants.resetParts() : dependencies.open()
                 }
             }
             Hint {
@@ -387,7 +496,9 @@ ColumnLayout {
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: variants.chosen.length + " 个文件 · " + win.downloadSize(variants.bytes) + " · " + discover.service.estimate(variants.bytes)
+                    text: variants.chosen.length + " 个文件 · " + win.downloadSize(variants.bytes) + " · " +
+                          (variants.pending.length || variants.unresolved ? "依赖未选全" :
+                           discover.service.estimate(variants.bytes + variants.reuseBytes))
                     font.pixelSize: 13
                 }
                 Btn {
@@ -397,11 +508,110 @@ ColumnLayout {
                 Btn {
                     text: "开始下载"
                     kind: "major"
-                    enabled: !!variants.chosen.length
+                    objectName: "imageDownload"
+                    enabled: !!variants.chosen.length && !variants.request
                     onClicked: {
                         discover.service.download(variants.chosen);
                         variants.close();
                     }
+                }
+            }
+        }
+    }
+    Popup {
+        id: dependencies
+        objectName: "imageDependencies"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(574, win.width - 80)
+        padding: 22
+        modal: true
+        focus: true
+        background: Card {}
+        Overlay.modal: Rectangle { color: win.colors.overlay }
+        contentItem: ColumnLayout {
+            spacing: 13
+            PanelTitle {
+                text: variants.pending.length ? "是否同步下载模型依赖？" : "模型依赖"
+                font.pixelSize: 18
+            }
+            LabelText {
+                Layout.fillWidth: true
+                text: "文生图需要以下组件。已校验的本地文件可以直接复用。"
+                color: win.colors.muted
+                font.pixelSize: 13
+            }
+            Repeater {
+                model: variants.parts
+                delegate: Rectangle {
+                    id: part
+                    required property var modelData
+                    readonly property var source: modelData.entry || modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 102
+                    radius: 10
+                    color: win.colors.track
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 4
+                        RowLayout {
+                            PanelTitle {
+                                Layout.fillWidth: true
+                                text: part.modelData.title
+                                font.pixelSize: 14
+                            }
+                            Pill {
+                                ink: part.modelData.error ? win.colors.warning : win.colors.accent
+                                text: part.modelData.error || (part.modelData.local ? "本地已校验" :
+                                    variants.containsFile(part.source) ? "已勾选" : win.downloadSize(part.source.size))
+                            }
+                        }
+                        LabelText {
+                            Layout.fillWidth: true
+                            text: part.source.file
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 13
+                        }
+                        LabelText {
+                            Layout.fillWidth: true
+                            text: part.modelData.local || part.source.repo
+                            elide: Text.ElideMiddle
+                            color: win.colors.muted
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+            Hint {
+                text: variants.unresolved ? "部分依赖无法核实，可重试或手动补齐。未核实的文件不会自动勾选。" :
+                      "额外下载 " + win.downloadSize(variants.extraBytes) + " · 合计 " +
+                      win.downloadSize(variants.bytes + variants.extraBytes) +
+                      "\n确认后先勾选文件，点击「开始下载」才会下载。"
+            }
+            RowLayout {
+                Btn {
+                    visible: variants.unresolved
+                    kind: "link"
+                    text: "重试"
+                    onClicked: {
+                        dependencies.close()
+                        const file = variants.entries.find(e => e.url === variants.primary)
+                        if (file) variants.request = discover.service.prepareDependencies(file)
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Btn {
+                    objectName: "skipDependencies"
+                    text: variants.pending.length ? "暂不勾选" : "关闭"
+                    onClicked: dependencies.close()
+                }
+                Btn {
+                    objectName: "includeDependencies"
+                    visible: variants.pending.length > 0
+                    text: variants.unresolved ? "勾选可用项" : "一并勾选"
+                    kind: "major"
+                    onClicked: variants.includeParts()
                 }
             }
         }

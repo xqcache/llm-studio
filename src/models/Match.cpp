@@ -194,17 +194,17 @@ Map Match::picture(const Device &d, const List &entries) {
     int high = -1;
     const auto consider = [&](const QString &label, List files, bool directory) {
         const auto rules = repoRules.isEmpty() ? Pictures::componentRules(label) : repoRules;
+        const int mainCount = files.size();
         QStringList missing;
         double reserve = 0;
         if (!directory) {
-            for (const auto &role : {"encoder", "vae"}) {
-                const auto pattern = rules.value(role).toString();
-                if (pattern.isEmpty()) continue;
+            for (const auto &source : Pictures::componentSources(rules.value("kind").toString())) {
+                const auto role = source.toMap().value("role").toString();
                 const auto options = components.value(role);
                 if (options.size() == 1) files << options.first();
                 else {
                     missing << (QString(role) == "vae" ? "VAE" : "编码器");
-                    reserve += QString(role) == "vae" ? .5 : 5.;
+                    reserve += source.toMap().value("gib").toDouble();
                 }
             }
         }
@@ -218,9 +218,9 @@ Map Match::picture(const Device &d, const List &entries) {
         high = score;
         QString why = estimate(d, size);
         if (rules.isEmpty()) why += " · 架构未知，请核对组件";
-        else if (!missing.isEmpty()) why += " · 另配" + missing.join("、");
+        else if (!missing.isEmpty()) why += " · 含" + missing.join("、") + "预估";
         best = {{"ok",true},{"score",score},{"repo",repo},{"files",files},{"label",label},
-                {"directory",directory},{"reason",why},{"sizeGiB",size}};
+                {"mainCount",mainCount},{"directory",directory},{"reason",why},{"sizeGiB",size}};
     };
     for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
         const auto &files = it.value();
@@ -241,7 +241,7 @@ Map Match::picture(const Device &d, const List &entries) {
         if (directoryParts[it.key()].size() != it.value()) incomplete = true;
     if (!incomplete && groups.isEmpty() && d.directories && folders.contains("transformer") && folders.contains("text_encoder")
         && folders.contains("tokenizer") && folders.contains("vae") &&
-        !repoRules.value("encoder").toString().isEmpty())
+        repoRules.value("directory").toBool() && !repoRules.value("encoder").toString().isEmpty())
         consider("完整目录", entries, true);
     if (!best.isEmpty()) return best;
     return unavailable(over ? "权重和组件预计超出内存预算" : incomplete ? "主模型分片不完整，请核对文件" :

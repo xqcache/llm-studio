@@ -6,13 +6,17 @@ struct Family {
     QString id, title, match, encoder, vae;
     int steps;
     double cfg;
+    bool directory = true;
 };
 const QList<Family> families = {{"turbo", "Z-Image-Turbo", "z[._ -]?image[._ -]?turbo", "qwen[_-]?3[._ -]?4b",
                                  "ae\\.safetensors|flux.*vae", 9, 1},
+                                {"qwen21", "Qwen-Image 2.1", R"(qwen[._ -]?image[._ -]?2[._]1(?!\d))",
+                                 R"(^qwen3[-_]?vl[-_]8b[-_]instruct[-_.]q4_k_m\.gguf$)",
+                                 R"(^qwen_image_2\.1_vae_bf16\.safetensors$)", 35, 6, false},
                                 {"qwen2512", "Qwen-Image 2512", "qwen[._ -]?image[._ -]?2512",
-                                 "qwen[_-]?2[._]?5.*vl.*7b", "qwen.*image.*vae", 30, 4},
+                                 "qwen[_-]?2[._]?5.*vl.*7b", R"(^qwen[._ -]?image[._ -]?vae[._-])", 30, 4},
                                 {"qwen", "Qwen-Image", "qwen[._ -]?image(?![._ -]?(edit|2\\.))",
-                                 "qwen[_-]?2[._]?5.*vl.*7b", "qwen.*image.*vae", 30, 4},
+                                 "qwen[_-]?2[._]?5.*vl.*7b", R"(^qwen[._ -]?image[._ -]?vae[._-])", 30, 4},
                                 {"checkpoint", "单文件权重 / SDXL", "sdxl|stable.diffusion", {}, {}, 25, 6},
                                 {"custom", "自定义分体权重", "^$", {}, {}, 25, 4}};
 } // namespace
@@ -26,7 +30,7 @@ List Pictures::engines() const {
 #endif
         List kinds;
         for (auto &f : families) {
-            if (mlx && f.encoder.isEmpty())
+            if (mlx && (f.encoder.isEmpty() || !f.directory))
                 continue;
             kinds << Map{{"id", f.id},
                          {"name", f.title},
@@ -65,27 +69,63 @@ QString Pictures::executable(QString engine) const {
 Map Pictures::componentRules(const QString &name) {
     for (const auto &f : families) {
         if (name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption)))
-            return {{"kind", f.id}, {"encoder", f.encoder}, {"vae", f.vae}};
+            return {{"kind", f.id}, {"encoder", f.encoder}, {"vae", f.vae}, {"directory", f.directory}};
     }
     return {};
+}
+// Explicit, version-specific component paths. Never guess by repository ordering or file size.
+List Pictures::componentSources(const QString &kind) {
+    auto source = [](QString role, QString repo, QString file, double gib) {
+        return Map{{"role",role},{"title",role == "encoder" ? "文本编码器" : "VAE"},
+                   {"repo",repo},{"file",file},{"gib",gib}};
+    };
+    if (kind == "qwen21")
+        return {source("encoder","Qwen/Qwen3-VL-8B-Instruct-GGUF","Qwen3VL-8B-Instruct-Q4_K_M.gguf",4.7),
+                source("vae","Comfy-Org/Qwen-Image-2.1","vae/qwen_image_2.1_vae_bf16.safetensors",.64)};
+    if (kind == "turbo")
+        return {source("encoder","Comfy-Org/Z-Image-Turbo","split_files/text_encoders/qwen_3_4b.safetensors",7.6),
+                source("vae","Comfy-Org/Z-Image-Turbo","split_files/vae/ae.safetensors",.32)};
+    if (kind == "qwen" || kind == "qwen2512")
+        return {source("encoder","Comfy-Org/Qwen-Image","split_files/text_encoders/qwen_2.5_vl_7b.safetensors",15.6),
+                source("vae","Comfy-Org/Qwen-Image","split_files/vae/qwen_image_vae.safetensors",.25)};
+    return {};
+}
+bool Pictures::componentPath(const QString &relative) {
+    static const QSet<QString> paths = [] {
+        QSet<QString> result;
+        for (const auto &f : families) {
+            for (auto item : componentSources(f.id)) {
+                const auto spec = item.toMap();
+                result.insert(spec["repo"].toString() + "/" + spec["file"].toString());
+            }
+        }
+        return result;
+    }();
+    return relative.startsWith("models/images/") &&
+           paths.contains(relative.section('/',2,3) + "/" + relative.section('/',5));
 }
 Map Pictures::suggest(QString name, QString engine) const {
     for (const auto &f : families) {
         if (!name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption)))
             continue;
+        if (engine == "mlx" && !f.directory) return {};
         Map m{{"kind", f.id}, {"steps", f.steps}, {"cfg", f.cfg}};
         if (engine == "sd" && !f.encoder.isEmpty()) {
-            for (auto key : {"encoder", "vae"}) {
-                QStringList matches;
-                QRegularExpression pattern(key == QString("encoder") ? f.encoder : f.vae,
+            for (auto item : componentSources(f.id)) {
+                const auto source = item.toMap();
+                const auto key = source.value("role").toString();
+                QStringList matches, preferred;
+                QRegularExpression pattern(key == "encoder" ? f.encoder : f.vae,
                                            QRegularExpression::CaseInsensitiveOption);
                 for (auto v : files) {
                     const auto file = v.toString();
-                    if (QFileInfo(file).fileName().contains(pattern))
-                        matches << file;
+                    if (invalidComponents.contains(file) || !QFileInfo(file).fileName().contains(pattern)) continue;
+                    matches << file;
+                    if (file.startsWith("models/images/" + source.value("repo").toString() + "/") &&
+                        file.section('/',5) == source.value("file").toString()) preferred << file;
                 }
-                if (matches.size() == 1)
-                    m[key] = matches.first();
+                if (preferred.size() == 1) m[key] = preferred.first();
+                else if (matches.size() == 1) m[key] = matches.first();
             }
         }
         return m;

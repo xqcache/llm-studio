@@ -89,7 +89,8 @@ List Pictures::inventory() const {
         if (directory && (relative.startsWith("transformer/") || relative.startsWith("text_encoder/") ||
                           relative.startsWith("text_encoder_2/") || relative.startsWith("vae/")))
             continue;
-        const bool part = components.contains(file) || file.section('/', 3).contains(component);
+        const bool part = components.contains(file) || file.section('/', 3).contains(component) ||
+                          componentPath(file);
         list << Map{{"model", file}, {"part", part}};
     }
     return list;
@@ -182,6 +183,7 @@ void Pictures::search(QString term, QString type) {
 }
 void Pictures::inspect(QString repo, bool fresh) {
     if (!safeRepo(repo)) return;
+    cancelDependencies();
     const auto revision = ++queryRevision;
     if (fresh || !discovery.versions.contains(repo)) {
         searching = true;
@@ -226,40 +228,9 @@ void Pictures::components(QString kind, bool acceleration) {
         });
         return;
     }
-    const QMap<QString, QString> sources{{"turbo", "Comfy-Org/z_image_turbo"},
-                                         {"qwen", "Comfy-Org/Qwen-Image_ComfyUI"},
-                                         {"qwen2512", "Comfy-Org/Qwen-Image_ComfyUI"}};
-    auto repo = sources.value(kind);
-    if (repo.isEmpty())
-        return;
-    auto reply = get(net, Registry::modelEndpoint + "api/models/" + repo + "?blobs=true");
-    connect(reply, &QNetworkReply::finished, this, [this, reply, repo, kind] {
-        reply->deleteLater();
-        List options = entries(repo, QJsonDocument::fromJson(reply->readAll()).object()), chosen;
-        QString title = repo;
-        for (auto part : {"vae", "text_encoders"}) {
-            Map best;
-            for (auto entry : options) {
-                auto m = entry.toMap();
-                auto name = m.value("file").toString();
-                if (!name.startsWith("split_files/" + QString(part) + "/") ||
-                    !name.endsWith(".safetensors") || name.contains("fp8") || name.contains("fp4"))
-                    continue;
-                if (best.isEmpty() || best.value("size").toLongLong() > m["size"].toLongLong())
-                    best = m;
-            }
-            if (best.isEmpty()) {
-                emit message("未能确认完整组件，请在发现模型中手动选择");
-                return;
-            }
-            chosen << best;
-            title += "\n" + best.value("file").toString() + " · " +
-                     QLocale().formattedDataSize(best.value("size").toLongLong());
-        }
-        candidates = options;
-        emit found();
-        emit plan(chosen, title);
-    });
+    cancelDependencies();
+    auto sources = componentSources(kind);
+    if (!sources.isEmpty()) resolveDependencies(dependencyRevision, sources, true);
 }
 List Pictures::downloads() const {
     List result;
@@ -295,7 +266,7 @@ void Pictures::download(List requested) {
     List batch;
     for (auto entry : requested) {
         auto m = entry.toMap();
-        if (!candidates.contains(m) || batch.contains(m)) {
+        if ((!candidates.contains(m) && !dependencyFiles.contains(m)) || batch.contains(m)) {
             emit message("文件清单已改变，请重新选择");
             return;
         }
@@ -310,7 +281,7 @@ void Pictures::download(List requested) {
                 return;
             }
         if (QFileInfo::exists(path(rel))) {
-            if (QFileInfo(path(rel)).size() != m.value("size").toLongLong()) {
+            if (invalidComponents.contains(rel) || QFileInfo(path(rel)).size() != m.value("size").toLongLong()) {
                 emit message("存在同名文件，请先检查");
                 return;
             }
@@ -330,6 +301,7 @@ void Pictures::download(List requested) {
             if (!under(home(), rel) || !QDir().mkpath(QFileInfo(path(rel)).absolutePath()) ||
                 !QFile::rename(f["tmp"].toString(), path(rel)))
                 return "无法安装文件 " + rel;
+            invalidComponents.remove(rel);
         }
         scan();
         return {};
