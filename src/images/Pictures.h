@@ -1,5 +1,6 @@
 #pragma once
 #include "network/Transfer.h"
+#include "models/ModelCards.h"
 #include <QImage>
 
 class Pictures final : public QObject {
@@ -8,6 +9,7 @@ class Pictures final : public QObject {
     Q_PROPERTY(QVariantList profiles MEMBER profiles NOTIFY catalogChanged)
     Q_PROPERTY(QVariantList inventory READ inventory NOTIFY catalogChanged)
     Q_PROPERTY(QVariantList files MEMBER files NOTIFY catalogChanged)
+    Q_PROPERTY(bool checkingCards READ checkingCards NOTIFY cardProgress)
     Q_PROPERTY(bool searching MEMBER searching NOTIFY found)
     Q_PROPERTY(QString queryStatus MEMBER queryStatus NOTIFY found)
     Q_PROPERTY(QString queryTerm MEMBER queryTerm NOTIFY found)
@@ -43,6 +45,9 @@ class Pictures final : public QObject {
     Q_INVOKABLE QVariantMap suggest(QString name, QString engine) const;
     Q_INVOKABLE void scan();
     Q_INVOKABLE void search(QString term, QString type);
+    bool checkingCards() const { return cards.busy(); }
+    Q_INVOKABLE void checkCards(QString owner, bool retry = false);
+    Q_INVOKABLE void stopCards();
     Q_INVOKABLE void components(QString kind, bool acceleration);
     Q_INVOKABLE void inspect(QString repo);
     Q_INVOKABLE void download(QVariantList entries);
@@ -75,6 +80,8 @@ class Pictures final : public QObject {
     void historyChanged();
     void transfersChanged();
     void found();
+    void cardProgress();
+    void searchCompleted();
     void inspected(QString repo);
     void releasesChanged();
     void message(QString text);
@@ -90,6 +97,7 @@ class Pictures final : public QObject {
     QString queryStatus, queryTerm, inspecting;
     bool searching = false;
     int queryRevision = 0;
+    ModelCards cards;
     QString installation, status = "就绪", progress, token, secret;
     QNetworkAccessManager net, loopback;
     QList<Transfer *> transfers;

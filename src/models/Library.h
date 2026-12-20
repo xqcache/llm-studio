@@ -1,5 +1,6 @@
 #pragma once
 #include "network/Transfer.h"
+#include "ModelCards.h"
 class Library : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList models READ models NOTIFY changed)
@@ -39,7 +40,7 @@ class Library : public QObject {
     Q_INVOKABLE void inspect(QString repo);
     Q_INVOKABLE void checkCards(QString owner, bool retry = false);
     Q_INVOKABLE void stopCards();
-    bool checkingCards() const { return !cardJobs.isEmpty() || !cardQueue.isEmpty(); }
+    bool checkingCards() const { return cards.busy(); }
     Q_INVOKABLE void check(QString id);
     Q_INVOKABLE void verify(QString id);
     Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false);
@@ -73,12 +74,8 @@ class Library : public QObject {
     void startDraft(QVariantMap package, QVariantMap target);
     void checkFiles(QString folder, QVariantMap package, std::function<void(bool)> done);
     QString notice, searchAuthor, searchTerm;
-    static QString uncensoredMarker(QString repo, QString description);
-    void fetchCards();
     void cacheResults();
-    QNetworkAccessManager cards;
-    QSet<QNetworkReply *> cardJobs;
-    QList<int> cardQueue;
+    ModelCards cards;
     bool waiting = false;
     void note(QString s, bool pending = false);
     void get(QString url, std::function<void(QJsonDocument)> done);

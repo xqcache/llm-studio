@@ -115,7 +115,21 @@ Map Pictures::describe(QString file) const {
             {"size", size},
             {"format", label.isEmpty() ? (info.isDir() ? QString("目录") : info.suffix().toUpper()) : label}};
 }
+void Pictures::stopCards() {
+    if (!cards.busy()) return;
+    cards.stop();
+    emit cardProgress();
+}
+void Pictures::checkCards(QString owner, bool retry) {
+    if (searching) return;
+    cards.start(results, owner, retry, [this] {
+        emit found();
+        emit cardProgress();
+    });
+    emit cardProgress();
+}
 void Pictures::search(QString term, QString type) {
+    stopCards();
     queryTerm = term;
     if (safeRepo(term)) {
         inspect(term);
@@ -144,6 +158,7 @@ void Pictures::search(QString term, QString type) {
                 continue;
             auto tags = obj["tags"].toVariant().toStringList();
             results << Map{{"repo", repo},
+                           {"marker", ModelCards::marker(repo, obj["description"].toString(), tags)},
                            {"downloads", obj["downloads"].toInteger()},
                            {"kind", tags.contains("lora") ? "LoRA"
                                     : tags.contains("gguf") || repo.contains("gguf", Qt::CaseInsensitive)
@@ -158,6 +173,7 @@ void Pictures::search(QString term, QString type) {
         else if (results.isEmpty())
             queryStatus = "没有匹配结果，请尝试全部类型或输入作者/仓库";
         emit found();
+        emit searchCompleted();
     });
 }
 void Pictures::inspect(QString repo) {

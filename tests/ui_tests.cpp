@@ -262,12 +262,12 @@ class StudioUi : public QObject {
     }
 
     void discoveryFilters() {
-        QVERIFY(Library::uncensoredMarker("Uncensored/demo-GGUF","").isEmpty());
-        QVERIFY(Library::uncensoredMarker("demo/Not-Uncensored","not abliterated").isEmpty());
-        QVERIFY(Library::uncensoredMarker("demo/Unfiltered-GGUF","").isEmpty());
-        QVERIFY(!Library::uncensoredMarker("demo/Model-Ablitereted-GGUF","").isEmpty());
-        QVERIFY(!Library::uncensoredMarker("demo/Model-ABLITERATED-GGUF","").isEmpty());
-        auto description=Library::uncensoredMarker("demo/Vision-GGUF","An uncensored model.");
+        QVERIFY(ModelCards::marker("Uncensored/demo-GGUF","").isEmpty());
+        QVERIFY(ModelCards::marker("demo/Not-Uncensored","not abliterated").isEmpty());
+        QVERIFY(ModelCards::marker("demo/Unfiltered-GGUF","").isEmpty());
+        QVERIFY(!ModelCards::marker("demo/Model-Ablitereted-GGUF","").isEmpty());
+        QVERIFY(!ModelCards::marker("demo/Model-ABLITERATED-GGUF","").isEmpty());
+        auto description=ModelCards::marker("demo/Vision-GGUF","An uncensored model.");
         QVERIFY(description.startsWith("模型说明"));
         TestWindow view;
         auto *root=view.window();
@@ -1261,9 +1261,62 @@ class StudioUi : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(!pic.property("searching").toBool(), 30000);
         const auto results = pic.property("results").toList();
         QVERIFY2(!results.isEmpty(), qPrintable(pic.property("queryStatus").toString()));
-        pic.inspect(results.first().toMap()["repo"].toString());
+        const auto repo = results.first().toMap()["repo"].toString();
+        const auto author = repo.section('/', 0, 0);
+        pic.checkCards(author);
+        pic.stopCards();
+        QVERIFY(!pic.checkingCards());
+        pic.checkCards(author);
+        QTRY_VERIFY_WITH_TIMEOUT(!pic.checkingCards(), 45000);
+        auto first = pic.property("results").toList().first().toMap();
+        QVERIFY(first["checked"].toBool() || !first["marker"].toString().isEmpty());
+        pic.inspect(repo);
         QTRY_VERIFY_WITH_TIMEOUT(!pic.property("searching").toBool(), 30000);
         QVERIFY2(!pic.property("candidates").toList().isEmpty(), qPrintable(pic.property("queryStatus").toString()));
+    }
+    void pictureFilters() {
+        QVERIFY(ModelCards::marker("Uncensored/Art", "并非无审查", {"nsfw"}).isEmpty());
+        QVERIFY(ModelCards::marker("Example/Art", "not an uncensored model", {"nsfw"}).isEmpty());
+        auto tagged = ModelCards::marker("Example/Art", "", {"uncensored"});
+        QVERIFY(tagged.startsWith("仓库标签"));
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w);
+        w->resize(1060, 710);
+        auto &pic = view.studio.images;
+        List results;
+        for (const auto &repo : QStringList{"Alice/Art", "Bob/Art-uncensored", "Alice/Style", "Bob/Art"}) {
+            results << Map{{"repo", repo}, {"kind", "LoRA"}, {"downloads", 123}, {"checked", true},
+                           {"marker", repo == "Alice/Art" ? tagged : ModelCards::marker(repo, "")}};
+        }
+        pic.setProperty("results", results);
+        w->setProperty("imageMode", true);
+        w->setProperty("page", 4);
+        QTRY_VERIFY(w->findChild<QObject *>("imageResults"));
+        auto *grid = w->findChild<QObject *>("imageResults");
+        auto *filter = w->findChild<QObject *>("imageUncensoredFilter");
+        auto *author = w->findChild<QObject *>("imageAuthorFilter");
+        QVERIFY(filter && author);
+        QCOMPARE(grid->property("count").toInt(), 4);
+        filter->setProperty("currentIndex", 1);
+        QVERIFY(QMetaObject::invokeMethod(filter, "activated", Q_ARG(int, 1)));
+        QCOMPARE(grid->property("count").toInt(), 2);
+        QVERIFY(!pic.checkingCards());
+        QVERIFY(QMetaObject::invokeMethod(author, "activated", Q_ARG(int, 1)));
+        QCOMPARE(grid->property("count").toInt(), 1);
+        results[2] = Map{{"repo","Alice/Style"}, {"kind","LoRA"}, {"downloads", 123},
+                         {"marker", ModelCards::marker("Alice/Style", "无审查版本")}};
+        pic.setProperty("results", results);
+        QCOMPARE(grid->property("count").toInt(), 2);
+        auto folder = qEnvironmentVariable("STUDIO_CATALOG_SHOTS");
+        if (!folder.isEmpty()) {
+            QTest::qWait(200);
+            QVERIFY(w->grabWindow().scaledToWidth(900, Qt::SmoothTransformation).save(folder + "/filter.png"));
+        }
+        filter->setProperty("currentIndex", 0);
+        QVERIFY(QMetaObject::invokeMethod(filter, "activated", Q_ARG(int, 0)));
+        QVERIFY(QMetaObject::invokeMethod(author, "activated", Q_ARG(int, 0)));
+        QCOMPARE(grid->property("count").toInt(), 4);
     }
     void pictureCatalog() {
         TestWindow view;

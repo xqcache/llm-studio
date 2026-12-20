@@ -96,7 +96,7 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
     for (auto &entry : hits) {
         auto item = entry.toMap();
         if (!item.contains("marker")) {
-            item["marker"] = uncensoredMarker(item.value("repo").toString(), {});
+            item["marker"] = ModelCards::marker(item.value("repo").toString(), {});
             entry = item;
         }
     }
@@ -206,89 +206,26 @@ void Library::get(QString url, std::function<void(QJsonDocument)> done) {
         done(d);
     });
 }
-QString Library::uncensoredMarker(QString repo, QString description) {
-    // Ignore uploader names, negated claims and unrelated model labels.
-    static const QRegularExpression label(
-        R"((?:^|[^a-z0-9])(un[-_ ]?censored|abliterated|ablitereted|无审查|去审查)(?=$|[^a-z0-9]))",
-        QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression negative(
-        R"((?:^|[^a-z0-9])(?:not|non|no)[-_ ]+(?:(?:an?|the)[-_ ]+)?(?:un[-_ ]?censored|abliterated|ablitereted)(?=$|[^a-z0-9]))",
-        QRegularExpression::CaseInsensitiveOption);
-    auto name = repo.section('/', -1);
-    name.replace(negative, " ");
-    auto match = label.match(name);
-    if (match.hasMatch()) return "仓库名 · " + match.captured(1);
-    description.replace(negative, " ");
-    match = label.match(description);
-    return match.hasMatch() ? "模型说明 · " + match.captured(1) : QString();
-}
-
 void Library::cacheResults() {
     write("cache/metadata/results.json", {{"results",hits},{"query",searchTerm},{"author",searchAuthor}});
 }
 
 void Library::stopCards() {
-    cardQueue.clear();
-    const auto pending = std::exchange(cardJobs, {});
-    for (auto *r : pending) {
-        r->disconnect(this);
-        r->abort();
-        r->deleteLater();
-    }
-    if (!pending.isEmpty()) {
-        cacheResults();
-        emit cardProgress();
-    }
+    if (!checkingCards()) return;
+    cards.stop();
+    cacheResults();
+    emit cardProgress();
 }
 
 void Library::checkCards(QString owner, bool retry) {
     stopCards();
     if (waiting) return;
-    owner = owner.trimmed();
-    for (int i=0; i<hits.size() && cardQueue.size()<20; ++i) {
-        const auto item = hits.at(i).toMap();
-        const auto id = item.value("repo").toString();
-        if (!safeRepo(id) || (!owner.isEmpty() && id.section('/',0,0).compare(owner,Qt::CaseInsensitive)))
-            continue;
-        if (item.value("marker").toString().isEmpty() && !item.value("checked").toBool() &&
-            (retry || !item.value("failed").toBool()))
-            cardQueue.append(i);
-    }
-    if (cardQueue.isEmpty()) return;
+    cards.start(hits, owner, retry, [this] {
+        if (!checkingCards()) cacheResults();
+        emit searchChanged();
+        emit cardProgress();
+    });
     emit cardProgress();
-    fetchCards();
-}
-
-void Library::fetchCards() {
-    while (cardJobs.size()<3 && !cardQueue.isEmpty()) {
-        const int i = cardQueue.takeFirst();
-        const auto repo = hits.at(i).toMap().value("repo").toString();
-        QNetworkRequest request{QUrl(mirror + repo + "/raw/main/README.md")};
-        request.setTransferTimeout(12000);
-        auto *r = cards.get(request);
-        cardJobs.insert(r);
-        connect(r,&QNetworkReply::readyRead,r,[r] {
-            if (r->bytesAvailable()>1024*1024) r->abort();
-        });
-        connect(r,&QNetworkReply::finished,this,[this,r,i,repo] {
-            r->deleteLater();
-            cardJobs.remove(r);
-            const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            auto item = hits.at(i).toMap();
-            const bool ok = code==200 && r->error()==QNetworkReply::NoError &&
-                !r->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("text/html") &&
-                r->bytesAvailable()<=1024*1024;
-            if (ok) item["marker"] = uncensoredMarker(repo,QString::fromUtf8(r->readAll()));
-            item["checked"] = ok || code==404;
-            item["failed"] = !item["checked"].toBool();
-            hits[i] = item;
-            if (code==429 || code==403) cardQueue.clear();
-            if (!checkingCards()) cacheResults();
-            emit searchChanged();
-            emit cardProgress();
-            fetchCards();
-        });
-    }
 }
 
 void Library::search(QString query, QString author) {
@@ -318,7 +255,7 @@ void Library::search(QString query, QString author) {
                 (!id.contains("gguf", Qt::CaseInsensitive) && !tags.contains("gguf",Qt::CaseInsensitive)))
                 continue;
             hits << Map{{"repo", id}, {"downloads", o.value("downloads").toInteger()}, {"family", family(id)},
-                        {"marker", uncensoredMarker(id,o.value("description").toString())}};
+                        {"marker", ModelCards::marker(id,o.value("description").toString())}};
         }
         cacheResults();
         note(hits.isEmpty() ? QString("没有匹配的 GGUF 模型，请调整关键词或筛选条件") : QString("HF Mirror · %1 个 GGUF 仓库").arg(hits.size()));

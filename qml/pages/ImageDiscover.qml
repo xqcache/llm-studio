@@ -10,13 +10,29 @@ ColumnLayout {
     readonly property var service: win.pictures
     readonly property var authors: ["全部作者"].concat(Array.from(new Set(service.results.map(m => m.repo.split("/")[0]))).sort())
     property string filterAuthor: ""
+    readonly property bool markedOnly: policy.currentIndex === 1
+    readonly property var scoped: service.results.filter(m => !filterAuthor || m.repo.split("/")[0] === filterAuthor)
+    readonly property int pending: scoped.filter(m => !m.marker && !m.checked && !m.failed).length
+    readonly property int failed: scoped.filter(m => m.failed).length
+    function updateCards() {
+        if (markedOnly)
+            service.checkCards(filterAuthor);
+        else
+            service.stopCards();
+    }
+    Component.onDestruction: if (service) service.stopCards()
     spacing: win.gap
     function search() {
-        filterAuthor = "";
         service.search(term.text.trim(), ["image", "lora", "all"][type.currentIndex]);
     }
     Connections {
         target: discover.service
+        function onSearchCompleted() {
+            if (!discover.authors.includes(discover.filterAuthor))
+                discover.filterAuthor = "";
+            grid.positionViewAtBeginning();
+            discover.updateCards();
+        }
         function onInspected(repo) {
             variants.show(repo);
         }
@@ -31,16 +47,29 @@ ColumnLayout {
             onAccepted: discover.search()
         }
         ChoiceBox {
-            Layout.preferredWidth: 170
+            objectName: "imageAuthorFilter"
+            Layout.preferredWidth: 145
             model: discover.authors
             currentIndex: Math.max(0, discover.authors.indexOf(discover.filterAuthor))
-            onActivated: i => discover.filterAuthor = i ? model[i] : ""
+            onActivated: i => {
+                discover.filterAuthor = i ? model[i] : "";
+                discover.updateCards();
+            }
         }
         ChoiceBox {
             id: type
-            Layout.preferredWidth: 132
+            Layout.preferredWidth: 116
             model: ["图片生成", "LoRA", "全部类型"]
             onActivated: discover.search()
+        }
+        ChoiceBox {
+            id: policy
+            objectName: "imageUncensoredFilter"
+            Layout.preferredWidth: 134
+            model: ["全部模型", "标注无审查"]
+            onActivated: discover.updateCards()
+            ToolTip.visible: hovered
+            ToolTip.text: "按仓库名、标签和模型说明中的无审查关键词筛选，仅标注 NSFW 不计入"
         }
         Btn {
             text: "搜索"
@@ -53,15 +82,26 @@ ColumnLayout {
     RowLayout {
         Layout.minimumHeight: 22
         SearchStatus {
-            running: discover.service.searching
-            label: discover.service.queryStatus
+            running: discover.service.searching || discover.service.checkingCards
+            label: discover.service.searching ? discover.service.queryStatus : "正在核对模型说明…"
         }
         LabelText {
             visible: !discover.service.searching
             Layout.fillWidth: true
             color: win.colors.muted
             font.pixelSize: 13
-            text: discover.service.queryStatus || "HF Mirror  ·  " + grid.count + " 个仓库"
+            elide: Text.ElideRight
+            text: discover.service.queryStatus || (discover.markedOnly
+                ? "匹配 " + grid.count + " / " + discover.scoped.length
+                    + (discover.pending ? "  ·  待查 " + discover.pending : "")
+                    + (discover.failed ? "  ·  失败 " + discover.failed : "")
+                : "HF Mirror  ·  " + grid.count + " 个仓库")
+        }
+        Btn {
+            visible: discover.markedOnly && !discover.service.searching && (discover.pending || discover.failed || discover.service.checkingCards)
+            text: discover.service.checkingCards ? "停止核对" : discover.pending ? "继续查说明" : "重试说明"
+            kind: "link"
+            onClicked: discover.service.checkingCards ? discover.service.stopCards() : discover.service.checkCards(discover.filterAuthor, !discover.pending)
         }
         Item {
             visible: discover.service.searching
@@ -85,7 +125,7 @@ ColumnLayout {
         enabled: !discover.service.searching
         opacity: enabled ? 1 : 0.56
         ScrollBar.vertical: ScrollBar {}
-        model: discover.service.results.filter(m => !discover.filterAuthor || m.repo.split("/")[0] === discover.filterAuthor)
+        model: discover.scoped.filter(m => !discover.markedOnly || !!m.marker)
         delegate: Item {
             id: entry
             required property var modelData
@@ -144,8 +184,13 @@ ColumnLayout {
                     RowLayout {
                         LabelText {
                             Layout.fillWidth: true
-                            text: entry.local ? "查看版本与组件" : "选择权重与配套文件"
-                            color: win.colors.muted
+                            text: entry.modelData.marker ? "标注无审查 · " + entry.modelData.marker.split(" · ")[0]
+                                                        : entry.local ? "查看版本与组件" : "选择权重与配套文件"
+                            color: entry.modelData.marker ? win.colors.accent : win.colors.muted
+                            elide: Text.ElideRight
+                            HoverHandler { id: markerHover }
+                            ToolTip.visible: markerHover.hovered && !!entry.modelData.marker
+                            ToolTip.text: (entry.modelData.marker || "") + " · 未实测"
                             font.pixelSize: 12
                         }
                         Btn {
@@ -159,7 +204,7 @@ ColumnLayout {
             }
         }
         ColumnLayout {
-            visible: !grid.count && !discover.service.searching && !discover.service.queryStatus
+            visible: !grid.count && !discover.service.searching && !discover.service.checkingCards && !discover.service.queryStatus
             anchors.centerIn: parent
             spacing: 12
             Glyph {
@@ -170,10 +215,12 @@ ColumnLayout {
             }
             PanelTitle {
                 Layout.alignment: Qt.AlignHCenter
-                text: "查找图片生成模型"
+                text: discover.markedOnly && discover.scoped.length ? "当前未找到标注无审查的模型" : "查找图片生成模型"
             }
             LabelText {
-                text: "按名称搜索，或输入作者/仓库直接查看版本。"
+                text: discover.markedOnly && discover.scoped.length
+                    ? (discover.pending || discover.failed ? "部分说明尚未核对，可继续查说明或重试。" : "切回「全部模型」查看其他结果。")
+                    : "按名称搜索，或输入作者/仓库直接查看版本。"
                 color: win.colors.muted
             }
         }
