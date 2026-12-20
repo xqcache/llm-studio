@@ -1318,6 +1318,19 @@ class StudioUi : public QObject {
             QTest::qWait(200);
             QVERIFY(w->grabWindow().scaledToWidth(900, Qt::SmoothTransformation).save(folder + "/filter.png"));
         }
+        QPointer<QObject> previousGrid(grid);
+        w->setProperty("page", 3);
+        QTRY_VERIFY(w->findChild<QObject *>("imageLibrary"));
+        QTRY_VERIFY(previousGrid.isNull());
+        w->setProperty("page", 4);
+        QTRY_VERIFY(w->findChild<QObject *>("imageResults"));
+        grid = w->findChild<QObject *>("imageResults");
+        filter = w->findChild<QObject *>("imageUncensoredFilter");
+        author = w->findChild<QObject *>("imageAuthorFilter");
+        QVERIFY(filter && author);
+        QCOMPARE(filter->property("currentIndex").toInt(), 1);
+        QCOMPARE(author->property("currentIndex").toInt(), 1);
+        QCOMPARE(grid->property("count").toInt(), 2);
         filter->setProperty("currentIndex", 0);
         QVERIFY(QMetaObject::invokeMethod(filter, "activated", Q_ARG(int, 0)));
         QVERIFY(QMetaObject::invokeMethod(author, "activated", Q_ARG(int, 0)));

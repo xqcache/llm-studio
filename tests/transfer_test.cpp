@@ -5,6 +5,47 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
+    void entireModelCardSearch() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        ModelCards cards;
+        cards.endpoint = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        List results;
+        for (int i = 0; i < 55; ++i)
+            results << Map{{"repo", QString("demo/art%1").arg(i)}};
+        results << Map{{"repo", "other/art55"}};
+        QHash<QString,int> requests;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections()) {
+                auto *s = server.nextPendingConnection();
+                connect(s, &QTcpSocket::readyRead, s, [&, s] {
+                    if (!s->canReadLine()) return;
+                    auto path = QString::fromLatin1(s->readLine()).section('/', 2, 2);
+                    s->readAll();
+                    ++requests[path];
+                    QByteArray status = "200 OK";
+                    if (path == "art0" && requests[path] == 1)
+                        status = "429 Too Many Requests\r\nRetry-After: 1";
+                    if (path == "art1")
+                        status = "403 Forbidden";
+                    auto body = QByteArray(path == "art54" ? "uncensored" : "ordinary");
+                    s->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: " +
+                             QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    s->disconnectFromHost();
+                });
+            }
+        });
+        bool paused = false;
+        cards.start(results, "demo", false, [&] { paused |= cards.coolingDown(); });
+        QTRY_VERIFY_WITH_TIMEOUT(!cards.busy(), 10000);
+        QVERIFY(paused);
+        QCOMPARE(requests.size(), 55);
+        QCOMPARE(requests["art0"], 2);
+        QVERIFY(results.at(0).toMap().value("checked").toBool());
+        QVERIFY(results.at(1).toMap().value("failed").toBool());
+        QVERIFY(results.at(54).toMap().value("marker").toString().contains("uncensored"));
+        QVERIFY(!results.last().toMap().contains("checked"));
+    }
     void parallelModelCards() {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));

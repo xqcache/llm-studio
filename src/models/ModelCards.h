@@ -52,15 +52,20 @@ class ModelCards : public QObject {
     }
 
     ModelCards() {
+        cooldown.setSingleShot(true);
         refresh.setSingleShot(true);
         refresh.setInterval(100);
         connect(&refresh, &QTimer::timeout, this, [this] { notify(); });
     }
+    bool coolingDown() const { return cooldown.isActive(); }
     bool busy() const { return parsing || !jobs.isEmpty() || !queue.isEmpty(); }
     ~ModelCards() override { stop(); }
     void stop() {
         ++generation;
         parsing = 0;
+        cooldown.stop();
+        cooldown.disconnect(this);
+        retried.clear();
         refresh.stop();
         changed = {};
         queue.clear();
@@ -76,7 +81,11 @@ class ModelCards : public QObject {
         stop();
         changed = std::move(onChanged);
         owner = owner.trimmed();
-        for (int i = 0; i < items.size() && queue.size() < 20; ++i) {
+        connect(&cooldown, &QTimer::timeout, this, [this, &items] {
+            fetch(items);
+            notify();
+        });
+        for (int i = 0; i < items.size(); ++i) {
             const auto item = items.at(i).toMap();
             const auto repo = item.value("repo").toString();
             if (!Data::safeRepo(repo) || (!owner.isEmpty() && repo.section('/', 0, 0).compare(owner, Qt::CaseInsensitive)))
@@ -101,7 +110,8 @@ class ModelCards : public QObject {
     QList<int> queue;
     quint64 generation = 0;
     int parsing = 0;
-    QTimer refresh;
+    QTimer refresh, cooldown;
+    QSet<int> retried;
     std::function<void()> changed;
     void notify() {
         refresh.stop();
@@ -123,6 +133,7 @@ class ModelCards : public QObject {
         else if (!refresh.isActive()) refresh.start();
     }
     void fetch(QVariantList &items) {
+        if (cooldown.isActive()) return;
         // Bound both outstanding downloads and buffered work on the global thread pool.
         while (jobs.size() + parsing < 6 && !queue.isEmpty()) {
             const int i = queue.takeFirst();
@@ -138,7 +149,32 @@ class ModelCards : public QObject {
                 r->deleteLater();
                 jobs.remove(r);
                 const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                if (code == 429 || code == 403) queue.clear();
+                // An individual inaccessible repository must not discard the remaining search.
+                const auto delay = r->rawHeader("Retry-After");
+                if (code == 429 || (code == 403 && !delay.isEmpty())) {
+                    bool numeric = false;
+                    qint64 seconds = delay.toLongLong(&numeric);
+                    if (!numeric) {
+                        const auto date = QDateTime::fromString(QString::fromLatin1(delay), Qt::RFC2822Date);
+                        seconds = date.isValid() ? QDateTime::currentDateTimeUtc().secsTo(date) : 30;
+                    }
+                    const bool retry = !retried.contains(i);
+                    if (retry) {
+                        retried.insert(i);
+                        queue.append(i);
+                        auto item = items.at(i).toMap();
+                        item.remove("failed");
+                        items[i] = item;
+                    }
+                    if (!queue.isEmpty()) {
+                        const int wait = int(qBound(qint64(1), seconds, qint64(86400))) * 1000;
+                        cooldown.start(qMax(wait, cooldown.remainingTime()));
+                    }
+                    if (retry) {
+                        if (!refresh.isActive()) refresh.start();
+                        return;
+                    }
+                }
                 if (code != 200 || r->error() != QNetworkReply::NoError ||
                     r->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("text/html") ||
                     r->bytesAvailable() > 1024 * 1024) {

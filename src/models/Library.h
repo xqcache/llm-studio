@@ -5,6 +5,7 @@ class Library : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList models READ models NOTIFY changed)
     Q_PROPERTY(bool checkingCards READ checkingCards NOTIFY cardProgress)
+    Q_PROPERTY(bool cardsCoolingDown READ cardsCoolingDown NOTIFY cardProgress)
     Q_PROPERTY(QString searchAuthor MEMBER searchAuthor NOTIFY searchCompleted)
     Q_PROPERTY(QString searchTerm MEMBER searchTerm NOTIFY searchCompleted)
     Q_PROPERTY(QVariantList results MEMBER hits NOTIFY searchChanged)
@@ -41,6 +42,7 @@ class Library : public QObject {
     Q_INVOKABLE void checkCards(QString owner, bool retry = false);
     Q_INVOKABLE void stopCards();
     bool checkingCards() const { return cards.busy(); }
+    bool cardsCoolingDown() const { return cards.coolingDown(); }
     Q_INVOKABLE void check(QString id);
     Q_INVOKABLE void verify(QString id);
     Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false);

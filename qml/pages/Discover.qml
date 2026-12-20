@@ -11,20 +11,29 @@ ColumnLayout {
     readonly property var scoped: library.results.filter(r => !owner || r.repo.split("/")[0].toLowerCase() === owner)
     readonly property int pending: scoped.filter(r => !r.marker && !r.checked && !r.failed).length
     readonly property int failed: scoped.filter(r => !!r.failed).length
+    Timer {
+        id: authorDelay
+        interval: 350
+        onTriggered: browse.updateCards()
+    }
     function updateCards() {
+        authorDelay.stop()
         if (policy.currentIndex > 0) library.checkCards(owner)
         else library.stopCards()
     }
-    Component.onDestruction: if (library) library.stopCards()
     readonly property bool filtered: !!owner || policy.currentIndex !== 0
     function resetFilters() {
+        authorDelay.stop()
         library.stopCards()
+        win.languageOwner = ""
+        win.languagePolicy = 0
         author.clear()
         policy.currentIndex = 0
         if (library.searchAuthor)
             library.search(library.searchTerm)
     }
     function search() {
+        authorDelay.stop()
         let s = term.text.trim();
         if (/^([a-zA-Z0-9_.-]+)\/[a-zA-Z0-9_.-]+$/.test(s))
             library.inspect(s);
@@ -49,7 +58,8 @@ ColumnLayout {
             currentIndex: Math.max(0,browse.authors.indexOf(author.text))
             displayText: ""
             onActivated: index => {
-                author.text = index ? browse.authors[index] : ""
+                win.languageOwner = index ? browse.authors[index] : ""
+                author.text = win.languageOwner
                 if (!index && library.searchAuthor) library.search(library.searchTerm)
                 else browse.updateCards()
             }
@@ -59,9 +69,13 @@ ColumnLayout {
                 anchors.fill: parent
                 anchors.rightMargin: 32
                 background: null
-                text: library.searchAuthor
+                text: win.languageOwner
                 placeholderText: "输入或选择作者"
-                onTextEdited: library.stopCards()
+                onTextEdited: {
+                    win.languageOwner = text
+                    library.stopCards()
+                    if (policy.currentIndex > 0) authorDelay.restart()
+                }
                 onAccepted: browse.search()
             }
         }
@@ -71,7 +85,11 @@ ColumnLayout {
             Layout.preferredWidth: 146
             Layout.preferredHeight: 35
             model: ["全部模型","标注无审查","未标注"]
-            onActivated: browse.updateCards()
+            currentIndex: win.languagePolicy
+            onActivated: index => {
+                win.languagePolicy = index
+                browse.updateCards()
+            }
             ToolTip.visible: hovered
             ToolTip.text: "按模型名和 README 关键词筛选，未标注不代表经过审查"
         }
@@ -84,7 +102,10 @@ ColumnLayout {
         }
     }
     RowLayout {
-        SearchStatus { running: library.busy; label: library.notice }
+        SearchStatus {
+            running: library.busy || library.checkingCards
+            label: library.busy ? library.notice : library.cardsCoolingDown ? "镜像限流，等待自动重试…" : "正在核对模型说明…"
+        }
         Item { Layout.fillWidth: true }
         LabelText {
             visible: browse.filtered
@@ -96,7 +117,7 @@ ColumnLayout {
         }
         Btn {
             visible: policy.currentIndex > 0 && (browse.pending || browse.failed || library.checkingCards)
-            text: library.checkingCards ? "停止核对" : browse.pending ? "继续查说明" : "重试说明"
+            text: library.checkingCards ? "停止核对" : browse.pending ? "恢复核对" : "重试失败项"
             kind: "link"
             enabled: !library.busy
             onClicked: library.checkingCards ? library.stopCards() : library.checkCards(browse.owner,!browse.pending)
@@ -110,7 +131,7 @@ ColumnLayout {
             onClicked: browse.resetFilters()
         }
         LabelText {
-            visible: !library.busy
+            visible: !library.busy && !library.checkingCards
             Layout.maximumWidth: browse.filtered ? 170 : 420
             Layout.minimumWidth: 0
             color: win.colors.muted
@@ -230,7 +251,6 @@ ColumnLayout {
         target: library
         function onSearchCompleted() {
             results.positionViewAtBeginning()
-            browse.updateCards()
         }
         function onShowVariants() {
             variants.selectVersion(0);

@@ -9,7 +9,7 @@ ColumnLayout {
     objectName: "imageDiscover"
     readonly property var service: win.pictures
     readonly property var authors: ["全部作者"].concat(Array.from(new Set(service.results.map(m => m.repo.split("/")[0]))).sort())
-    property string filterAuthor: ""
+    readonly property string filterAuthor: win.imageOwner
     readonly property bool markedOnly: policy.currentIndex === 1
     readonly property var scoped: service.results.filter(m => !filterAuthor || m.repo.split("/")[0] === filterAuthor)
     readonly property int pending: scoped.filter(m => !m.marker && !m.checked && !m.failed).length
@@ -20,7 +20,6 @@ ColumnLayout {
         else
             service.stopCards();
     }
-    Component.onDestruction: if (service) service.stopCards()
     spacing: win.gap
     function search() {
         service.search(term.text.trim(), ["image", "lora", "all"][type.currentIndex]);
@@ -28,10 +27,7 @@ ColumnLayout {
     Connections {
         target: discover.service
         function onSearchCompleted() {
-            if (!discover.authors.includes(discover.filterAuthor))
-                discover.filterAuthor = "";
             grid.positionViewAtBeginning();
-            discover.updateCards();
         }
         function onInspected(repo) {
             variants.show(repo);
@@ -52,7 +48,7 @@ ColumnLayout {
             model: discover.authors
             currentIndex: Math.max(0, discover.authors.indexOf(discover.filterAuthor))
             onActivated: i => {
-                discover.filterAuthor = i ? model[i] : "";
+                win.imageOwner = i ? model[i] : "";
                 discover.updateCards();
             }
         }
@@ -60,14 +56,22 @@ ColumnLayout {
             id: type
             Layout.preferredWidth: 116
             model: ["图片生成", "LoRA", "全部类型"]
-            onActivated: discover.search()
+            currentIndex: win.imageType
+            onActivated: i => {
+                win.imageType = i;
+                discover.search();
+            }
         }
         ChoiceBox {
             id: policy
             objectName: "imageUncensoredFilter"
             Layout.preferredWidth: 134
             model: ["全部模型", "标注无审查"]
-            onActivated: discover.updateCards()
+            currentIndex: win.imagePolicy
+            onActivated: i => {
+                win.imagePolicy = i;
+                discover.updateCards();
+            }
             ToolTip.visible: hovered
             ToolTip.text: "按仓库名、标签和模型说明中的无审查关键词筛选，仅标注 NSFW 不计入"
         }
@@ -83,7 +87,7 @@ ColumnLayout {
         Layout.minimumHeight: 22
         SearchStatus {
             running: discover.service.searching || discover.service.checkingCards
-            label: discover.service.searching ? discover.service.queryStatus : "正在核对模型说明…"
+            label: discover.service.searching ? discover.service.queryStatus : discover.service.cardsCoolingDown ? "镜像限流，等待自动重试…" : "正在核对模型说明…"
         }
         LabelText {
             visible: !discover.service.searching
@@ -99,7 +103,7 @@ ColumnLayout {
         }
         Btn {
             visible: discover.markedOnly && !discover.service.searching && (discover.pending || discover.failed || discover.service.checkingCards)
-            text: discover.service.checkingCards ? "停止核对" : discover.pending ? "继续查说明" : "重试说明"
+            text: discover.service.checkingCards ? "停止核对" : discover.pending ? "恢复核对" : "重试失败项"
             kind: "link"
             onClicked: discover.service.checkingCards ? discover.service.stopCards() : discover.service.checkCards(discover.filterAuthor, !discover.pending)
         }
@@ -216,7 +220,7 @@ ColumnLayout {
             }
             LabelText {
                 text: discover.markedOnly && discover.scoped.length
-                    ? (discover.pending || discover.failed ? "部分说明尚未核对，可继续查说明或重试。" : "切回「全部模型」查看其他结果。")
+                    ? (discover.pending || discover.failed ? "可恢复已停止的核对，或重试失败项。" : "切回「全部模型」查看其他结果。")
                     : "按名称搜索，或输入作者/仓库直接查看版本。"
                 color: win.colors.muted
             }

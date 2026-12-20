@@ -35,6 +35,19 @@ ApplicationWindow {
     property bool showDrafts: false
     readonly property var pictures: studio.pictures
     property bool imageMode: false
+    // Discovery pages are unloaded on navigation. Keep checks and their filters alive.
+    property int languagePolicy: 0
+    property string languageOwner: library.searchAuthor
+    property int imagePolicy: 0
+    property string imageOwner: ""
+    property int imageType: 0
+    Connections {
+        target: library
+        function onSearchCompleted() {
+            win.languageOwner = library.searchAuthor
+            if (win.languagePolicy > 0) library.checkCards(win.languageOwner)
+        }
+    }
     readonly property var imageInventory: imageMode ? pictures.inventory : []
     property bool painting: false
     property var imageDraft: ({})
@@ -47,6 +60,11 @@ ApplicationWindow {
     }
     Connections {
         target: win.pictures
+        function onSearchCompleted() {
+            if (win.imageOwner && !win.pictures.results.some(m => m.repo.split("/")[0] === win.imageOwner))
+                win.imageOwner = ""
+            if (win.imagePolicy > 0) win.pictures.checkCards(win.imageOwner)
+        }
         function onMessage(text) { win.msg(text) }
         function onPlan(entries, description) {
             win.ask("确认下载组件",description,"下载",()=>win.pictures.download(entries))
