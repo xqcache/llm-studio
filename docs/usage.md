@@ -213,7 +213,7 @@ Studio 安装的推理工具统一放在工作目录的 `engines/`，下载的�
 | 路径 | 内容 |
 | --- | --- |
 | `~/LLM/llm-studio` | 源码和 `docs/prototype` 中的原始设计稿 |
-| `~/Applications/LLM Studio.app` | macOS Release 默认安装位置 |
+| `/Applications/LLM Studio.app` | macOS Release 默认安装位置 |
 | `~/LLM/engines/splash` | 引擎、自带 Python 和控制脚本 |
 | `~/LLM/models/<作者>/<仓库>/` | 模型权重、分片和视觉投影 |
 | `~/LLM/engines/llama.cpp` | macOS 和 Windows 的 llama.cpp |

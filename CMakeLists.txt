@@ -93,10 +93,7 @@ if(APPLE)
         string(TOLOWER "${CMAKE_INSTALL_CONFIG_NAME}" install_config)
         if(install_config STREQUAL "release"
            AND (app_dir STREQUAL "@studio_bin@" OR app_dir STREQUAL "/usr/local"))
-            if(NOT IS_ABSOLUTE "$ENV{HOME}")
-                message(FATAL_ERROR "Set HOME or supply an explicit install --prefix")
-            endif()
-            set(app_dir "$ENV{HOME}/Applications")
+            set(app_dir "/Applications")
         endif()
         set(deploy "@studio_deploy@")
         execute_process(COMMAND ${deploy} "$ENV{DESTDIR}${app_dir}"

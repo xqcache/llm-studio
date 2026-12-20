@@ -56,7 +56,7 @@ cd llm-studio
 cmake --workflow --preset macos-app
 ```
 
-产物为 `../build/release/LLM Studio.app`，已包含 Qt 框架、QML 模块、SQLite 驱动和能耗采集程序。此命令完成本机临时签名和验签，不会启动应用。Release 默认只将 `LLM Studio.app` 安装到当前用户的 `~/Applications/`，依赖均在应用包内。请先退出目标位置的旧版应用，再执行下面的安装命令。
+产物为 `../build/release/LLM Studio.app`，已包含 Qt 框架、QML 模块、SQLite 驱动和能耗采集程序。此命令完成本机临时签名和验签，不会启动应用。Release 默认只将 `LLM Studio.app` 安装到系统的 `/Applications/`，依赖均在应用包内。请先退出目标位置的旧版应用，再执行下面的安装命令。
 
 ```sh
 cmake --install ../build/.cmake
