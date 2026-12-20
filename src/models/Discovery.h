@@ -5,6 +5,7 @@
 // A session-local feed. Repository inspection and downloads stay in the respective catalog.
 class Discovery final : public QAbstractListModel {
     Q_OBJECT
+    Q_PROPERTY(QStringList scales READ scales NOTIFY scalesChanged)
     Q_PROPERTY(QStringList authors READ authors NOTIFY authorsChanged)
     Q_PROPERTY(int scopedCount READ scopedCount NOTIFY countsChanged)
     Q_PROPERTY(int uncheckedCount READ uncheckedCount NOTIFY countsChanged)
@@ -23,13 +24,14 @@ class Discovery final : public QAbstractListModel {
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : shown.size(); }
     QHash<int,QByteArray> roleNames() const override { return {{Qt::UserRole, "record"}}; }
     QVariant data(const QModelIndex &index, int role) const override;
+    QStringList scales() const { return availableScales; }
     QStringList authors() const { return owners; }
     int scopedCount() const { return scoped; }
     int totalCount() const { return total; }
     int uncheckedCount() const { return unchecked; }
     int failedCount() const { return failed; }
     Q_INVOKABLE QVariantList candidates() const { return shown; }
-    Q_INVOKABLE void setFilter(QString owner, int policy);
+    Q_INVOKABLE void setFilter(QString owner, int policy, QString scale = {});
     Q_INVOKABLE void setScrolling(bool moving);
     void syncResults();
     VersionCache versions;
@@ -51,6 +53,7 @@ class Discovery final : public QAbstractListModel {
   signals:
     void changed();
     void authorsChanged();
+    void scalesChanged();
     void countsChanged();
     void reset();
     void loaded();
@@ -63,7 +66,8 @@ class Discovery final : public QAbstractListModel {
     QVariantList &rows;
     QVariantList picks;
     ModelCards &cards;
-    QString author;
+    QString author, selectedScale;
+    QStringList availableScales;
     int policy = 0, total = 0, scoped = 0, unchecked = 0, failed = 0;
     QStringList owners;
     QVariantList shown;

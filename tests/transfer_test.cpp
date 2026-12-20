@@ -479,6 +479,50 @@ class DownloadTest : public QObject {
         QCOMPARE(lib.models().size(),2);
     }
 
+    void downloadedEditions() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
+        const QString repo="sample/Model-8B-GGUF";
+        QVERIFY(QDir().mkpath(path("config")));
+        QVERIFY(QDir().mkpath(path("models/"+repo)));
+        QVERIFY(write("config/settings.json",{{"models",path("models")}}));
+        List siblings;
+        for (const QString name : {"Model-Q8_0-00001-of-00002.gguf","Model-Q8_0-00002-of-00002.gguf",
+                                   "Model-MTP-Q8_0.gguf","Model-no-MTP-Q8_0.gguf"}) {
+            siblings << Map{{"rfilename",name},{"size",4},{"lfs",Map{{"sha256",digest("test")}}}};
+        }
+        Library lib;
+        lib.options=parse({{"id",repo},{"sha",QString(40,'a')},{"siblings",siblings}});
+        QCOMPARE(lib.options.size(),3);
+        const auto local=lib.options.last().toMap();
+        lib.items={local};
+        const auto parts=local.value("files").toList();
+        auto save=[](const QVariant &v) {
+            QFile f(path("models/"+v.toMap().value("path").toString()));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("test"),4);
+        };
+        save(parts.first());
+        lib.refreshVariants();
+        QCOMPARE(lib.options.last().toMap().value("localStatus").toString(),QString("分片不完整"));
+        save(parts.last());
+        lib.refreshVariants();
+        QVERIFY(lib.options.last().toMap().value("installed").toBool());
+        for (int i=0; i<2; ++i) {
+            const auto row=lib.options[i].toMap();
+            QVERIFY(!row.contains("installed"));
+            QCOMPARE(row.value("editionFlags").toStringList().contains("mtp"),i==0);
+        }
+        auto replaced=local;
+        auto changed=parts.last().toMap();
+        changed["sha256"]=digest("diff");
+        replaced["files"]=List{parts.first(),changed};
+        lib.options.last()=replaced;
+        lib.refreshVariants();
+        QVERIFY(!lib.options.last().toMap().contains("installed"));
+        QCOMPARE(lib.options.last().toMap().value("localStatus").toString(),QString("本地版本不同"));
+    }
     void downloadWhileRunning_data() {
         QTest::addColumn<QString>("repo");
         QTest::addColumn<int>("projection");
@@ -539,6 +583,17 @@ class DownloadTest : public QObject {
         for (const auto &file : files) {
             const auto rel = file.toMap().value("path").toString();
             QCOMPARE(sha(path("models/" + rel)), digest(rel.section('/', -1)));
+        }
+        QVERIFY(!lib.options.first().toMap().value("installed").toBool());
+        QVERIFY(lib.options.last().toMap().value("installed").toBool());
+        lib.install(1, false);
+        QVERIFY(!lib.transfer.busy());
+        if (projection < 0) {
+            QVERIFY(lib.options.last().toMap().value("canAddVision").toBool());
+            lib.install(1, true, 0);
+            QTRY_COMPARE_WITH_TIMEOUT(installed.count(), 2, 5000);
+            QCOMPARE(lib.find(idOf(m)).value("files").toList().size(), 2);
+            QVERIFY(!lib.options.last().toMap().value("canAddVision").toBool());
         }
         QCOMPARE(settings()["active"].toString(), "qwen4");
         QCOMPARE(read(record)["key"].toString(), "qwen4");

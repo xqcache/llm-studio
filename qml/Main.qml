@@ -36,6 +36,8 @@ ApplicationWindow {
     readonly property var pictures: studio.pictures
     property bool imageMode: false
     // Discovery pages are unloaded on navigation. Keep checks and their filters alive.
+    property string languageScale: ""
+    property string imageScale: ""
     property int languagePolicy: 0
     property string languageOwner: library.searchAuthor
     property int imagePolicy: 0

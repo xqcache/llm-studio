@@ -16,6 +16,7 @@ ColumnLayout {
         win.imageOwner = "";
         win.imageType = 0;
         win.imagePolicy = 0;
+        win.imageScale = "";
         term.clear();
         service.feed.selectOrder(false);
     }
@@ -55,6 +56,9 @@ ColumnLayout {
         function onPlan(entries, description) {
             win.ask("确认下载组件", description, "下载", () => win.pictures.download(entries))
         }
+        function onCatalogChanged() {
+            if (variants.visible) variants.refreshLocal()
+        }
         function onInspected(repo) {
             variants.show(repo);
         }
@@ -89,6 +93,11 @@ ColumnLayout {
                 discover.search();
             }
         }
+        ModelScaleFilter {
+            feed: discover.service.feed
+            selected: win.imageScale
+            onPicked: value => win.imageScale = value
+        }
         ChoiceBox {
             id: policy
             objectName: "imageUncensoredFilter"
@@ -112,7 +121,7 @@ ColumnLayout {
     }
     RowLayout {
         visible: !discover.recommended || discover.service.searching || discover.service.checkingCards ||
-                 discover.markedOnly || !!discover.filterAuthor || !!discover.service.queryStatus
+                 discover.markedOnly || !!discover.filterAuthor || !!win.imageScale || !!discover.service.queryStatus
         Layout.minimumHeight: 22
         SearchStatus {
             running: discover.service.searching || discover.service.checkingCards
@@ -142,7 +151,7 @@ ColumnLayout {
         }
         Btn {
             objectName: "returnToImageRecommendations"
-            visible: !discover.recommended || discover.markedOnly || !!discover.filterAuthor || !!discover.service.queryTerm || !!discover.service.queryStatus
+            visible: !discover.recommended || discover.markedOnly || !!discover.filterAuthor || !!win.imageScale || !!discover.service.queryTerm || !!discover.service.queryStatus
             text: discover.recommended ? "重置筛选" : "返回推荐"
             kind: "link"
             enabled: !discover.service.searching
@@ -158,8 +167,9 @@ ColumnLayout {
     DiscoveryGrid {
         id: grid
         feed: discover.service.feed
-        filtered: discover.markedOnly || !!discover.filterAuthor
-        featuredModels: feed.picks.filter(m => (!discover.markedOnly || !!m.marker) &&
+        filtered: discover.markedOnly || !!discover.filterAuthor || !!win.imageScale
+        parameterScale: win.imageScale
+        featuredModels: win.imageScale ? [] : feed.picks.filter(m => (!discover.markedOnly || !!m.marker) &&
                          (!discover.filterAuthor || m.repo.split("/")[0] === discover.filterAuthor))
         onInspect: repo => discover.service.inspect(repo)
         objectName: "imageResults"
@@ -356,6 +366,12 @@ ColumnLayout {
         }
         property var entries: []
         property var chosen: []
+        property var downloaded: new Set()
+        function refreshLocal() {
+            downloaded = new Set(Array.from(discover.service.downloadedCandidates()))
+        }
+        readonly property var missing: chosen.filter(e => !downloaded.has(e.rel))
+        readonly property bool allLocal: chosen.length > 0 && !missing.length && !request
         property string repo
         readonly property var bundles: entries.filter(e => /\.(safetensors|gguf|sft|npz)$/i.test(e.file) && !/(^|\/)(clip|tokenizer|text_encoders?|text_encoder_2|vae|transformer)\//.test(e.file))
         readonly property bool directory: entries.some(e => e.file.startsWith("transformer/")) && entries.some(e => e.file.startsWith("tokenizer/"))
@@ -363,6 +379,7 @@ ColumnLayout {
         function show(name) {
             repo = name;
             entries = discover.service.candidates.slice();
+            refreshLocal()
             filter.clear();
             versions.currentIndex = 0;
             resetParts()
@@ -413,7 +430,8 @@ ColumnLayout {
             ChoiceBox {
                 id: versions
                 Layout.fillWidth: true
-                model: [variants.directory ? "完整目录 · 含分片、编码器、VAE 与配置" : "手动选择文件"].concat(variants.bundles.map(f => f.file + " · " + win.downloadSize(f.size)))
+                model: [variants.directory ? "完整目录 · 含分片、编码器、VAE 与配置" : "手动选择文件"].concat(variants.bundles.map(f =>
+                        (variants.downloaded.has(f.rel) ? "已下载 · " : "") + f.file + " · " + win.downloadSize(f.size)))
                 onActivated: i => variants.pick(i)
             }
             RowLayout {
@@ -458,6 +476,12 @@ ColumnLayout {
                             text: file.modelData.file
                             elide: Text.ElideMiddle
                             font.pixelSize: 13
+                        }
+                        Pill {
+                            visible: variants.downloaded.has(file.modelData.rel)
+                            text: "已下载"
+                            ink: win.colors.positive
+                            color: win.colors.positiveBg
                         }
                         LabelText {
                             Layout.rightMargin: file.indicator.width + 12
@@ -510,21 +534,24 @@ ColumnLayout {
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: variants.chosen.length + " 个文件 · " + win.downloadSize(variants.bytes) + " · " +
+                    text: variants.allLocal ? "所选文件已下载，无需重复下载"
+                          : variants.missing.length < variants.chosen.length ?
+                            "仅下载缺少的 " + variants.missing.length + " 个文件 · " + win.downloadSize(variants.missing.reduce((n, e) => n + e.size, 0))
+                          : variants.chosen.length + " 个文件 · " + win.downloadSize(variants.bytes) + " · " +
                           (variants.pending.length || variants.unresolved ? "依赖未选全" :
                            discover.service.estimate(variants.bytes + variants.reuseBytes))
                     font.pixelSize: 13
                 }
-                ModelDownloadProxy { compact: true }
+                ModelDownloadProxy { compact: true; visible: !variants.allLocal }
                 Btn {
                     text: "取消"
                     onClicked: variants.close()
                 }
                 Btn {
-                    text: variants.bundledBytes ? "下载模型和组件" : "开始下载"
+                    text: variants.allLocal ? "已下载" : variants.bundledBytes ? "下载模型和组件" : "开始下载"
                     kind: "major"
                     objectName: "imageDownload"
-                    enabled: !!variants.chosen.length && !variants.request
+                    enabled: !!variants.missing.length && !variants.request
                     onClicked: {
                         discover.service.download(variants.chosen);
                         variants.close();

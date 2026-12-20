@@ -7,6 +7,7 @@ GridView {
     required property var feed
     required property bool filtered
     required property string owner
+    property string parameterScale: ""
     required property int policyMode
     property bool initialized: false
     model: feed
@@ -42,12 +43,13 @@ GridView {
         if (!initialized) return
         retry.stop()
         resetPaging()
-        feed.setFilter(owner, policyMode)
+        feed.setFilter(owner, policyMode, parameterScale)
         recentOffset = downloadsOffset = 0
         positionViewAtBeginning()
     }
     onOwnerChanged: updateFilter()
     onPolicyModeChanged: updateFilter()
+    onParameterScaleChanged: updateFilter()
     property bool expanded: false
     property var featuredModels: filtered ? [] : feed.picks
     property real savedOffset: -1

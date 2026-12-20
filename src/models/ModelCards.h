@@ -40,6 +40,7 @@ class ModelCards : public QObject {
     void annotate(QVariantMap &item, const QJsonObject &metadata, const QStringList &tags = {}) {
         const QString repo = item.value("repo").toString();
         const auto revision = metadata["sha"].toString(metadata["lastModified"].toString());
+        item["parameterScale"] = Data::parameterScale(repo);
         item["cardRevision"] = revision;
         item["marker"] = marker(repo, metadata["description"].toString(), tags);
         if (item.value("marker").toString().isEmpty()) {

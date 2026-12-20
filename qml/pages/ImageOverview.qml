@@ -114,6 +114,34 @@ ColumnLayout {
                 }
                 Btn { text: "图片库"; kind: "link"; onClicked: win.imagePage(10) }
             }
+            // The header owns column geometry. Only the prompt column stretches.
+            component Heading: LabelText {
+                font.pixelSize: 12
+                color: win.colors.muted
+                horizontalAlignment: Text.AlignRight
+            }
+            Row {
+                id: columns
+                visible: queue.count > 0
+                Layout.fillWidth: true
+                Layout.rightMargin: 12
+                Layout.preferredWidth: 0
+                spacing: 12
+                Heading { id: stateColumn; width: 56; text: "状态"; horizontalAlignment: Text.AlignHCenter }
+                Heading { id: previewColumn; width: 38; text: "预览"; horizontalAlignment: Text.AlignHCenter }
+                Heading {
+                    id: promptColumn
+                    objectName: "queuePromptHeader"
+                    width: Math.max(0, columns.width - stateColumn.width - previewColumn.width -
+                                    sizeColumn.width - timeColumn.width - actionColumn.width - 5 * columns.spacing)
+                    text: "提示词 / 模型"
+                    horizontalAlignment: Text.AlignLeft
+                }
+                Heading { id: sizeColumn; objectName: "queueSizeHeader"; width: 108; text: "分辨率" }
+                Heading { id: timeColumn; objectName: "queueTimeHeader"; width: 126; text: "耗时" }
+                Heading { id: actionColumn; objectName: "queueActionHeader"; width: 148; text: "完成时间 / 操作" }
+            }
+            Rule { visible: columns.visible }
             ListView {
                 id: queue
                 objectName: "imageQueue"
@@ -128,52 +156,63 @@ ColumnLayout {
                     text: "暂无生成任务"
                     color: win.colors.muted
                 }
-                delegate: RowLayout {
+                delegate: Item {
                     id: row
                     required property var modelData
                     required property int index
                     readonly property bool finished: !!modelData.url
                     readonly property bool running: !finished && index === 0 && overview.service.active
-                    width: queue.width - 12
+                    width: columns.width
                     height: 52
-                    spacing: 12
                     Pill {
+                        x: stateColumn.x
+                        width: stateColumn.width
+                        anchors.verticalCenter: parent.verticalCenter
                         text: row.finished ? "已完成" : row.running ? "生成中" : "等待中"
                     }
                     Image {
-                        Layout.preferredWidth: 38
-                        Layout.preferredHeight: 38
+                        x: previewColumn.x
+                        width: previewColumn.width
+                        height: width
+                        anchors.verticalCenter: parent.verticalCenter
                         visible: row.finished
                         source: row.modelData.url || ""
                         asynchronous: true
                         sourceSize.width: 96
                         fillMode: Image.PreserveAspectFit
                     }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 48
+                    Column {
+                        x: promptColumn.x
+                        width: promptColumn.width
+                        anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
                         LabelText {
-                            Layout.fillWidth: true
+                            objectName: "queuePrompt" + row.index
+                            width: parent.width
                             text: row.modelData.prompt || ""
                             maximumLineCount: 1
                         }
                         LabelText {
-                            Layout.fillWidth: true
+                            width: parent.width
                             text: row.modelData.model?.name || ""
                             color: win.colors.muted
                             font.pixelSize: 12
+                            maximumLineCount: 1
                         }
                     }
                     LabelText {
                         objectName: "queueSize" + row.index
+                        x: sizeColumn.x
+                        width: sizeColumn.width
+                        anchors.verticalCenter: parent.verticalCenter
                         text: win.imageSize(row.modelData)
-                        Layout.preferredWidth: 110
                         horizontalAlignment: Text.AlignRight
                     }
                     LabelText {
                         objectName: "queueTime" + row.index
-                        Layout.preferredWidth: 135
+                        x: timeColumn.x
+                        width: timeColumn.width
+                        anchors.verticalCenter: parent.verticalCenter
                         horizontalAlignment: Text.AlignRight
                         color: row.running ? win.colors.accent : win.colors.text
                         text: row.finished ? win.imageDuration(row.modelData.seconds) :
@@ -181,7 +220,10 @@ ColumnLayout {
                               "已等 " + Math.max(0, Math.floor((overview.service.queueTime - row.modelData.queuedAt) / 1000)) + " 秒"
                     }
                     RowLayout {
-                        Layout.preferredWidth: 144
+                        objectName: "queueAction" + row.index
+                        x: actionColumn.x
+                        width: actionColumn.width
+                        anchors.verticalCenter: parent.verticalCenter
                         Item { Layout.fillWidth: true }
                         LabelText {
                             visible: row.finished
@@ -199,6 +241,11 @@ ColumnLayout {
                             text: "取消"
                             onClicked: overview.service.cancel(row.index)
                         }
+                    }
+                    Rule {
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        visible: row.index < queue.count - 1
                     }
                 }
             }

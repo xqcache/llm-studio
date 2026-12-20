@@ -94,7 +94,13 @@ Map Match::language(const Device &d, const List &variants) {
         const auto label = m.value("quant").toString();
         const auto files = m.value("files").toList();
         const auto repo = m.value("repo").toString();
-        if (files.isEmpty() || attachment(label) || attachment(repo.section('/', -1))) continue;
+        // Mixed repositories often advertise MTP or IMATRIX in the title.
+        // Keep excluding auxiliary files by their own names below.
+        static const QRegularExpression edition(R"((^|[-_. ])(?:mtp|imatrix)(?=$|[-_. ]))",
+                                                QRegularExpression::CaseInsensitiveOption);
+        auto title = repo.section('/', -1);
+        if (!parameterScale(title).isEmpty()) title.remove(edition);
+        if (files.isEmpty() || attachment(label) || attachment(title)) continue;
         bool skip = false;
         int weightsFound = 0;
         for (const auto &v : files) {
@@ -133,7 +139,9 @@ Map Match::language(const Device &d, const List &variants) {
         auto why = estimate(d, size);
         if (projection >= 0) why += " · 含视觉投影";
         else if (!projections.isEmpty()) why += " · 仅文本可放下";
-        best = {{"ok",true}, {"index",i}, {"score",score}, {"repo",repo}, {"label",label},
+        const auto editionName = m.value("editionLabel").toString();
+        best = {{"ok",true}, {"index",i}, {"score",score}, {"repo",repo},
+                {"label",editionName.isEmpty() ? label : label + " · " + editionName},
                 {"sizeGiB",size}, {"vision",projection >= 0}, {"projector",qMax(0,projection)},
                 {"context",context(d, m, size)}, {"reason",why}};
     }

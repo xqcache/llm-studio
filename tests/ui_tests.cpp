@@ -288,9 +288,13 @@ class StudioUi : public QObject {
         TestWindow view;
         auto *root=view.window();
         QVERIFY(root);
-        view.library.hits={Map{{"repo","Alice/Text-GGUF"},{"checked",true},{"downloads",123}},
-                           Map{{"repo","Alice/Vision-GGUF"},{"marker",description},{"downloads",456}},
-                           Map{{"repo","Bob/Model-uncensored-GGUF"},{"marker","uncensored"},{"downloads",789}},
+        QCOMPARE(parameterScale("4B/Model-800M"),QString("0.8B"));
+        QCOMPARE(parameterScale("4B/Model-0.8B"),QString("0.8B"));
+        QCOMPARE(parameterScale("4B/Model-35B-A3B"),QString("35B"));
+        QVERIFY(parameterScale("4B/Model-Q8_0").isEmpty());
+        view.library.hits={Map{{"repo","Alice/Text-4B-GGUF"},{"checked",true},{"downloads",123}},
+                           Map{{"repo","Alice/Vision-9B-GGUF"},{"marker",description},{"downloads",456}},
+                           Map{{"repo","Bob/Model-35B-A3B-uncensored-GGUF"},{"marker","uncensored"},{"downloads",789}},
                            Map{{"repo","Carol/Model-GGUF"},{"failed",true},{"downloads",1}}};
         root->resize(1060,710);
         root->setProperty("page",4);
@@ -302,6 +306,18 @@ class StudioUi : public QObject {
         QVERIFY(filter && author && choices);
         QTRY_COMPARE(choices->property("count").toInt(),4);
         QCOMPARE(grid->property("count").toInt(),4);
+        auto *scale=root->findChild<QObject *>("modelScaleFilter");
+        QVERIFY(scale);
+        QTRY_COMPARE(scale->property("count").toInt(),5);
+        QVERIFY(QMetaObject::invokeMethod(scale,"activated",Q_ARG(int,2)));
+        QCOMPARE(root->property("languageScale").toString(),QString("9B"));
+        QCOMPARE(grid->property("count").toInt(),1);
+        filter->setProperty("currentIndex",2);
+        QCOMPARE(grid->property("count").toInt(),0);
+        filter->setProperty("currentIndex",0);
+        QVERIFY(QMetaObject::invokeMethod(scale,"activated",Q_ARG(int,4)));
+        QCOMPARE(grid->property("count").toInt(),1);
+        QVERIFY(QMetaObject::invokeMethod(root->findChild<QObject *>("resetModelFilters"),"clicked"));
         filter->setProperty("currentIndex",1);
         QCOMPARE(grid->property("count").toInt(),2);
         author->setProperty("text","alice");
@@ -401,6 +417,122 @@ class StudioUi : public QObject {
         QVERIFY(!QFileInfo::exists(path("config/profiles/llama/sample.json")));
     }
 
+    void quantizationTable() {
+        TestWindow view;
+        auto *w=view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->resize(1060,710);
+        w->setProperty("page",4);
+        QTRY_VERIFY(w->findChild<QObject *>("modelVariants"));
+        const QStringList editions{"NEO-MAX", "NEO-MAX-MTP", "plusIQ-NEO-MAX-MTP", "plusIQ-TOOLS-NEO-MAX-MTP"};
+        List files;
+        for (int i=0; i<editions.size(); ++i) {
+            const QString file="Example-9B-LongName-"+editions[i]+"-Q8_0.gguf";
+            files << Map{{"rfilename",file},{"size",i ? 10739611872LL+i*8192 : 10481052960LL},
+                         {"lfs",Map{{"sha256",digest(file)}}}};
+        }
+        files << Map{{"rfilename","mmproj-BF16.gguf"},{"size",123456789},{"lfs",Map{{"sha256",digest("vision")}}}};
+        auto variants=parse({{"id","sample/Example-9B-NEO-IMATRIX-MAX-MTP-GGUF"},{"sha",QString(40,'a')},{"siblings",files}});
+        QCOMPARE(variants.size(),4);
+        const auto match=Match::language({36,0,0,true,true},variants);
+        QVERIFY(match.value("ok").toBool());
+        QCOMPARE(match.value("index").toInt(),0);
+        auto local=variants.last().toMap();
+        local["installed"]=true;
+        variants.last()=local;
+        QVERIFY(view.library.setProperty("variants",variants));
+        view.library.showVariants();
+        auto *popup=w->findChild<QObject *>("modelVariants");
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QTRY_VERIFY(findVisual(w->contentItem(),"edition_tools_3"));
+        const QStringList features{"regular","mtp","plusiq","tools"};
+        for (int i=0; i<4; ++i) {
+            QCOMPARE(variants[i].toMap().value("quant").toString(),QString("Q8_0"));
+            QCOMPARE(variants[i].toMap().value("editionLabel").toString(),editions[i]);
+            for (int j=0; j<4; ++j) {
+                auto *cell=findVisual(w->contentItem(),"edition_"+features[j]+"_"+QString::number(i));
+                QVERIFY(cell);
+                const bool yes=j==0 ? i==0 : i>=j;
+                QCOMPARE(cell->property("text").toString(),yes ? QString("✓") : QString("—"));
+                if (yes) {
+                    const QColor ink=cell->property("color").value<QColor>();
+                    QVERIFY(ink.green()>ink.red() && ink.green()>ink.blue());
+                }
+            }
+            auto *badge=findVisual(w->contentItem(),"downloadBadge"+QString::number(i));
+            QVERIFY(badge);
+            QCOMPARE(badge->isVisible(),i==3);
+        }
+        auto *last=findVisual(w->contentItem(),"quantizationRow3");
+        QVERIFY(last && QMetaObject::invokeMethod(last,"clicked"));
+        auto *selected=findVisual(w->contentItem(),"selectedWeightFile");
+        QVERIFY(selected && selected->property("text").toString().contains("plusIQ-TOOLS"));
+        auto *download=findVisual(w->contentItem(),"startDownload");
+        QVERIFY(download && !download->isEnabled());
+        QCOMPARE(download->property("text").toString(),QString("已下载"));
+        QVERIFY(!view.library.transfer.busy());
+        if (const auto shots=qEnvironmentVariable("STUDIO_CATALOG_SHOTS"); !shots.isEmpty()) {
+            for (const auto &mode : {"light","dark"}) {
+                view.studio.setViewOption("appearance",mode);
+                QTest::qWait(160);
+                QVERIFY(w->grabWindow().save(shots+"/editions-"+mode+".png"));
+            }
+            view.studio.setViewOption("appearance","system");
+        }
+        QVERIFY(popup->property("height").toInt() <= w->height());
+    }
+
+    void imageQueueColumns() {
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->setProperty("imageMode", true);
+        w->setProperty("page", 0);
+        auto *root = w->contentItem();
+        QTRY_VERIFY(findVisual(root, "imageQueue"));
+        List rows;
+        for (int i = 0; i < 4; ++i) {
+            Map entry{{"model", Map{{"name", "Example"}}},
+                      {"prompt", i % 2 ? QString("长提示词").repeated(70) : QString("白瓷茶壶")},
+                      {"width", i % 2 ? 1024 : 768}, {"height", 1024}, {"queuedAt", 0}};
+            if (i == 0 || i == 1 || i == 3) {
+                entry["url"] = "qrc:/resources/icons/folder-blue.svg";
+                entry["date"] = "2026-01-01 11:30:00";
+                entry["seconds"] = i == 0 ? 27.1 : 91.2;
+            }
+            rows << entry;
+        }
+        auto &pictures = view.studio.images;
+        QVERIFY(pictures.setProperty("jobs", rows));
+        qreal previousPromptWidth = 0;
+        for (int width : {1260, 1060, 1500}) {
+            w->resize(width, 890);
+            auto *prompt = findVisual(root, "queuePromptHeader");
+            QVERIFY(prompt);
+            QTRY_VERIFY(prompt->width() > 0 && prompt->width() != previousPromptWidth);
+            previousPromptWidth = prompt->width();
+            QTRY_VERIFY(findVisual(root, "queueAction3"));
+            QTRY_VERIFY(findVisual(root, "queuePrompt1") && findVisual(root, "queuePrompt1")->property("truncated").toBool());
+            for (const QString prefix : {"queuePrompt", "queueSize", "queueTime", "queueAction"}) {
+                auto *header = findVisual(root, prefix + "Header");
+                QTRY_VERIFY2(header && header->isVisible() && header->width() > 0, qPrintable(prefix));
+                for (int i = 0; i < rows.size(); ++i) {
+                    auto *cell = findVisual(root, prefix + QString::number(i));
+                    QVERIFY(cell);
+                    QTRY_COMPARE(cell->mapToScene({0,0}).x(), header->mapToScene({0,0}).x());
+                    QCOMPARE(cell->width(), header->width());
+                }
+            }
+            if (const auto shots = qEnvironmentVariable("STUDIO_CATALOG_SHOTS"); !shots.isEmpty()) {
+                view.studio.setViewOption("appearance", width == 1260 ? "dark" : "light");
+                QTest::qWait(150);
+                QVERIFY(w->grabWindow().save(shots + "/queue-" + QString::number(width) + ".png"));
+            }
+        }
+        view.studio.setViewOption("appearance", "system");
+        QVERIFY(pictures.setProperty("jobs", List{}));
+        QTRY_VERIFY(!findVisual(root, "queueSizeHeader")->isVisible());
+    }
     void imageServiceHeader() {
         TestWindow view;
         auto *w = view.window();
@@ -541,6 +673,10 @@ class StudioUi : public QObject {
         emit pic.inspected(repo);
         QTRY_COMPARE(picker->property("reuseBytes").toInt(),12);
         QCOMPARE(selected().size(),1);
+        QVERIFY(picker->property("allLocal").toBool());
+        auto *downloaded=findVisual(w->contentItem(),"imageDownload");
+        QVERIFY(downloaded && !downloaded->isEnabled());
+        QCOMPARE(downloaded->property("text").toString(),QString("已下载"));
         QVERIFY(!prompt->property("visible").toBool());
         QFile corrupt(path(enc["rel"].toString()));
         QVERIFY(corrupt.open(QIODevice::WriteOnly));
@@ -1727,6 +1863,18 @@ class StudioUi : public QObject {
         lib.items << entry;
         lib.inspect(repo);
         QCOMPARE(opened.count(), 2);
+        QVERIFY(!lib.options.first().toMap()["installed"].toBool());
+        const auto folder = settings().value("models").toString();
+        for (const auto &v : entry.value("files").toList()) {
+            const auto part = v.toMap();
+            if (part.value("role") != "weight") continue;
+            QFile file(folder + "/" + part.value("path").toString());
+            QVERIFY(QDir().mkpath(QFileInfo(file).absolutePath()));
+            QVERIFY(file.open(QIODevice::NewOnly | QIODevice::WriteOnly));
+            QVERIFY(file.resize(part.value("size").toLongLong()));
+        }
+        lib.inspect(repo);
+        QCOMPARE(opened.count(), 3);
         QVERIFY(lib.options.first().toMap()["installed"].toBool());
         lib.discovery.selectOrder(true);
         QTRY_VERIFY(!lib.discovery.loading());
@@ -1757,7 +1905,7 @@ class StudioUi : public QObject {
         lib.discovery.versions.warm(repo);
         lib.inspect(repo);
         QVERIFY(lib.waiting);
-        QTRY_COMPARE(opened.size(), 3);
+        QTRY_COMPARE(opened.size(), 4);
         QCOMPARE(manifests, 5);
         QVERIFY(!lib.waiting);
     }

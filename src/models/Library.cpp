@@ -87,6 +87,7 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
             external << backend.entry;
 #endif
     connect(this, &Library::changed, this, &Library::draftsChanged);
+    connect(this, &Library::changed, this, &Library::refreshVariants);
     connect(&transfer, &Transfer::validated, this, [this](Map m, List files) { commit(transfer, m, files); });
     connect(&transfer, &Transfer::message, this, &Library::message);
     previous = read("cache/metadata/results.json");
@@ -141,7 +142,9 @@ void Library::restoreDownloads() {
         auto model = parsed.first().toMap();
         if (idOf(model) != record.value("key").toString()) continue;
         const auto installed = find(idOf(model));
-        if (installed.value("revision") == model.value("revision")) continue;
+        const bool addingVision = !installed.isEmpty() && !installed.value("image").toBool()
+                                  && model.value("image").toBool();
+        if (installed.value("revision") == model.value("revision") && !addingVision) continue;
         model.remove("projectors");
         if (model.value("family").toString().isEmpty())
             model["family"] = model.value("repo").toString().section('/',-1);
@@ -157,11 +160,12 @@ void Library::restoreDownloads() {
         }
         if (!installed.isEmpty()) {
             auto update = installed;
+            if (addingVision) update["image"] = true;
             update["files"] = model.value("files");
             update["revision"] = model.value("revision");
             model = update;
         }
-        prepare(model);
+        prepare(model, addingVision);
     }
     restoring = false;
 }
@@ -292,6 +296,54 @@ void Library::search(QString query, QString author) {
         emit searchCompleted();
     });
 }
+// The repository and quantization alone cannot distinguish editions. Check
+// every shard against the installation manifest without hashing GB on the UI thread.
+void Library::refreshVariants() {
+    if (options.isEmpty()) return;
+    QHash<QString, Map> local;
+    for (const auto &v : models()) {
+        const auto m = v.toMap();
+        if (const auto first = initial(m); !first.isEmpty()) local.insert(first, m);
+    }
+    const auto dir = root();
+    for (auto &v : options) {
+        auto m = v.toMap();
+        m.remove("installed");
+        m.remove("localStatus");
+        m.remove("canAddVision");
+        const auto model = local.value(initial(m));
+        if (!model.isEmpty()) {
+            QHash<QString, Map> shards;
+            bool vision = false;
+            for (const auto &part : model.value("files").toList()) {
+                const auto f = part.toMap();
+                if (f.value("role") == "weight") shards.insert(filePath(f), f);
+                if (f.value("role") == "vision") vision = true;
+            }
+            bool matches = !shards.isEmpty() && shards.size() == m.value("parts").toInt();
+            bool complete = true;
+            for (const auto &part : m.value("files").toList()) {
+                const auto f = part.toMap();
+                if (f.value("role") != "weight") continue;
+                const auto path = filePath(f);
+                const auto saved = shards.value(path);
+                matches &= same(f, saved);
+                const QFileInfo file(dir + "/" + path);
+                complete &= file.isFile() && file.size() == saved.value("size").toLongLong();
+            }
+            if (matches && complete) {
+                m["installed"] = true;
+                m["canAddVision"] = !vision && m.value("image").toBool() && idOf(m) == idOf(model)
+                                    && !model.value("managedExternally").toBool();
+            } else {
+                m["localStatus"] = !complete ? "分片不完整" : "本地版本不同";
+            }
+        }
+        v = m;
+    }
+    emit variantsChanged();
+}
+
 void Library::inspect(QString repo) {
     if (!safeRepo(repo) || waiting) return;
     if (!discovery.versions.contains(repo)) note("正在读取版本与组件…", true);
@@ -302,20 +354,14 @@ void Library::inspect(QString repo) {
             return;
         }
         options = std::move(variants);
-        for (auto &v : options) {
-            auto m = v.toMap();
-            for (auto x : models())
-                if (initial(x.toMap()) == initial(m))
-                    m["installed"] = true;
-            v = m;
-        }
         if (options.isEmpty()) {
+            emit variantsChanged();
             note("未找到带完整分片和 SHA-256 的 GGUF");
             emit message(notice);
             return;
         }
         note(repo);
-        emit variantsChanged();
+        refreshVariants();
         emit showVariants();
     });
 }
@@ -493,13 +539,23 @@ void Library::install(int index, bool vision, int projector, bool draft) {
     if (index < 0 || index >= options.size())
         return;
     auto m = options.at(index).toMap();
-    if (m["installed"].toBool() || !find(idOf(m)).isEmpty()) {
-        emit message("此版本已经安装");
-        return;
-    }
     const auto choices = m.take("projectors").toList();
     if (vision && (projector < 0 || projector >= choices.size()))
         return;
+    auto local = find(idOf(m));
+    if (m.value("installed").toBool() && m.value("canAddVision").toBool() && vision && !local.isEmpty()) {
+        auto parts = local.value("files").toList();
+        parts << choices.at(projector);
+        local["files"] = parts;
+        local["image"] = true;
+        local["revision"] = m.value("revision");
+        prepare(local, true);
+        return;
+    }
+    if (m.contains("localStatus") || m.value("installed").toBool() || !local.isEmpty()) {
+        emit message("该版本已登记，请在本地模型中检查更新");
+        return;
+    }
     List files;
     for (const auto &v : m.value("files").toList())
         if (v.toMap().value("role") == "weight")
@@ -520,7 +576,7 @@ void Library::update(QString id) {
     if (updates.contains(id) && !find(id).isEmpty())
         prepare(updates[id].toMap()["model"].toMap());
 }
-void Library::prepare(Map m) {
+void Library::prepare(Map m, bool visionOnly) {
     if (transfer.contains(idOf(m)) || waiting || (!restoring && restricted(idOf(m)))) {
         emit message("请先结束当前任务或停止正在更新的模型");
         return;
@@ -546,6 +602,11 @@ void Library::prepare(Map m) {
                 emit message("存在未登记或被共享的同名文件，已停止");
                 return;
             }
+        }
+        if (visionOnly && f.value("role") != "vision") {
+            emit message("本地权重已变化，请先在本地模型中检查更新");
+            refreshVariants();
+            return;
         }
         f["url"] = mirror + m["repo"].toString() + "/resolve/" + m["revision"].toString() + "/" +
                    rel.section('/', 2);

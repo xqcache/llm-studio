@@ -42,6 +42,18 @@ List entries(QString repo, const QJsonObject &obj) {
 List Pictures::versionFiles(const QJsonObject &obj) {
     return entries(obj["id"].toString(), obj);
 }
+QStringList Pictures::downloadedCandidates() const {
+    QStringList present;
+    for (const auto &v : candidates) {
+        const auto entry = v.toMap();
+        const auto rel = entry.value("rel").toString();
+        const QFileInfo file(path(rel));
+        if (!invalidComponents.contains(rel) && file.isFile() && file.size() == entry.value("size").toLongLong()
+            && under(home(), rel))
+            present << rel;
+    }
+    return present;
+}
 void Pictures::scan() {
     files.clear();
     QDirIterator it(path("models"), {"*.gguf", "*.safetensors", "*.sft", "model_index.json", "*.npz"},

@@ -24,12 +24,13 @@ ColumnLayout {
         if (policy.currentIndex > 0) library.checkCards(owner)
         else library.stopCards()
     }
-    readonly property bool filtered: !!owner || policy.currentIndex !== 0
+    readonly property bool filtered: !!owner || policy.currentIndex !== 0 || !!win.languageScale
     function resetFilters() {
         authorDelay.stop()
         library.stopCards()
         win.languageOwner = ""
         win.languagePolicy = 0
+        win.languageScale = ""
         author.clear()
         policy.currentIndex = 0
         if (library.searchAuthor)
@@ -84,6 +85,11 @@ ColumnLayout {
                 }
                 onAccepted: browse.search()
             }
+        }
+        ModelScaleFilter {
+            feed: library.feed
+            selected: win.languageScale
+            onPicked: value => win.languageScale = value
         }
         ChoiceBox {
             id: policy
@@ -159,6 +165,7 @@ ColumnLayout {
                 author.clear()
                 win.languageOwner = ""
                 win.languagePolicy = 0
+                win.languageScale = ""
                 policy.currentIndex = 0
                 library.feed.selectOrder(false)
             }
@@ -181,6 +188,7 @@ ColumnLayout {
         opacity: library.busy ? 0.55 : 1
         objectName: "discoveryResults"
         owner: browse.owner
+        parameterScale: win.languageScale
         policyMode: policy.currentIndex
         delegate: Item {
             id: languageRow
@@ -288,7 +296,7 @@ ColumnLayout {
             variants.compared = results.compared
             variants.advice = studio.matchVersions(false, library.variants)
             variants.selectVersion(0)
-            quants.positionViewAtBeginning()
+            quants.reveal(0)
             variants.open()
             if (variants.compared) variants.applyRecommendation()
         }
@@ -299,16 +307,16 @@ ColumnLayout {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
-        width: 590
+        width: Math.min(966, win.width - 44)
         property var advice: ({})
         property int compared: 0
         function applyRecommendation() {
             if (!advice.ok) return
             selectVersion(advice.index)
-            vision = advice.vision
+            vision = !local && advice.vision
             draft = offerDraft && !!win.engine.supportsDraft && !!advice.draft
             projector = advice.projector
-            quants.positionViewAtIndex(selected, ListView.Contain)
+            quants.reveal(selected)
         }
         padding: 22
         property int selected: 0
@@ -318,11 +326,13 @@ ColumnLayout {
         property bool draft: false
         readonly property var projections: entry.projectors || []
         readonly property real selectionBytes: Number(entry.bytes || 0) + (vision ? Number(projections[projector]?.size || 0) : 0)
-        readonly property bool offerDraft: !win.windows && !!entry.draft
+        readonly property bool local: !!entry.installed || !!entry.localStatus
+        readonly property bool addVision: !!entry.canAddVision && vision
+        readonly property bool offerDraft: !local && !win.windows && !!entry.draft
         function selectVersion(i) {
             selected = i;
             projector = 0;
-            vision = !!entry.image;
+            vision = !local && !!entry.image;
             draft = false;
         }
         background: Card {}
@@ -353,57 +363,20 @@ ColumnLayout {
                 color: win.colors.muted
                 elide: Text.ElideMiddle
             }
-            ListView {
+            QuantizationTable {
                 id: quants
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(variants.offerDraft ? 186 : 230, count * 48)
-                clip: true
-                model: library.variants
-                ScrollBar.vertical: ScrollBar {}
-                delegate: ItemDelegate {
-                    id: variant
-                    required property var modelData
-                    required property int index
-                    width: quants.width
-                    height: 47
-                    highlighted: index === variants.selected
-                    background: Rectangle {
-                        color: variant.highlighted ? win.colors.selected : variant.hovered ? win.colors.hover : win.colors.panel
-                        radius: 9
-                    }
-                    contentItem: RowLayout {
-                        Glyph {
-                            glyph: variant.highlighted ? "check" : "cube"
-                            tint: variant.highlighted ? "blue" : "grey"
-                        }
-                        LabelText {
-                            Layout.fillWidth: true
-                            text: variant.modelData.quant
-                            font.weight: Font.Medium
-                        }
-                        Pill {
-                            visible: !!variants.advice.ok && variant.index === variants.advice.index
-                            text: "AI推荐"
-                        }
-                        Pill {
-                            visible: !!variant.modelData.installed
-                            text: "已安装"
-                        }
-                        LabelText {
-                            font.pixelSize: 13
-                            text: variant.modelData.parts + " 个分片　" + win.pretty(variant.modelData.bytes)
-                        }
-                    }
-                    onClicked: {
-                        variants.selectVersion(index);
-                    }
-                }
+                entries: library.variants
+                chosen: variants.selected
+                recommended: variants.advice.ok ? variants.advice.index : -1
+                compact: variants.offerDraft
+                onPick: i => variants.selectVersion(i)
             }
             Option {
                 Layout.fillWidth: true
                 objectName: "downloadVision"
+                visible: !variants.local || !!variants.entry.canAddVision
                 enabled: !!variants.entry.image
-                label: "附带视觉投影"
+                label: variants.local ? "补充视觉投影（复用已下载的权重）" : "附带视觉投影"
                 toggle: true
                 value: variants.vision
                 onEdited: function (v) {
@@ -440,16 +413,19 @@ ColumnLayout {
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: "所选文件　" + win.pretty(variants.selectionBytes) + " · " + win.pictures.estimate(variants.selectionBytes)
+                    text: variants.entry.localStatus ? variants.entry.localStatus + "，请在本地模型中检查更新"
+                          : variants.addVision ? "仅补充视觉投影　" + win.pretty(variants.projections[variants.projector].size)
+                          : variants.entry.installed ? "主权重已下载，无需重复下载"
+                          : "所选文件　" + win.pretty(variants.selectionBytes) + " · " + win.pictures.estimate(variants.selectionBytes)
                     font.pixelSize: 13
                 }
-                ModelDownloadProxy { compact: true }
+                ModelDownloadProxy { compact: true; visible: !variants.local || variants.addVision }
                 Btn {
-                    text: variants.entry.installed ? "已安装" : "开始下载"
+                    text: variants.addVision ? "补充投影" : variants.entry.installed ? "已下载" : variants.entry.localStatus ? "已登记" : "开始下载"
                     glyph: "download"
                     kind: "major"
                     objectName: "startDownload"
-                    enabled: !!variants.entry.id && !variants.entry.installed && !transfer.tasks.some(t => t.status.id === variants.entry.id) && !library.busy
+                    enabled: !!variants.entry.id && (!variants.local || variants.addVision) && !transfer.tasks.some(t => t.status.id === variants.entry.id) && !library.busy
                     onClicked: {
                         library.install(variants.selected, variants.vision, variants.projector, variants.draft);
                         variants.close();

@@ -190,6 +190,18 @@ Guard::~Guard() {
         flock(f.handle(), LOCK_UN);
 }
 #endif
+QString parameterScale(const QString &repo) {
+    // Only use a standalone parameter count in the model name. In particular,
+    // 35B-A3B is a 35B model, not 3B, and 0.8B must never match 8B.
+    static const QRegularExpression count(
+        R"((?:^|[-_ ]|(?<!\d)\.)(\d{1,4}(?:\.\d+)?)\s*([BM])(?=$|[-_. ]))",
+        QRegularExpression::CaseInsensitiveOption);
+    const auto match = count.match(repo.section('/', -1));
+    if (!match.hasMatch()) return {};
+    const auto billions = match.captured(1).toDouble() / (match.captured(2).toUpper() == "M" ? 1000. : 1.);
+    return billions > 0 ? QString::number(billions, 'g', 10) + "B" : QString();
+}
+
 QString family(const QString &r) {
     for (auto f : {"Xiaomi-OCR-0", "Qwen4-35B-A3B", "Qwen3.8-Flash-Next", "Qwen3.8-27B", "Qwen3.6-35B-A3B",
                    "Qwen3.5-122B-A10B", "Inkling-2-Mini", "Flint"})
@@ -198,6 +210,67 @@ QString family(const QString &r) {
     return {};
 }
 QString idOf(const Map &m) { return m.value("id").toString(); }
+// Infer edition markers only from the weight path, never the repository title.
+// The same repo can contain both ordinary and MTP weights at every quantization.
+static void describeEditions(List &result, const QStringList &keys) {
+    static const QRegularExpression marker(
+        R"((?:^|[-_./ ])(plusiq|tools|mtp|regular|standard)(?=$|[-_./ ]))",
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression negative(
+        R"((?:^|[-_./ ])(?:no|non|without)[-_ ]?(?:mtp|tools|plusiq)(?=$|[-_./ ]))",
+        QRegularExpression::CaseInsensitiveOption);
+    QMap<QString, QList<int>> groups;
+    QSet<QString> editions;
+    QStringList stems;
+    for (int i = 0; i < result.size(); ++i) {
+        auto m = result.at(i).toMap();
+        const auto quant = m.value("quant").toString();
+        const auto key = keys.at(i);
+        groups[quant.toLower()].append(i);
+        auto clean = key.toLower();
+        clean.remove(negative);
+        auto matches = marker.globalMatch(clean);
+        QStringList flags;
+        while (matches.hasNext()) {
+            auto token = matches.next().captured(1);
+            if (token == "standard") token = "regular";
+            if (!flags.contains(token)) flags.append(token);
+        }
+        if (flags.size() > 1) flags.removeAll("regular");
+        clean.remove(marker);
+        stems << clean;
+        if (!flags.isEmpty() && !flags.contains("regular")) editions.insert(clean);
+        m["editionFlags"] = flags;
+        result[i] = m;
+    }
+    for (const auto &indices : std::as_const(groups)) {
+        auto prefix = keys.at(indices.first());
+        for (int i : indices) {
+            const auto &key = keys.at(i);
+            qsizetype n = 0;
+            while (n < prefix.size() && n < key.size() && prefix.at(n) == key.at(n)) ++n;
+            prefix.truncate(n);
+        }
+        static const QRegularExpression separator("[-_./ ]");
+        const auto offset = prefix.lastIndexOf(separator) + 1;
+        for (int i : indices) {
+            auto m = result.at(i).toMap();
+            if (m.value("editionFlags").toStringList().isEmpty() && editions.contains(stems.at(i)))
+                m["editionFlags"] = QStringList{"regular"};
+            if (indices.size() > 1) {
+                auto label = keys.at(i).mid(offset);
+                const auto quant = m.value("quant").toString();
+                if (label.size() > quant.size() + 1 && label.endsWith(quant, Qt::CaseInsensitive))
+                    label.chop(quant.size() + 1);
+                if (label.compare(quant, Qt::CaseInsensitive) == 0 && m.value("editionFlags").toStringList().contains("regular"))
+                    label = "常规版";
+                m["editionLabel"] = label;
+            }
+            result[i] = m;
+        }
+    }
+}
+
 static List variants(const QString &repo, const QString &rev, const List &siblings) {
     if (!safeRepo(repo))
         return {};
@@ -245,6 +318,7 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
         groups[key][index] = item;
     }
     List result;
+    QStringList keys;
     for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
         if (counts.value(it.key()) != it.value().size())
             continue;
@@ -274,9 +348,11 @@ static List variants(const QString &repo, const QString &rev, const List &siblin
             m["projectors"] = projectors;
         if (!familyName.isEmpty() && !isXiaomiOcr(m))
             m["draft"] = "_shared/DFlash2/" + familyName;
+        keys << it.key();
         result << m;
     }
-    std::sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
+    describeEditions(result, keys);
+    std::stable_sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap().value("bytes").toLongLong() < b.toMap().value("bytes").toLongLong();
     });
     return result;

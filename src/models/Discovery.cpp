@@ -10,9 +10,10 @@ QVariant Discovery::data(const QModelIndex &index, int role) const {
     return shown.value(index.row());
 }
 
-void Discovery::setFilter(QString owner, int mode) {
+void Discovery::setFilter(QString owner, int mode, QString scale) {
     owner = owner.trimmed();
-    const bool reset = owner != author || policy != mode;
+    const bool reset = owner != author || policy != mode || scale != selectedScale;
+    selectedScale = scale;
     author = owner;
     policy = mode;
     if (reset) cancelPaging();
@@ -46,15 +47,22 @@ void Discovery::updateView(bool reset, bool tailOnly) {
     // viewport changes. Reconcile earlier matches and authors once at rest.
     deferred = tailOnly;
     QList<int> next;
-    QSet<QString> names;
+    QSet<QString> names, sizes;
     int matches = tailOnly ? scoped : 0;
     int pending = tailOnly ? unchecked : 0;
     int errors = tailOnly ? failed : 0;
     for (int i = tailOnly ? total : 0; i < rows.size(); ++i) {
         const auto item = rows.at(i).toMap();
-        const auto name = item.value("repo").toString().section('/',0,0);
-        if (!tailOnly) names.insert(name);
+        const auto repo = item.value("repo").toString();
+        const auto name = repo.section('/',0,0);
+        // Old search snapshots do not contain the parsed scale yet.
+        const auto scale = item.contains("parameterScale") ? item.value("parameterScale").toString() : parameterScale(repo);
+        if (!tailOnly) {
+            names.insert(name);
+            if (!scale.isEmpty()) sizes.insert(scale);
+        }
         if (!author.isEmpty() && author.compare(name, Qt::CaseInsensitive)) continue;
+        if (!selectedScale.isEmpty() && (selectedScale == "unknown" ? !scale.isEmpty() : scale != selectedScale)) continue;
         ++matches;
         const bool marked = !item.value("marker").toString().isEmpty();
         const bool checked = item.value("checked").toBool();
@@ -119,6 +127,15 @@ void Discovery::updateView(bool reset, bool tailOnly) {
         emit countsChanged();
     }
     if (tailOnly) return;
+    if (selectedScale.endsWith('B')) sizes.insert(selectedScale);
+    auto sorted = sizes.values();
+    std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
+        return a.chopped(1).toDouble() < b.chopped(1).toDouble();
+    });
+    if (availableScales != sorted) {
+        availableScales = sorted;
+        emit scalesChanged();
+    }
     if (names.size() != owners.size() || reset ||
         !std::all_of(owners.cbegin(),owners.cend(),[&](const QString &s){ return names.contains(s); })) {
         owners = names.values();
@@ -204,7 +221,7 @@ void Discovery::next(int screenSize) {
     auto &rank = rankings[latest];
     const bool replace = !error().isEmpty() && rank.replace;
     // Bound sparse-filter scans, even if the upstream keeps advertising cursors.
-    rank.target = (policy || !author.isEmpty()) ? qMax(1, screenSize) : 24;
+    rank.target = (policy || !author.isEmpty() || !selectedScale.isEmpty()) ? qMax(1, screenSize) : 24;
     rank.remaining = replace ? 0 : (policy == 1 && author.isEmpty() ? 11 : 4);
     rank.startRow = rows.size();
     fetch(replace);
@@ -219,7 +236,7 @@ void Discovery::fetch(bool replace) {
     query.addQueryItem("sort", latest ? "lastModified" : "downloads");
     query.addQueryItem("direction", "-1");
     // Marked models are sparse. Batch metadata reads, keeping initial loads small.
-    const bool sparse = !replace && policy == 1 && author.isEmpty();
+    const bool sparse = !replace && (policy == 1 || !selectedScale.isEmpty()) && author.isEmpty();
     query.addQueryItem("limit", sparse ? "96" : "24");
     for (const auto *field : {"sha", "downloads", "tags", "lastModified"})
         query.addQueryItem("expand[]", field);

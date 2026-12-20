@@ -92,7 +92,8 @@ class Library : public QObject {
     bool restoring = false;
     void saveDownloads();
     void restoreDownloads();
-    void prepare(QVariantMap m);
+    void refreshVariants();
+    void prepare(QVariantMap m, bool visionOnly = false);
     bool registered(const QString &relative, QString except = {}) const;
     void fetchDraft(QVariantMap m, QVariantList files);
 };

@@ -62,6 +62,7 @@ class Pictures final : public QObject {
     Q_INVOKABLE QVariantMap automaticProfile(QString file) const;
     Q_INVOKABLE bool useLocal(QString file);
     Q_INVOKABLE void completeLocal(QString file);
+    Q_INVOKABLE QStringList downloadedCandidates() const;
     Q_INVOKABLE void scan();
     Q_INVOKABLE void search(QString term, QString type);
     bool checkingCards() const { return cards.busy(); }
