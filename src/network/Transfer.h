@@ -31,11 +31,13 @@ class Transfer : public QObject {
     bool contains(const QString &id) const;
     Q_INVOKABLE void interruptAll();
     friend class Library;
+    friend class DownloadTest;
     explicit Transfer(QObject *p = nullptr);
     QVariantMap status() const;
     bool busy() const { return !job.isEmpty() || !others.isEmpty(); }
     QString modelId() const { return Data::idOf(job); }
     void begin(QVariantMap model, QVariantList files, bool paused = false);
+    void reconnectModel();
     Q_INVOKABLE void pause();
     Q_INVOKABLE void resume();
     Q_INVOKABLE void cancel();

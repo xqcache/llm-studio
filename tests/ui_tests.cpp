@@ -2000,6 +2000,80 @@ class StudioUi : public QObject {
         QTRY_COMPARE(root->findChild<QObject *>("imagePrompt")->property("text").toString(),
                      QString("local test"));
     }
+    void imageRolesAndLocalMatching() {
+        TestWindow view;
+        auto &pic = view.studio.images;
+        const QString main = "models/images/Example/z-image-custom-gguf/0123456789ab/zit_sample-Q8_0.gguf";
+        const QString enc = "models/images/Example/Parts/0123456789ab/text_encoders/qwen_3_4b.safetensors";
+        const QString vae = "models/images/Example/Parts/0123456789ab/vae/ae.safetensors";
+        const QString projection = "models/Example/Language/mmproj-BF16.gguf";
+        const QString other = "models/Example/Language/text.gguf";
+        const QStringList files{main, enc, vae, projection, other};
+        const auto cleanup = qScopeGuard([&] {
+            for (const auto &file : files) QFile::remove(path(file));
+        });
+        for (const auto &file : files) {
+            QVERIFY(QDir().mkpath(QFileInfo(path(file)).absolutePath()));
+            QFile f(path(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("fixture");
+        }
+        pic.scan();
+        auto m = pic.suggest(main, "sd");
+        QCOMPARE(m["kind"], "turbo");
+        QCOMPARE(m["encoder"], enc);
+        QCOMPARE(m["vae"], vae);
+        QVERIFY(pic.suggest("unknown", "sd").isEmpty());
+        QCOMPARE(pic.suggest("unknown","sd","turbo")["vae"], vae);
+        m["engine"] = "sd";
+        m["model"] = main;
+        QVERIFY(pic.validate(m).isEmpty());
+        m["encoder"] = vae;
+        QVERIFY(!pic.validate(m).isEmpty());
+        m["encoder"] = m["vae"] = projection;
+        QVERIFY(pic.validate(m).contains("视觉投影"));
+        m["encoder"] = m["vae"] = other;
+        QVERIFY(!pic.validate(m).isEmpty());
+        m["encoder"] = enc;
+        m["vae"] = "models/missing.safetensors";
+        QVERIFY(!pic.validate(m).isEmpty());
+        QCOMPARE(Pictures::componentRole(enc), "encoder");
+        QCOMPARE(Pictures::componentRole(vae), "vae");
+        auto *w = view.window();
+        w->setProperty("imageMode", true);
+        w->setProperty("page", 3);
+        QTRY_VERIFY(w->findChild<QObject *>("imageLibrary"));
+        auto *editor = w->findChild<QObject *>("imageProfileEditor");
+        QVERIFY(editor);
+        m["id"] = "demo";
+        m["encoder"] = m["vae"] = projection;
+        QVERIFY(QMetaObject::invokeMethod(editor, "show", Q_ARG(QVariant, QVariant(m))));
+        QTRY_VERIFY(editor->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(editor, "matchLocal"));
+        for (QString role : {"model", "encoder", "vae"}) {
+            auto *picker = editor->findChild<QObject *>("imagePicker_" + role);
+            QVERIFY(picker);
+            QCOMPARE(picker->property("count").toInt(), 1);
+            QCOMPARE(picker->property("currentText").toString(), role == "model" ? main : role == "encoder" ? enc : vae);
+        }
+    }
+    void modelProxyPreference() {
+        const auto original = settings();
+        auto restore = qScopeGuard([&] { write("config/settings.json", original); });
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w);
+        w->setProperty("page", 5);
+        QTRY_VERIFY(findVisual(w->contentItem(), "modelDownloadProxySwitch"));
+        auto *toggle = findVisual(w->contentItem(), "modelDownloadProxySwitch");
+        auto *option = toggle->parentItem();
+        QVERIFY(option->property("value").toBool());
+        for (bool expected : {false, true}) {
+            QVERIFY(QMetaObject::invokeMethod(toggle, "clicked"));
+            QTRY_COMPARE(option->property("value").toBool(), expected);
+            QCOMPARE(settings()["modelDownloadProxy"].toBool(), expected);
+        }
+    }
     void pictureService() {
         // Simulate only the engine boundary. Exercise the real HTTP, PNG and SQLite paths.
         TestWindow view;

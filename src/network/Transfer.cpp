@@ -73,6 +73,12 @@ void Transfer::complete(bool ok, const QString &why) {
     emit changed();
     emit message(picture ? "图片生成文件校验完成" : linked ? "DFlash2 已校验并关联到所选模型" : draft ? "DFlash2 已校验并加入模型组件" : "模型文件校验完成，已加入本地模型");
 }
+void Transfer::reconnectModel() {
+    // Image tool installers share this class, but always use the system route.
+    if (property("tool").toBool() || phase != "下载中" || !reply) return;
+    detach();
+    next();
+}
 void Transfer::pause() {
     if (phase != "下载中")
         return;
@@ -164,6 +170,14 @@ void Transfer::next() {
     r.setRawHeader("Accept-Encoding", "identity");
     if (base)
         r.setRawHeader("Range", "bytes=" + QByteArray::number(base) + "-");
+    // Apply the route to this transfer only, including automatic redirects.
+    // Re-evaluate on resume and for each shard. Never reuse the previous route.
+    const bool system = property("tool").toBool() || settings().value("modelDownloadProxy", true).toBool();
+    const auto route = system ? QNetworkProxy::DefaultProxy : QNetworkProxy::NoProxy;
+    if (net.proxy().type() != route) {
+        net.clearConnectionCache();
+        net.setProxy(route);
+    }
     reply = net.get(r);
     reply->setReadBufferSize(4 * 1024 * 1024);
     rate.start(base);

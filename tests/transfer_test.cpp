@@ -291,6 +291,44 @@ class DownloadTest : public QObject {
         Library afterCancel;
         QVERIFY(!afterCancel.transfer.busy());
     }
+    void modelDownloadRoute() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
+        for (auto sub : {"cache/downloads", "config"})
+            QVERIFY(QDir().mkpath(path(sub)));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        const auto url = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        Transfer model, tool;
+        model.begin({{"id","image"},{"picture",true}}, {Map{{"url",url+"image"},{"size",4}}});
+        QCOMPARE(model.net.proxy().type(), QNetworkProxy::DefaultProxy);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *first = server.nextPendingConnection();
+        QTRY_VERIFY(first->bytesAvailable());
+        first->write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nte");
+        QTRY_COMPARE(model.out.size(), 2);
+        QVERIFY(write("config/settings.json", {{"modelDownloadProxy",false}}));
+        model.reconnectModel();
+        QCOMPARE(model.net.proxy().type(), QNetworkProxy::NoProxy);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *next = server.nextPendingConnection();
+        QTRY_VERIFY(next->peek(2048).toLower().contains("range: bytes=2-"));
+        model.pause();
+        tool.setProperty("tool", true);
+        tool.begin({{"id","tool"},{"picture",true}}, {Map{{"url",url+"tool"},{"size",4}}});
+        QCOMPARE(tool.net.proxy().type(), QNetworkProxy::DefaultProxy);
+        auto *original = tool.reply.data();
+        QVERIFY(write("config/settings.json", {{"modelDownloadProxy",true}}));
+        tool.reconnectModel();
+        QCOMPARE(tool.reply.data(), original);
+        model.reconnectModel();
+        QCOMPARE(model.status()["phase"], "已暂停");
+        model.resume();
+        QCOMPARE(model.net.proxy().type(), QNetworkProxy::DefaultProxy);
+        tool.cancel();
+        model.cancel();
+    }
     void parallelDownloads() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

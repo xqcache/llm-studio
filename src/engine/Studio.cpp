@@ -285,6 +285,28 @@ void Studio::finishMove(bool trash) {
     moveWatcher.setFuture(QtConcurrent::run([job=moveJob] { return job->trashOriginals(); }));
 }
 
+void Studio::setModelDownloadProxy(bool enabled) {
+    if (prefs.value("modelDownloadProxy", true).toBool() == enabled) return;
+    {
+        Guard guard;
+        if (!guard.locked || movingHome()) {
+            emit message("正在更新设置，请稍后重试");
+            return;
+        }
+        auto next = settings();
+        next["modelDownloadProxy"] = enabled;
+        if (!write("config/settings.json", next)) {
+            emit message("无法保存下载代理设置");
+            return;
+        }
+        prefs = next;
+    }
+    emit changed();
+    const auto tasks = library->transfer.tasks() + images.downloads();
+    for (const auto &item : tasks)
+        item.value<Transfer *>()->reconnectModel();
+}
+
 void Studio::preferences(QString cache, bool reduced) {
     Guard guard;
     cache = QDir::cleanPath(cache);

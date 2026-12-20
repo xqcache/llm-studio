@@ -8,7 +8,7 @@ struct Family {
     double cfg;
     bool directory = true;
 };
-const QList<Family> families = {{"turbo", "Z-Image-Turbo", "z[._ -]?image[._ -]?turbo", "qwen[_-]?3[._ -]?4b",
+const QList<Family> families = {{"turbo", "Z-Image-Turbo", R"(z[._ -]?image[._ -]?turbo|(?:^|/)z[._ -]?image[._ -][^/]+/(?:[0-9a-f]{12}/)?zit[._ -])", "qwen[_-]?3[._ -]?4b",
                                  "ae\\.safetensors|flux.*vae", 9, 1},
                                 {"qwen21", "Qwen-Image 2.1", R"(qwen[._ -]?image[._ -]?2[._]1(?!\d))",
                                  R"(^qwen3[-_]?vl[-_]8b[-_]instruct[-_.]q4_k_m\.gguf$)",
@@ -90,23 +90,60 @@ List Pictures::componentSources(const QString &kind) {
                 source("vae","Comfy-Org/Qwen-Image","split_files/vae/qwen_image_vae.safetensors",.25)};
     return {};
 }
-bool Pictures::componentPath(const QString &relative) {
-    static const QSet<QString> paths = [] {
-        QSet<QString> result;
+QString Pictures::componentRole(const QString &relative) {
+    static const QHash<QString, QString> paths = [] {
+        QHash<QString, QString> result;
         for (const auto &f : families) {
             for (auto item : componentSources(f.id)) {
                 const auto spec = item.toMap();
-                result.insert(spec["repo"].toString() + "/" + spec["file"].toString());
+                result.insert(spec["repo"].toString() + "/" + spec["file"].toString(), spec["role"].toString());
             }
         }
         return result;
     }();
-    return relative.startsWith("models/images/") &&
-           paths.contains(relative.section('/',2,3) + "/" + relative.section('/',5));
+    const auto base = QFileInfo(relative).fileName().toLower();
+    if (base.contains("mmproj")) return "projection";
+    const bool managed = relative.startsWith("models/images/");
+    const auto file = managed ? relative.section('/',5) : relative;
+    if (managed) {
+        const auto known = paths.value(relative.section('/',2,3) + "/" + file);
+        if (!known.isEmpty()) return known;
+    }
+    const auto segments = file.toLower().split('/');
+    for (const auto &part : segments) {
+        if (part == "text_encoder" || part == "text_encoders" || part == "text_encoder_2") return "encoder";
+        if (part == "vae") return "vae";
+    }
+    if (!managed) return {};
+    // Also recognize components distributed at the root of a model repository.
+    static const auto patterns = [] {
+        QList<QPair<QRegularExpression, QString>> result;
+        for (const auto &f : families) {
+            if (f.encoder.isEmpty()) continue;
+            result.append({QRegularExpression(f.encoder, QRegularExpression::CaseInsensitiveOption), "encoder"});
+            result.append({QRegularExpression(f.vae, QRegularExpression::CaseInsensitiveOption), "vae"});
+        }
+        return result;
+    }();
+    for (const auto &[pattern, role] : patterns)
+        if (base.contains(pattern)) return role;
+    return {};
 }
-Map Pictures::suggest(QString name, QString engine) const {
+bool Pictures::selectable(QString file, QString role) const {
+    // Other local imports remain available through the file picker.
+    if (!file.startsWith("models/images/") || invalidComponents.contains(file)) return false;
+    if (file.endsWith('/')) return role == "model";
+    const auto detected = componentRole(file);
+    if (!detected.isEmpty()) return detected == role;
+    static const QRegularExpression auxiliary(R"((^|[/_. -])(lora|controlnet|adapter|lightning|clip|tokenizer|transformer)([/_. -]|$))",
+                                               QRegularExpression::CaseInsensitiveOption);
+    return role == "model" && !file.endsWith(".npz", Qt::CaseInsensitive) &&
+           !file.section('/', 3).contains(auxiliary);
+}
+Map Pictures::suggest(QString name, QString engine, QString kind) const {
     for (const auto &f : families) {
-        if (!name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption)))
+        if (kind.isEmpty() ? !name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption))
+                           : kind != f.id)
             continue;
         if (engine == "mlx" && !f.directory) return {};
         Map m{{"kind", f.id}, {"steps", f.steps}, {"cfg", f.cfg}};
@@ -119,7 +156,7 @@ Map Pictures::suggest(QString name, QString engine) const {
                                            QRegularExpression::CaseInsensitiveOption);
                 for (auto v : files) {
                     const auto file = v.toString();
-                    if (invalidComponents.contains(file) || !QFileInfo(file).fileName().contains(pattern)) continue;
+                    if (!QFileInfo(file).fileName().contains(pattern) || !selectable(file, key)) continue;
                     matches << file;
                     if (file.startsWith("models/images/" + source.value("repo").toString() + "/") &&
                         file.section('/',5) == source.value("file").toString()) preferred << file;
@@ -153,10 +190,25 @@ QString Pictures::validate(Map m) const {
             !model.contains(
                 QRegularExpression("\\.(gguf|safetensors|sft)$", QRegularExpression::CaseInsensitiveOption)))
             return "请选择主模型文件";
+        if (!componentRole(m.value("model").toString()).isEmpty())
+            return "生图主模型不能使用组件文件，请重新选择主权重";
         if (m.value("kind") != "checkpoint") {
-            for (auto key : {"vae", "encoder"})
-                if (!QFileInfo(resolve(m.value(key).toString())).isFile())
-                    return "请确认 VAE 和文本编码器";
+            QSet<QString> used{QFileInfo(model).canonicalFilePath()};
+            for (QString key : {"encoder", "vae"}) {
+                const auto file = m.value(key).toString();
+                const auto label = key == "encoder" ? QString("文本编码器") : QString("VAE");
+                const auto role = componentRole(file);
+                if (role == "projection")
+                    return label + "误用了视觉投影文件，请在配置中重新匹配组件";
+                if (!role.isEmpty() && role != key)
+                    return label + "的组件类型不匹配，请重新选择";
+                const QFileInfo info(resolve(file));
+                if (!info.isFile() || invalidComponents.contains(file))
+                    return "请检查" + label + "文件是否存在且校验通过";
+                if (used.contains(info.canonicalFilePath()))
+                    return "主模型、文本编码器与 VAE 不能重复使用同一文件";
+                used.insert(info.canonicalFilePath());
+            }
         }
     }
     return {};
@@ -313,9 +365,22 @@ void Pictures::request(int attempts) {
             return;
         }
         auto response = reply->readAll();
-        auto images = QJsonDocument::fromJson(response).object().value("images").toArray();
+        const auto result = QJsonDocument::fromJson(response).object();
+        const auto images = result.value("images").toArray();
         if (reply->error() || images.isEmpty()) {
-            done({}, "引擎错误 · " + reply->errorString() + " " + QString::fromUtf8(response.left(160)));
+            auto detail = result.value("error").toString();
+            if (detail.contains("cannot load component", Qt::CaseInsensitive)) {
+                const auto model = current.value("model").toMap();
+                for (QString key : {"encoder", "vae", "model"}) {
+                    const auto file = QFileInfo(model.value(key).toString()).fileName();
+                    if (file.isEmpty() || !detail.contains(file)) continue;
+                    const QString label = key == "encoder" ? "文本编码器" : key == "vae" ? "VAE" : "主模型";
+                    detail = label + "加载失败，请检查配置 · " + file;
+                    break;
+                }
+            }
+            if (detail.isEmpty()) detail = reply->error() ? reply->errorString() : QString("未收到图片");
+            done({}, "引擎错误 · " + detail);
             return;
         }
         done(QImage::fromData(QByteArray::fromBase64(images.first().toString().toLatin1()), "PNG"));

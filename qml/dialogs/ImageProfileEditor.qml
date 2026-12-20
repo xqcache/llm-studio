@@ -50,6 +50,11 @@ Popup {
         if (!name.text)
             name.text = (tool.directory ? weights.text.replace(/\/$/, "").split("/").slice(-2).join(" · ") : weights.text.split("/").pop());
     }
+    function matchLocal() {
+        const match = service.suggest(weights.text, tool.id, selectedKind);
+        encoder.text = match.encoder || "";
+        vae.text = match.vae || "";
+    }
     function edit(m) {
         key = m.id || "";
         name.text = m.name || "";
@@ -58,6 +63,8 @@ Popup {
         weights.text = m.model || "";
         encoder.text = m.encoder || "";
         vae.text = m.vae || "";
+        if (kind.split && !encoder.text && !vae.text)
+            matchLocal();
     }
     function save() {
         const model = {
@@ -84,7 +91,7 @@ Popup {
         function onCatalogChanged() {
             if (!weights.text)
                 return;
-            const match = lib.service.suggest(weights.text, lib.tool.id);
+            const match = lib.service.suggest(weights.text, lib.tool.id, lib.selectedKind);
             if (match.kind !== lib.selectedKind)
                 return;
             if (!encoder.text)
@@ -105,7 +112,9 @@ Popup {
         id: picker
         property alias text: field.text
         property string title
+        required property string role
         property bool dir: false
+        property bool dirty: false
         signal picked
         LabelText {
             text: picker.title
@@ -115,12 +124,22 @@ Popup {
             id: field
             Layout.fillWidth: true
             placeholderText: picker.dir ? "本地模型目录" : "选择本地文件"
-            onEditingFinished: picker.picked()
+            onEditingFinished: if (picker.dirty) {
+                picker.dirty = false;
+                picker.picked();
+            }
+            onTextEdited: picker.dirty = true
+            onTextChanged: if (!activeFocus) picker.dirty = false
         }
         ChoiceBox {
             Layout.preferredWidth: 93
+            objectName: "imagePicker_" + picker.role
             displayText: "已下载"
-            model: lib.service.files.filter(f => f.endsWith("/") === picker.dir)
+            enabled: count > 0
+            popup.width: Math.min(480, lib.width - 110)
+            popup.x: width - popup.width
+            model: lib.service.files.filter(f => f.endsWith("/") === picker.dir && lib.service.selectable(f, picker.role))
+            currentIndex: model.indexOf(picker.text)
             onActivated: i => {
                 picker.text = model[i];
                 picker.picked();
@@ -157,23 +176,32 @@ Popup {
                 Layout.fillWidth: true
                 model: (lib.tool.kinds || []).map(k => k.name)
                 currentIndex: (lib.tool.kinds || []).findIndex(k => k.id === lib.selectedKind)
-                onActivated: i => lib.selectedKind = lib.tool.kinds[i].id
+                onActivated: i => {
+                    const next = lib.tool.kinds[i].id;
+                    if (next === lib.selectedKind)
+                        return;
+                    lib.selectedKind = next;
+                    lib.matchLocal();
+                }
                 displayText: currentText || "手动选择架构"
             }
         }
         Picker {
             id: weights
+            role: "model"
             title: "主模型"
             dir: !!lib.tool.directory
             onPicked: lib.guess()
         }
         Picker {
             id: encoder
+            role: "encoder"
             visible: !!lib.kind.split
             title: "文本编码器"
         }
         Picker {
             id: vae
+            role: "vae"
             visible: !!lib.kind.split
             title: "VAE"
         }
@@ -183,10 +211,17 @@ Popup {
             wrapMode: Text.Wrap
             text: lib.tool.directory ? "选择引擎兼容的完整本地目录。不会自动下载缺少的权重。" : "匹配结果仅供参考，请确认组件版本和量化格式。同一权重可以保存多套配置。"
         }
-        Btn {
-            text: "查找配套组件"
+        RowLayout {
             visible: !!lib.kind.components
-            onClicked: lib.service.components(lib.kind.id, false)
+            Btn {
+                text: "重新匹配本地组件"
+                objectName: "matchLocalComponents"
+                onClicked: lib.matchLocal()
+            }
+            Btn {
+                text: "查找配套组件"
+                onClicked: lib.service.components(lib.kind.id, false)
+            }
         }
         Btn {
             text: "查找加速 LoRA"

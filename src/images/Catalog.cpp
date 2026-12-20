@@ -61,12 +61,13 @@ void Pictures::scan() {
 List Pictures::inventory() const {
     // Include unconfigured downloads, grouping directory models by revision.
     List list;
-    QSet<QString> configured, components, directories;
+    QSet<QString> configured, directories;
+    QHash<QString,QString> components;
     for (auto v : profiles) {
         auto item = v.toMap();
         configured.insert(item["model"].toString());
-        components.insert(item.value("encoder").toString());
-        components.insert(item.value("vae").toString());
+        for (const auto *role : {"encoder", "vae"})
+            if (!item.value(role).toString().isEmpty()) components.insert(item.value(role).toString(), role);
         item["part"] = false;
         list << item;
     }
@@ -89,9 +90,9 @@ List Pictures::inventory() const {
         if (directory && (relative.startsWith("transformer/") || relative.startsWith("text_encoder/") ||
                           relative.startsWith("text_encoder_2/") || relative.startsWith("vae/")))
             continue;
-        const bool part = components.contains(file) || file.section('/', 3).contains(component) ||
-                          componentPath(file);
-        list << Map{{"model", file}, {"part", part}};
+        const auto role = components.contains(file) ? components.value(file) : componentRole(file);
+        const bool part = !role.isEmpty() || file.section('/', 3).contains(component);
+        list << Map{{"model", file}, {"part", part}, {"componentRole", role}};
     }
     return list;
 }

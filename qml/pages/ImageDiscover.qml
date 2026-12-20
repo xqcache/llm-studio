@@ -504,6 +504,7 @@ ColumnLayout {
                            discover.service.estimate(variants.bytes + variants.reuseBytes))
                     font.pixelSize: 13
                 }
+                ModelDownloadProxy { compact: true }
                 Btn {
                     text: "取消"
                     onClicked: variants.close()

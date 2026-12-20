@@ -14,14 +14,17 @@ ColumnLayout {
     }
     readonly property var service: win.pictures
     property bool parts: false
+    function roleLabel(role) {
+        return role === "encoder" ? "文本编码器" : role === "vae" ? "VAE" : "模型组件"
+    }
     property string selection: service.settings.selected || ""
     readonly property var inventory: win.imageInventory.map(m => Object.assign({}, service.describe(m.model), m))
-    readonly property var items: inventory.filter(m => m.part === parts && [m.name, m.repo, m.format].join(" ").toLowerCase().includes(term.text.trim().toLowerCase()))
+    readonly property var items: inventory.filter(m => m.part === parts && [m.name, m.repo, m.format, m.part ? roleLabel(m.componentRole) : ""].join(" ").toLowerCase().includes(term.text.trim().toLowerCase()))
     readonly property var current: items.find(m => (m.id || m.file) === selection) || items[0] || ({})
     readonly property var tool: service.engines.find(e => e.id === current.engine)
     readonly property var detail: {
         const all = [];
-        for (const [key, label] of [["model", parts ? "模型组件" : "主模型"], ["encoder", "文本编码器"], ["vae", "VAE"]]) {
+        for (const [key, label] of [["model", parts ? roleLabel(current.componentRole) : "主模型"], ["encoder", "文本编码器"], ["vae", "VAE"]]) {
             if (current[key])
                 all.push(Object.assign({
                     label
@@ -129,7 +132,7 @@ ColumnLayout {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 PanelTitle {
-                                    text: row.modelData.name
+                                    text: lib.parts ? lib.roleLabel(row.modelData.componentRole) + " · " + row.modelData.name : row.modelData.name
                                     Layout.fillWidth: true
                                     elide: Text.ElideMiddle
                                 }
@@ -273,7 +276,9 @@ ColumnLayout {
                     label: lib.service.queryStatus
                 }
                 Hint {
-                    text: lib.parts ? "在模型配置或工作台高级参数中选择此组件。" : lib.current.id ? "切换生图模型不会停止正在运行的语言服务。" : "请确认推理工具、模型架构和配套文件。"
+                    text: lib.parts ? (lib.current.componentRole === "encoder" ? "文本编码器负责理解提示词。请在「主模型」中配置生图模型。"
+                        : lib.current.componentRole === "vae" ? "VAE 负责在图像和潜在表示之间转换，生成时将结果解码为图片。"
+                        : "在模型配置或工作台高级参数中选择此组件。") : lib.current.id ? "切换生图模型不会停止正在运行的语言服务。" : "请确认推理工具、模型架构和配套文件。"
                 }
                 RowLayout {
                     visible: !lib.parts

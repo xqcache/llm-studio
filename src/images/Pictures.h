@@ -48,12 +48,13 @@ class Pictures final : public QObject {
     QVariantMap selectedProfile() const { return profile(settings.value("selected").toString()); }
     QString validate(QVariantMap model) const;
     QVariantList downloads() const;
-    static bool componentPath(const QString &relative);
+    static QString componentRole(const QString &relative);
     static QVariantList componentSources(const QString &kind);
     Q_INVOKABLE int prepareDependencies(QVariantMap weight);
     Q_INVOKABLE void cancelDependencies();
     static QVariantMap componentRules(const QString &name);
-    Q_INVOKABLE QVariantMap suggest(QString name, QString engine) const;
+    Q_INVOKABLE QVariantMap suggest(QString name, QString engine, QString kind = {}) const;
+    Q_INVOKABLE bool selectable(QString file, QString role) const;
     Q_INVOKABLE void scan();
     Q_INVOKABLE void search(QString term, QString type);
     bool checkingCards() const { return cards.busy(); }

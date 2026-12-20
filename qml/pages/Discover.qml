@@ -443,6 +443,7 @@ ColumnLayout {
                     text: "所选文件　" + win.pretty(variants.selectionBytes) + " · " + win.pictures.estimate(variants.selectionBytes)
                     font.pixelSize: 13
                 }
+                ModelDownloadProxy { compact: true }
                 Btn {
                     text: variants.entry.installed ? "已安装" : "开始下载"
                     glyph: "download"
