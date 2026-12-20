@@ -1303,7 +1303,7 @@ class StudioUi : public QObject {
             const QString name = images ? "imageResults" : "discoveryResults";
             QTRY_VERIFY(w->findChild<QObject *>(name));
             auto *grid = w->findChild<QObject *>(name);
-            QTRY_VERIFY(!feed->loading() && !feed->error.isEmpty());
+            QTRY_VERIFY(!feed->loading() && !feed->error().isEmpty());
             QCOMPARE(grid->property("count").toInt(), 0);
             QVERIFY(view.studio.images.downloads().isEmpty());
             auto *retry = findVisual(w->contentItem(), "loadMoreModels");
@@ -1325,8 +1325,9 @@ class StudioUi : public QObject {
                 popular << Map{{"repo",QString("Example/Community-%1-GGUF").arg(i)}, {"kind","GGUF"},
                                {"downloads",12345}, {"checked",true}};
             catalog->setProperty("results",popular);
-            feed->error.clear();
-            feed->cursor = "more";
+            feed->rankings[0].ready = true;
+            feed->rankings[0].error.clear();
+            feed->rankings[0].cursor = "more";
             emit feed->changed();
             emit feed->loaded();
             QCOMPARE(grid->property("count").toInt(), 12);
@@ -1351,11 +1352,34 @@ class StudioUi : public QObject {
             QVERIFY(QMetaObject::invokeMethod(grid, "movementEnded"));
             QVERIFY(feed->loading());
             QTRY_VERIFY(!feed->loading());
-            QVERIFY(!feed->error.isEmpty());
+            QVERIFY(!feed->error().isEmpty());
             QCOMPARE(grid->property("count").toInt(), 13);
             auto *sort = findVisual(w->contentItem(), "feedSort");
-            QVERIFY(sort && QMetaObject::invokeMethod(sort,"pick",Q_ARG(int, 1)));
+            QVERIFY(sort);
+            grid->setProperty("contentY", 340);
+            QTest::qWait(60);
+            const auto offset = grid->property("contentY").toReal() - grid->property("originY").toReal();
+            if (!folder.isEmpty())
+                QVERIFY(w->grabWindow().scaledToWidth(1000, Qt::SmoothTransformation).save(folder + "/scrolled.png"));
+            const auto clickSort = [&](bool latest) {
+                auto pos = sort->mapToScene(QPointF(sort->width() * (latest ? .75 : .25), sort->height()/2));
+                QTest::mouseClick(w, Qt::LeftButton, {}, pos.toPoint());
+            };
+            clickSort(true);
             QTRY_VERIFY(feed->latest && !feed->loading());
+            QCOMPARE(grid->property("count").toInt(), 0);
+            clickSort(false);
+            QTRY_VERIFY(!feed->latest);
+            QVERIFY(!feed->loading());
+            QTest::qWait(80);
+            QCOMPARE(grid->property("count").toInt(), 13);
+            QCOMPARE(grid->property("contentY").toReal() - grid->property("originY").toReal(), offset);
+            auto *refresh = findVisual(w->contentItem(), "refreshRanking");
+            QVERIFY(refresh && QMetaObject::invokeMethod(refresh, "clicked"));
+            QVERIFY(feed->refreshing());
+            QTRY_VERIFY(!feed->loading());
+            QVERIFY(feed->error().contains("保留"));
+            QCOMPARE(grid->property("count").toInt(), 13);
             feed->leave();
             catalog->setProperty("results", List{});
             auto *back = w->findChild<QObject *>(images ? "returnToImageRecommendations" : "returnToLanguageRecommendations");

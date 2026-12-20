@@ -35,11 +35,19 @@ class NetworkChecks : public QObject {
                 ids.insert(entry.toMap()["repo"].toString().toLower());
             QCOMPARE(ids.size(), rows.size());
             qInfo() << (images ? "Image" : "Language") << first << rows.size();
-            feed.refresh(true);
+            const auto byDownloads = rows;
+            feed.selectOrder(true);
             QVERIFY(rows.isEmpty());
             QTRY_VERIFY_WITH_TIMEOUT(!feed.loading(), 25000);
             QVERIFY2(!rows.isEmpty() && !rows.first().toMap()["modified"].toString().isEmpty(),
                      qPrintable(feed.property("error").toString()));
+            const auto byDate = rows;
+            feed.selectOrder(false);
+            QVERIFY(!feed.loading());
+            QCOMPARE(rows, byDownloads);
+            feed.selectOrder(true);
+            QVERIFY(!feed.loading());
+            QCOMPARE(rows, byDate);
         }
     }
     void discoverAuthor() {

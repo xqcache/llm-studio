@@ -39,7 +39,7 @@ ColumnLayout {
         if (/^([a-zA-Z0-9_.-]+)\/[a-zA-Z0-9_.-]+$/.test(s))
             library.inspect(s);
         else if (!s && !owner)
-            library.feed.refresh(false)
+            library.feed.selectOrder(false)
         else
             library.search(s, author.text);
     }
@@ -157,7 +157,7 @@ ColumnLayout {
                 win.languageOwner = ""
                 win.languagePolicy = 0
                 policy.currentIndex = 0
-                library.feed.refresh(false)
+                library.feed.selectOrder(false)
             }
         }
         LabelText {
@@ -268,7 +268,7 @@ ColumnLayout {
                 text: browse.filtered ? "重置筛选" : "浏览热门模型"
                 kind: "link"
                 enabled: !library.busy
-                onClicked: if (browse.filtered) browse.resetFilters(); else { term.clear(); library.feed.refresh(false) }
+                onClicked: if (browse.filtered) browse.resetFilters(); else { term.clear(); library.feed.selectOrder(false) }
             }
         }
     }

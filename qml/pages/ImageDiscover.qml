@@ -14,7 +14,7 @@ ColumnLayout {
         win.imageType = 0;
         win.imagePolicy = 0;
         term.clear();
-        service.feed.refresh(false);
+        service.feed.selectOrder(false);
     }
     readonly property var authors: ["全部作者"].concat(Array.from(new Set(service.results.map(m => m.repo.split("/")[0]))).sort())
     readonly property string filterAuthor: win.imageOwner
@@ -32,7 +32,7 @@ ColumnLayout {
     function search() {
         if (service.searching) return;
         if (!term.text.trim() && !type.currentIndex) {
-            service.feed.refresh(false);
+            service.feed.selectOrder(false);
             return;
         }
         service.search(term.text.trim(), ["image", "lora", "all"][type.currentIndex]);

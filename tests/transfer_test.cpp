@@ -5,6 +5,84 @@ using namespace Data;
 class DownloadTest : public QObject {
     Q_OBJECT
   private slots:
+    void rankingCache() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        List rows;
+        ModelCards cards;
+        Discovery feed(false, rows, cards);
+        feed.endpoint = QString("http://127.0.0.1:%1/api/models").arg(server.serverPort());
+        feed.network.setProxy(QNetworkProxy::NoProxy);
+        int requests = 0;
+        QPointer<QTcpSocket> delayed;
+        const auto respond = [](QTcpSocket *s, QByteArray name) {
+            const QByteArray body = "[{\"id\":\"demo/" + name + "-GGUF\"}]";
+            s->write("HTTP/1.1 200 OK\r\nConnection: close\r\n"
+                     "Link: <https://example.org/api/models?cursor=page2>; rel=\"next\"\r\n"
+                     "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            s->disconnectFromHost();
+        };
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections()) {
+                auto *s = server.nextPendingConnection();
+                connect(s, &QTcpSocket::readyRead, s, [&, s] {
+                    if (!s->canReadLine() || s->property("handled").toBool()) return;
+                    s->setProperty("handled", true);
+                    auto request = s->readLine();
+                    s->readAll();
+                    ++requests;
+                    if (request.contains("sort=lastModified")) delayed = s;
+                    else if (request.contains("cursor=page2")) respond(s, "more");
+                    else respond(s, requests == 1 ? "first" : "refreshed");
+                });
+            }
+        });
+        feed.ensure();
+        QTRY_VERIFY(!feed.loading());
+        QCOMPARE(requests, 1);
+        QVERIFY(feed.more());
+        rows[0] = Map{{"repo","demo/first-GGUF"}, {"checked",true}};
+        feed.selectOrder(true);
+        QTRY_VERIFY(delayed);
+        for (int i = 0; i < 5; ++i) {
+            feed.selectOrder(false);
+            QVERIFY(!feed.loading() && rows.first().toMap()["checked"].toBool());
+            feed.selectOrder(true);
+            QVERIFY(feed.loading() && rows.isEmpty());
+        }
+        feed.selectOrder(false);
+        respond(delayed, "recent");
+        QTRY_VERIFY(!feed.rankings[1].pending);
+        QCOMPARE(rows.first().toMap()["repo"].toString(), "demo/first-GGUF");
+        feed.next();
+        QTRY_VERIFY(!feed.loading());
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.last().toMap()["repo"].toString(), "demo/more-GGUF");
+        QVERIFY(!feed.more());
+        for (int i = 0; i < 5; ++i) {
+            feed.selectOrder(true);
+            QVERIFY(!feed.loading() && feed.more());
+            QCOMPARE(rows.first().toMap()["repo"].toString(), "demo/recent-GGUF");
+            feed.selectOrder(false);
+            QVERIFY(!feed.loading() && !feed.more());
+            QCOMPARE(rows.size(), 2);
+        }
+        QCOMPARE(requests, 3);
+        feed.leave();
+        rows = {Map{{"repo","other/search"}}};
+        feed.selectOrder(false);
+        QCOMPARE(rows.size(), 2);
+        feed.refresh();
+        feed.refresh();
+        QCOMPARE(rows.size(), 2);
+        QTRY_VERIFY(!feed.loading());
+        QCOMPARE(requests, 4);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().toMap()["repo"].toString(), "demo/refreshed-GGUF");
+        feed.selectOrder(true);
+        QVERIFY(!feed.loading());
+        QCOMPARE(rows.first().toMap()["repo"].toString(), "demo/recent-GGUF");
+    }
     void entireModelCardSearch() {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));

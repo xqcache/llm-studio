@@ -21,62 +21,71 @@ void Discovery::loadPicks(bool directories) {
     }
 }
 
-void Discovery::cancel() {
-    if (auto *reply = std::exchange(pending, nullptr)) {
-        reply->disconnect(this);
-        reply->abort();
-        reply->deleteLater();
-    }
-    cursor.clear();
-    visited.clear();
-    error.clear();
+// The catalog also uses rows for text searches. Preserve in-place README annotations
+// before handing that list to another ranking or to an unrelated search.
+void Discovery::saveRows() {
+    if (active && rankings[latest].ready) rankings[latest].items = rows;
 }
 
 void Discovery::leave() {
-    cancel();
+    saveRows();
     active = false;
     emit changed();
 }
 
 void Discovery::ensure() {
-    if (active && !started && rows.isEmpty()) refresh(false);
+    if (active && !started && rows.isEmpty()) selectOrder(false);
 }
 
-void Discovery::refresh(bool recent) {
-    cancel();
+void Discovery::selectOrder(bool recent) {
+    if (active && started && latest == recent) return;
+    saveRows();
     cards.stop();
     active = started = true;
     latest = recent;
-    rows.clear();
+    const auto &rank = rankings[latest];
+    rows = rank.items;
+    emit changed();
     emit reset();
-    fetch();
+    if (!rank.ready && !rank.pending && rank.error.isEmpty()) fetch(true);
+    else if (rank.ready) emit loaded();
+}
+
+void Discovery::refresh() {
+    if (active && !loading()) fetch(true);
 }
 
 void Discovery::next() {
-    if (active && !loading() && (more() || !error.isEmpty())) fetch();
+    if (active && !loading() && (more() || !error().isEmpty()))
+        fetch(!error().isEmpty() && rankings[latest].replace);
 }
 
-void Discovery::fetch() {
+void Discovery::fetch(bool replace) {
+    auto &rank = rankings[latest];
+    rank.replace = replace;
     QUrl url(endpoint);
     QUrlQuery query;
     query.addQueryItem("filter", images ? "text-to-image" : "gguf");
     query.addQueryItem("sort", latest ? "lastModified" : "downloads");
     query.addQueryItem("direction", "-1");
     query.addQueryItem("limit", "24");
-    if (more()) query.addQueryItem("cursor", cursor);
+    if (!replace) query.addQueryItem("cursor", rank.cursor);
     url.setQuery(query);
     QNetworkRequest req(url);
     req.setTransferTimeout(18000);
     req.setRawHeader("User-Agent", "LLM-Studio");
-    error.clear();
-    pending = network.get(req);
-    connect(pending, &QNetworkReply::finished, this, [this, reply = pending] {
+    rank.error.clear();
+    rank.pending = network.get(req);
+    connect(rank.pending, &QNetworkReply::finished, this, [this, recent = latest, replace] {
+        // A background response can fill its own cache, never the other tab or a search.
+        auto &rank = rankings[recent];
+        const bool visible = active && recent == latest;
+        auto *reply = std::exchange(rank.pending, nullptr);
         reply->deleteLater();
-        pending = nullptr;
         const auto data = QJsonDocument::fromJson(reply->readAll());
         if (reply->error() || !data.isArray()) {
-            error = "暂时无法加载，检查网络后重试";
-            emit changed();
+            rank.error = replace && rank.ready ? "刷新失败，已保留原列表" : "暂时无法加载，检查网络后重试";
+            if (visible) emit changed();
             return;
         }
         // The mirror can return a link to a different host. Only reuse its opaque cursor.
@@ -84,11 +93,22 @@ void Discovery::fetch() {
                                              QRegularExpression::CaseInsensitiveOption);
         const auto nextUrl = QUrl(link.match(QString::fromLatin1(reply->rawHeader("Link"))).captured(1));
         const auto token = QUrlQuery(nextUrl).queryItemValue("cursor", QUrl::FullyEncoded);
-        visited.insert(cursor);
-        cursor = visited.contains(token) || data.array().isEmpty() ? QString() : token;
+        if (replace) {
+            if (visible) cards.stop();
+            rank.items.clear();
+            rank.visited.clear();
+            rank.cursor.clear();
+            rank.updated = QTime::currentTime();
+            rank.ready = true;
+        } else if (visible) {
+            saveRows();
+            emit appending();
+        }
+        rank.visited.insert(rank.cursor);
+        rank.cursor = rank.visited.contains(token) || data.array().isEmpty() ? QString() : token;
 
         QSet<QString> seen;
-        for (const auto &row : std::as_const(rows))
+        for (const auto &row : std::as_const(rank.items))
             seen.insert(row.toMap()["repo"].toString().toLower());
         List page;
         for (const auto &v : data.array()) {
@@ -109,8 +129,9 @@ void Discovery::fetch() {
             cards.annotate(item, obj, tags);
             page << item;
         }
-        if (!rows.isEmpty()) emit appending();
-        rows += page;
+        rank.items += page;
+        if (!visible) return;
+        rows = rank.items;
         emit changed();
         emit loaded();
     });

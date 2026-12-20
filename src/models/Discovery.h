@@ -9,16 +9,22 @@ class Discovery final : public QObject {
     Q_PROPERTY(bool latest MEMBER latest NOTIFY changed)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
     Q_PROPERTY(bool more READ more NOTIFY changed)
-    Q_PROPERTY(QString error MEMBER error NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QString updated READ updated NOTIFY changed)
+    Q_PROPERTY(bool refreshing READ refreshing NOTIFY changed)
   public:
     Discovery(bool images, QVariantList &rows, ModelCards &cards);
     void loadPicks(bool directories = false);
     void leave();
     bool browsing() const { return active; }
-    bool loading() const { return pending != nullptr; }
-    bool more() const { return !cursor.isEmpty(); }
+    bool loading() const { return active && rankings[latest].pending; }
+    bool more() const { return active && !rankings[latest].cursor.isEmpty(); }
+    QString error() const { return active ? rankings[latest].error : QString(); }
+    QString updated() const { return rankings[latest].updated.toString("HH:mm"); }
+    bool refreshing() const { return loading() && rankings[latest].replace && rankings[latest].ready; }
     Q_INVOKABLE void ensure();
-    Q_INVOKABLE void refresh(bool recent);
+    Q_INVOKABLE void selectOrder(bool recent);
+    Q_INVOKABLE void refresh();
     Q_INVOKABLE void next();
 
   signals:
@@ -29,16 +35,23 @@ class Discovery final : public QObject {
 
   private:
     friend class StudioUi;
+    friend class DownloadTest;
     friend struct TestWindow;
     bool images, active = true, latest = false, started = false;
     QVariantList &rows;
     QVariantList picks;
     ModelCards &cards;
+    struct Ranking {
+        QVariantList items;
+        QString cursor, error;
+        QSet<QString> visited;
+        QTime updated;
+        bool ready = false, replace = true;
+        QNetworkReply *pending = nullptr;
+    };
+    Ranking rankings[2];
     QNetworkAccessManager network;
-    QNetworkReply *pending = nullptr;
     QString endpoint = Registry::modelEndpoint + "api/models";
-    QString cursor, error;
-    QSet<QString> visited;
-    void cancel();
-    void fetch();
+    void saveRows();
+    void fetch(bool replace);
 };

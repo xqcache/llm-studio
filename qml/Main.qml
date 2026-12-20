@@ -45,7 +45,7 @@ ApplicationWindow {
         target: library
         function onSearchCompleted() {
             if (!library.feed.active) win.languageOwner = library.searchAuthor
-            if (win.languagePolicy > 0) library.checkCards(win.languageOwner)
+            if (!library.feed.active && win.languagePolicy > 0) library.checkCards(win.languageOwner)
         }
     }
     Connections {
