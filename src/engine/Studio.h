@@ -69,6 +69,9 @@ class Studio : public QObject {
     Q_INVOKABLE void launch(QVariantMap draft);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void choose(QString id);
+    Q_INVOKABLE QVariantMap matchVersions(bool picture, const QVariantList &entries) const;
+    Q_INVOKABLE QVariantMap matchCatalog(bool picture, const QVariantList &repos);
+    Q_INVOKABLE QVariantMap matchTool(bool picture, const QVariantList &tools) const;
     Q_INVOKABLE QVariantMap requiredTool(const QVariantMap &model) const;
     Q_INVOKABLE bool chooseWithTool(QString id, QString tool);
     Q_PROPERTY(QVariantMap profiles READ profiles NOTIFY changed)

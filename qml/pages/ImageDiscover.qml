@@ -5,6 +5,9 @@ import QtQuick.Dialogs
 import "../components"
 
 ColumnLayout {
+    readonly property bool canMatch: grid.enabled
+    readonly property bool matching: grid.matching
+    function matchAI() { grid.matchAI() }
     id: discover
     objectName: "imageDiscover"
     readonly property var service: win.pictures
@@ -266,6 +269,16 @@ ColumnLayout {
         width: Math.min(710, win.width - 80)
         height: Math.min(602, win.height - 80)
         background: Card {}
+        property var advice: ({})
+        property int compared: 0
+        function applyRecommendation() {
+            if (!advice.ok) return
+            filter.clear()
+            chosen = advice.files.slice()
+            const main = chosen[0].file
+            versions.currentIndex = advice.directory ? 0 : bundles.findIndex(f => f.file === main) + 1
+            list.positionViewAtIndex(entries.findIndex(f => f.file === main), ListView.Contain)
+        }
         property var entries: []
         property var chosen: []
         property string repo
@@ -278,7 +291,11 @@ ColumnLayout {
             filter.clear();
             versions.currentIndex = 0;
             chosen = directory ? entries.slice() : bundles.length === 1 ? [bundles[0]] : [];
-            open();
+            grid.cancelMatch()
+            compared = grid.compared
+            advice = studio.matchVersions(true, entries)
+            open()
+            if (compared) applyRecommendation()
         }
         function pick(i) {
             if (i === 0) {
@@ -291,9 +308,19 @@ ColumnLayout {
         }
         contentItem: ColumnLayout {
             spacing: 12
-            PanelTitle {
-                text: "选择版本"
-                font.pixelSize: 18
+            RowLayout {
+                PanelTitle {
+                    Layout.fillWidth: true
+                    text: "选择版本"
+                    font.pixelSize: 18
+                }
+                Btn {
+                    objectName: "matchImageVersion"
+                    kind: "soft"
+                    text: "AI匹配"
+                    enabled: !!variants.advice.ok
+                    onClicked: variants.applyRecommendation()
+                }
             }
             LabelText {
                 Layout.fillWidth: true
@@ -353,7 +380,9 @@ ColumnLayout {
                 }
             }
             Hint {
-                text: "保存到  models/images/" + variants.repo + "\n安装前校验文件。目录模型请保留全部分片、分词器和配置。"
+                text: (variants.compared ? "已对比 " + variants.compared + " 个缓存仓库 · " : "") +
+                      (variants.advice.ok ? "AI推荐 " + variants.advice.label + "\n" : "") +
+                      (variants.advice.reason || "") + "\n保存到  models/images/" + variants.repo
             }
             RowLayout {
                 LabelText {

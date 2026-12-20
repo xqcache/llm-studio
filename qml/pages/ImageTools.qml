@@ -13,6 +13,28 @@ ColumnLayout {
         const i = service.engines.findIndex(e => !e.installed);
         installer.show(Math.max(0, i));
     }
+    readonly property bool canMatch: service.engines.length > 0
+    function matchAI() {
+        const r = studio.matchTool(true, service.engines)
+        if (!r.ok) return win.dialogText("AI推荐", r.reason)
+        const title = "AI推荐 · " + r.name
+        const detail = platform(service.engines[r.row]) + " · " + r.side + " × " + r.side + "\n" + r.reason
+        if (service.installation || service.active)
+            return win.dialogText(title, detail + "\n请在当前任务结束后应用。")
+        const ready = r.profile && selected?.engine === r.id
+        const action = !r.installed ? "选择安装包" : ready ? "填入工作台" : "配置模型"
+        win.ask(title, detail + (!r.installed ? "\n确认安装后才会下载。" : ready ?
+                "\n将填入模型和建议尺寸，不会开始生成。" : "\n请在本地模型中配置此工具。"), action, function() {
+            if (service.installation || service.active || (selected?.id || "") !== r.profile)
+                return win.msg("状态已改变，请重新匹配")
+            if (!r.installed) installer.show(r.row)
+            else if (!ready) win.imagePage(3)
+            else {
+                win.imageDraft = Object.assign({}, win.imageDraft, { profile: r.profile, width: r.side, height: r.side })
+                win.imagePage(9)
+            }
+        })
+    }
     function platform(t) {
         return t.directory ? "MLX · Apple Silicon" : win.windows ? "Vulkan · x64" : "Metal · Apple Silicon";
     }
@@ -170,9 +192,22 @@ ColumnLayout {
         }
         contentItem: ColumnLayout {
             spacing: 15
-            PanelTitle {
-                text: installer.tool.installed ? "更新推理工具" : "安装推理工具"
-                font.pixelSize: 18
+            RowLayout {
+                PanelTitle {
+                    Layout.fillWidth: true
+                    text: installer.tool.installed ? "更新推理工具" : "安装推理工具"
+                    font.pixelSize: 18
+                }
+                Btn {
+                    text: "AI匹配"
+                    kind: "soft"
+                    enabled: !tools.service.installation
+                    onClicked: {
+                        const r = studio.matchTool(true, tools.service.engines)
+                        if (r.ok) installer.show(r.row)
+                        else win.msg(r.reason)
+                    }
+                }
             }
             RowLayout {
                 ChoiceBox {

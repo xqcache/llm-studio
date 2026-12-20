@@ -615,6 +615,15 @@ ApplicationWindow {
                     onClicked: win.page = 4
                 }
                 Btn {
+                    objectName: "aiMatch"
+                    visible: win.page === 4 || win.page === 7
+                    enabled: !!content.item?.matchAI && content.item.canMatch
+                    text: content.item?.matching ? "取消匹配" : "AI匹配"
+                    tip: win.page === 4 ? "AI推荐 · 根据本机配置对比已缓存的版本" : "AI推荐 · 匹配本机平台和推理参数"
+                    kind: "soft"
+                    onClicked: content.item.matchAI()
+                }
+                Btn {
                     visible: win.page === 4
                     glyph: "download"
                     text: "下载管理"

@@ -13,6 +13,7 @@ class VideoMemory {
     void *device = nullptr;
     using Query = int (*)(void *, Memory *);
     using Shutdown = int (*)();
+    int cuda = 0;
     Query query = nullptr;
     Shutdown shutdown = nullptr;
   public:
@@ -27,6 +28,8 @@ class VideoMemory {
         auto end = reinterpret_cast<Shutdown>(lib.resolve("nvmlShutdown"));
         if (init && get && end && init() == 0) {
             shutdown = end;
+            auto version = reinterpret_cast<int (*)(int *)>(lib.resolve("nvmlSystemGetCudaDriverVersion_v2"));
+            if (version && version(&cuda) != 0) cuda = 0;
             if (get(0, &device) == 0)
                 query = reinterpret_cast<Query>(lib.resolve("nvmlDeviceGetMemoryInfo"));
         }
@@ -38,6 +41,7 @@ class VideoMemory {
     void read(Map &out) const {
         Memory mem{};
         if (query && query(device, &mem) == 0) {
+            out["cudaDriver"] = cuda;
             out["gpuTotal"] = mem.total;
             out["gpuFree"] = mem.free;
             out["gpuUsed"] = mem.used;

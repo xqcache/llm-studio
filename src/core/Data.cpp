@@ -288,10 +288,12 @@ List parse(const Map &d) {
     auto result = variants(d.value("id").toString(), rev, d.value("siblings").toList());
     const auto base = d.value("cardData").toMap().value("base_model");
     const QStringList sources = base.typeId() == QMetaType::QString ? QStringList{base.toString()} : base.toStringList();
-    if (!sources.isEmpty()) {
+    const int limit = d.value("gguf").toMap().value("context_length").toInt();
+    if (!sources.isEmpty() || limit > 0) {
         for (auto &v : result) {
             auto m = v.toMap();
-            m["baseModels"] = QVariant(sources).toList();
+            if (!sources.isEmpty()) m["baseModels"] = QVariant(sources).toList();
+            if (limit > 0) m["contextLimit"] = limit;
             v = m;
         }
     }

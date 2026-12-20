@@ -14,6 +14,13 @@ Popup {
     padding: 23
     property int row: 0
     readonly property var item: toolsManager.engines[row] || ({})
+    function selectPackage(r) {
+        if (!r.ok) return win.msg(r.reason)
+        const target = toolsManager.engines[r.row]
+        if (!win.canInstallTool(target)) return win.msg("推荐工具暂时无法安装")
+        if (target.choice !== r.choice) toolsManager.variant(r.row, r.choice)
+        show(r.row)
+    }
     function show(index) {
         row = index;
         open();
@@ -24,7 +31,15 @@ Popup {
     Overlay.modal: Rectangle { color: win.colors.overlay }
     contentItem: ColumnLayout {
         spacing: 16
-        PanelTitle { text: "安装推理工具"; font.pixelSize: 18 }
+        RowLayout {
+            PanelTitle { text: "安装推理工具"; font.pixelSize: 18; Layout.fillWidth: true }
+            Btn {
+                text: "AI匹配"
+                kind: "soft"
+                enabled: !box.item.active
+                onClicked: box.selectPackage(studio.matchTool(false, toolsManager.engines))
+            }
+        }
         RowLayout {
             ChoiceBox {
                 objectName: "toolChoice"

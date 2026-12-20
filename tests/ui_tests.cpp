@@ -5,6 +5,7 @@
 #include <QPainter>
 #include "engine/Studio.h"
 #include "engine/Tools.h"
+#include "models/Match.h"
 #include "images/ImageRelease.h"
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -304,6 +305,147 @@ class StudioUi : public QObject {
         QVERIFY(QMetaObject::invokeMethod(choices,"activated",Q_ARG(int,1)));
         QCOMPARE(grid->property("count").toInt(),2);
     }
+    void hardwareMatching() {
+        const Match::Device unified{36,0,0,true,true}, modest{8,0,0,true,true}, pc{32,12,12040};
+        const qint64 gb = 1LL << 30;
+        const auto model = [gb](QString q, int size) {
+            return Map{{"repo","demo/Generic"},{"quant",q},{"bytes",gb*size},
+                       {"files",List{Map{{"role","weight"},{"size",gb*size}}}}};
+        };
+        auto balanced = model("Q6_K",19);
+        balanced["projectors"] = List{Map{{"size",10*gb}},Map{{"size",gb}}};
+        balanced["contextLimit"] = 8192;
+        const List options{model("LoRA",1), balanced, model("Q8_0",29)};
+        const auto match = Match::language(unified,options);
+        QCOMPARE(match["index"].toInt(),1);
+        QCOMPARE(match["projector"].toInt(),1);
+        QCOMPARE(match["context"].toString(),"8K");
+        QVERIFY(match["vision"].toBool());
+        QVERIFY(!Match::language(modest,options)["ok"].toBool());
+        QCOMPARE(Match::language(pc,{model("Q4_K_M",8),model("Q8_0",15)})["index"].toInt(),0);
+        auto ocr = model("BF16",1);
+        ocr["family"] = "Xiaomi-OCR-0";
+        QVERIFY(!Match::language(unified,{ocr})["ok"].toBool());
+        const Map gpu{{"id","special"},{"choices",QStringList{"GPU"}},{"minCuda",List{13000}}};
+        const Map general{{"id","portable"},{"choices",QStringList{"GPU","CPU"}},{"minCuda",List{12040,0}}};
+        const List tools{gpu,general};
+        const auto tool = Match::tool(pc,tools,balanced,{}, "special", true);
+        QCOMPARE(tool["id"].toString(),"portable");
+        QCOMPARE(tool["choice"].toInt(),0);
+        QCOMPARE(tool["context"].toString(),"4K");
+        const Map current{{"id","active"},{"current","v1"},{"supportsDraft",true},{"choices",QStringList{"ARM"}}};
+        QCOMPARE(Match::tool(unified,{current,general},balanced,{},"active",true)["id"].toString(),"active");
+        QCOMPARE(Match::tool({16},tools,balanced,{}, {},false)["choice"].toInt(),1);
+        QVERIFY(!Match::tool(pc,tools,balanced,"special",{},false)["ok"].toBool());
+        const auto image = [gb](QString name) {
+            return Map{{"repo","demo/Z-Image-Turbo"},{"file",name},{"size",gb}};
+        };
+        List parts{image("main.Q4-00001-of-00002.gguf"),image("vae/ae.safetensors"),
+                   image("text_encoder/qwen_3_4b.gguf"),image("addon-LoRA.gguf")};
+        QVERIFY(!Match::picture(unified,parts)["ok"].toBool());
+        parts << image("main.Q4-00002-of-00002.gguf");
+        const auto files = Match::picture(unified,parts)["files"].toList();
+        QCOMPARE(files.size(),4);
+        QVERIFY(!files.contains(parts[3]));
+        QVERIFY(!Match::picture(modest,parts)["ok"].toBool());
+        List directory{image("transformer/model-00001-of-00002.safetensors"), image("tokenizer/tokenizer.json"),
+                       image("text_encoder/model.safetensors"),image("vae/model.safetensors")};
+        QVERIFY(!Match::picture(unified,directory)["ok"].toBool());
+        directory << image("transformer/model-00002-of-00002.safetensors");
+        QVERIFY(Match::picture(unified,directory)["directory"].toBool());
+        QVERIFY(!Match::picture(pc,directory)["ok"].toBool());
+    }
+
+    void applyRecommendedContext() {
+        const auto original = settings();
+        auto restore = qScopeGuard([&] {
+            write("config/settings.json",original);
+            QFile::remove(path("config/models.json"));
+            QFile::remove(path("engines/llama.cpp/release.json"));
+        });
+        QVERIFY(QDir().mkpath(path("engines/llama.cpp")));
+        QVERIFY(write("engines/llama.cpp/release.json",{{"tool","llama"},{"version","b9999"}}));
+        const Map m{{"id","sample"},{"family","Generic"},{"repo","demo/example"},{"quant","Q4"},{"contextLimit",4096},
+                    {"files",List{Map{{"role","weight"},{"path","demo/example/sample.gguf"},{"size",104857600}}}}};
+        QVERIFY(write("config/models.json",{{"models",List{m}}}));
+        auto demo = original;
+        demo["defaultEngine"] = "splash";
+        demo["active"] = "sample";
+        QVERIFY(write("config/settings.json",demo));
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->setProperty("page",7);
+        auto *button = findVisual(w->contentItem(),"aiMatch");
+        QTRY_VERIFY(button && button->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        QTRY_VERIFY(findVisual(w->contentItem(),"confirmAccept"));
+        QCOMPARE(w->property("engineId").toString(),"splash");
+        QVERIFY(QMetaObject::invokeMethod(findVisual(w->contentItem(),"confirmAccept"),"clicked"));
+        QTRY_COMPARE(w->property("page").toInt(),1);
+        QCOMPARE(w->property("engineId").toString(),"llama");
+        QTRY_VERIFY(findVisual(w->contentItem(),"input_maxContext"));
+        QCOMPARE(findVisual(w->contentItem(),"input_maxContext")->property("text").toString(),"4");
+        QVERIFY(w->property("anyDirty").toBool());
+        QVERIFY(w->property("off").toBool());
+        QVERIFY(!QFileInfo::exists(path("config/profiles/llama/sample.json")));
+    }
+
+    void catalogMatching() {
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->resize(1060,710);
+        w->setProperty("page",4);
+        QTRY_VERIFY(findVisual(w->contentItem(),"search"));
+        auto *button = findVisual(w->contentItem(),"aiMatch");
+        QVERIFY(button && button->isVisible() && button->isEnabled());
+        auto *feed = static_cast<Discovery *>(view.library.feed());
+        feed->leave();
+        const QString repo = "example/Generic-GGUF";
+        const List rows{Map{{"repo",repo},{"downloads",100},{"kind","GGUF"}}};
+        view.library.setProperty("results",rows);
+        const List files{Map{{"role","weight"},{"size",104857600}}};
+        const List variants{Map{{"repo",repo},{"quant","LoRA"},{"files",files},{"bytes",512},{"parts",1}},
+                            Map{{"repo",repo},{"quant","Q6_K"},{"files",files},{"bytes",104857600},{"parts",1}}};
+        feed->versions.cache.insert(repo,new VersionCache::Manifest{{},variants,{}});
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        auto *picker = w->findChild<QObject *>("modelVariants");
+        QVERIFY(picker);
+        QTRY_VERIFY(picker->property("visible").toBool());
+        QCOMPARE(picker->property("selected").toInt(),1);
+        QCOMPARE(picker->property("compared").toInt(),1);
+        QVERIFY(!view.library.transfer.busy());
+        QMetaObject::invokeMethod(picker,"close");
+        w->setProperty("imageMode",true);
+        QTRY_VERIFY(findVisual(w->contentItem(),"imageSearch"));
+        auto &pic = view.studio.images;
+        auto *images = static_cast<Discovery *>(pic.feed());
+        images->leave();
+        pic.setProperty("results",rows);
+        const List choices{Map{{"repo",repo},{"file","extra-LoRA.gguf"},{"size",512},{"url","a"}},
+                           Map{{"repo",repo},{"file","main.Q4_K.gguf"},{"size",104857600},{"url","b"}}};
+        images->versions.cache.insert(repo,new VersionCache::Manifest{{},choices,{}});
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        auto *versions = w->findChild<QObject *>("imageVersions");
+        QVERIFY(versions);
+        QTRY_VERIFY(versions->property("visible").toBool());
+        QCOMPARE(versions->property("chosen").value<QJSValue>().toVariant().toList(),List{choices.last()});
+        QMetaObject::invokeMethod(versions,"close");
+        w->setProperty("page",7);
+        QTRY_VERIFY(w->findChild<QObject *>("imageTools"));
+        for (bool picture : {true,false}) {
+            w->setProperty("imageMode",picture);
+            QTRY_VERIFY(button->isEnabled());
+            QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+            QTRY_VERIFY(findVisual(w->contentItem(),"confirmAccept"));
+            auto *cancel = findVisual(w->contentItem(),"confirmCancel");
+            QVERIFY(cancel && QMetaObject::invokeMethod(cancel,"clicked"));
+        }
+        QVERIFY(!view.tools.property("busy").toBool());
+        QVERIFY(!w->property("anyDirty").toBool());
+    }
+
     void genericDownloadPreview() {
         const auto original = settings();
         auto restore = qScopeGuard([&] { write("config/settings.json", original); });
@@ -336,6 +478,12 @@ class StudioUi : public QObject {
         QTRY_VERIFY(popup->property("vision").toBool());
         auto *option = findVisual(window->contentItem(),"downloadVision");
         QVERIFY(option && option->isEnabled());
+        auto *recommend = findVisual(window->contentItem(),"matchLanguageVersion");
+        QVERIFY(recommend && recommend->isEnabled());
+        popup->setProperty("vision",false);
+        QVERIFY(QMetaObject::invokeMethod(recommend,"clicked"));
+        QCOMPARE(popup->property("selected").toInt(),3);
+        QVERIFY(popup->property("vision").toBool());
         auto *download = findVisual(window->contentItem(),"startDownload");
         QVERIFY(download && download->isEnabled());
         QVERIFY(popup->property("height").toInt() <= window->height());

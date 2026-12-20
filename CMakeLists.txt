@@ -29,6 +29,7 @@ qt_standard_project_setup()
 file(GLOB_RECURSE views RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS qml/*.qml resources/icons/*.svg)
 list(APPEND views resources/language-recommendations.json resources/image-recommendations.json scripts/image-worker.py scripts/mac-llama.py scripts/update-tool.py scripts/splash-control.py)
 set(studio_sources
+    src/models/Match.cpp
     src/images/Pictures.cpp src/images/Catalog.cpp src/images/Adapters.cpp src/images/ImageApi.cpp
     src/ocr/Documents.cpp src/ocr/Export.cpp
     src/core/Workspace.cpp

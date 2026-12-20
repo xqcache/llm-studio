@@ -44,7 +44,11 @@ class Pictures final : public QObject {
     QVariantList inventory() const;
     QVariantList gallery() const;
     QVariantList engines() const;
+    QVariantMap profile(QString id) const;
+    QVariantMap selectedProfile() const { return profile(settings.value("selected").toString()); }
+    QString validate(QVariantMap model) const;
     QVariantList downloads() const;
+    static QVariantMap componentRules(const QString &name);
     Q_INVOKABLE QVariantMap suggest(QString name, QString engine) const;
     Q_INVOKABLE void scan();
     Q_INVOKABLE void search(QString term, QString type);
@@ -119,7 +123,6 @@ class Pictures final : public QObject {
     QString resolve(QString file) const;
     static QString id();
     static QByteArray json(const QVariant &data);
-    Map profile(QString id) const;
     void next();
     void run();
     void request(int attempts);
@@ -136,6 +139,5 @@ class Pictures final : public QObject {
     void installError(QString error);
     void step(QString exe, QStringList args, std::function<void()> success);
     QString executable(QString engine) const;
-    QString validate(Map model) const;
     bool blocked() const;
 };

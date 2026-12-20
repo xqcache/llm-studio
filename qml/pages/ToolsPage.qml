@@ -8,6 +8,43 @@ ColumnLayout {
         const row = toolsManager.engines.findIndex(item => win.canInstallTool(item));
         installer.show(Math.max(0, row));
     }) : null
+    readonly property bool canMatch: toolsManager.engines.length > 0
+    function matchAI() {
+        const r = studio.matchTool(false, toolsManager.engines)
+        if (!r.ok) return win.dialogText("AI推荐", r.reason)
+        const title = "AI推荐 · " + r.name
+        const modelId = studio.current.id
+        const switching = r.id !== win.engineId
+        const detail = r.platform + (modelId ? " · 上下文 " + r.context + " Token · " + (r.vision ? "图片输入开" : "图片输入关") : "") + "\n" + r.reason
+        const item = toolsManager.engines[r.row]
+        if (!r.installed) {
+            if (!win.canInstallTool(item))
+                return win.dialogText(title, detail + "\n当前工具暂时无法安装。")
+            win.ask(title, detail + "\n将预选安装包，确认安装后才会下载。", "选择安装包", function() {
+                if (win.canInstallTool(toolsManager.engines[r.row])) installer.selectPackage(r)
+            })
+            return
+        }
+        if (!win.off || !win.canModify || !studio.canEditProfile || r.exceeds || (switching && win.anyDirty))
+            return win.dialogText(title, detail + (r.exceeds ? "\n请先选择更小的模型。" :
+                "\n请先停止服务、结束任务并处理未保存的设置。"))
+        const action = switching ? "切换工具" : modelId ? "填入参数" : "选择模型"
+        win.ask(title, detail + (switching ? "\n将切换当前推理工具。" : "") +
+                (modelId ? "\n上下文和图片输入将填入启动参数，保存后生效。" : "\n选择模型后可匹配上下文。"),
+                action, function() {
+            if (!win.off || !win.canModify || !studio.canEditProfile || studio.current.id !== modelId ||
+                    (switching && win.anyDirty)) return win.msg("状态已改变，请重新匹配")
+            const item = toolsManager.engines[r.row]
+            if (!item.custom && item.choice !== r.choice) toolsManager.variant(r.row, r.choice)
+            if (switching) studio.chooseTool(r.id)
+            if (win.engineId !== r.id) return
+            if (!modelId) { win.page = 3; return }
+            if (studio.current.id !== modelId) return win.msg("模型已改变，请重新匹配")
+            win.edit("maxContext", r.context)
+            win.edit("vision", r.vision)
+            win.page = 1
+        })
+    }
     ToolInstaller { id: installer }
     spacing: win.gap
     Repeater {

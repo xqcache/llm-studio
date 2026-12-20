@@ -4,6 +4,9 @@ import QtQuick.Controls.Basic
 import "../components"
 
 ColumnLayout {
+    readonly property bool canMatch: results.enabled
+    readonly property bool matching: results.matching
+    function matchAI() { results.matchAI() }
     id: browse
     spacing: win.gap
     readonly property var authors: ["全部作者"].concat(Array.from(new Set(library.results.map(r => r.repo.split("/")[0]))).sort((a,b) => a.localeCompare(b)))
@@ -279,9 +282,13 @@ ColumnLayout {
             results.positionViewAtBeginning()
         }
         function onShowVariants() {
-            variants.selectVersion(0);
-            quants.positionViewAtBeginning();
-            variants.open();
+            results.cancelMatch()
+            variants.compared = results.compared
+            variants.advice = studio.matchVersions(false, library.variants)
+            variants.selectVersion(0)
+            quants.positionViewAtBeginning()
+            variants.open()
+            if (variants.compared) variants.applyRecommendation()
         }
     }
     Popup {
@@ -290,7 +297,17 @@ ColumnLayout {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
-        width: 520
+        width: 590
+        property var advice: ({})
+        property int compared: 0
+        function applyRecommendation() {
+            if (!advice.ok) return
+            selectVersion(advice.index)
+            vision = advice.vision
+            draft = offerDraft && !!win.engine.supportsDraft && !!advice.draft
+            projector = advice.projector
+            quants.positionViewAtIndex(selected, ListView.Contain)
+        }
         padding: 22
         property int selected: 0
         property var entry: library.variants[selected] || ({})
@@ -298,6 +315,7 @@ ColumnLayout {
         property int projector: 0
         property bool draft: false
         readonly property var projections: entry.projectors || []
+        readonly property real selectionBytes: Number(entry.bytes || 0) + (vision ? Number(projections[projector]?.size || 0) : 0)
         readonly property bool offerDraft: !win.windows && !!entry.draft
         function selectVersion(i) {
             selected = i;
@@ -307,11 +325,18 @@ ColumnLayout {
         }
         background: Card {}
         contentItem: ColumnLayout {
-            spacing: 13
+            spacing: 10
             RowLayout {
                 PanelTitle {
                     Layout.fillWidth: true
                     text: "选择量化版本"
+                }
+                Btn {
+                    objectName: "matchLanguageVersion"
+                    kind: "soft"
+                    text: "AI匹配"
+                    enabled: !!variants.advice.ok
+                    onClicked: variants.applyRecommendation()
                 }
                 Btn {
                     kind: "icon"
@@ -353,6 +378,10 @@ ColumnLayout {
                             Layout.fillWidth: true
                             text: variant.modelData.quant
                             font.weight: Font.Medium
+                        }
+                        Pill {
+                            visible: !!variants.advice.ok && variant.index === variants.advice.index
+                            text: "AI推荐"
                         }
                         Pill {
                             visible: !!variant.modelData.installed
@@ -402,12 +431,14 @@ ColumnLayout {
                 elide: Text.ElideMiddle
             }
             Hint {
-                text: win.pictures.estimate((variants.entry.files || []).reduce((n,f) => n + Number(f.size || 0),0)) + " · " + (variants.draft ? "草稿模型优先复用，额外下载量另计。" : "仅按权重估算，运行前请确认引擎兼容性。")
+                text: (variants.compared ? "已对比 " + variants.compared + " 个缓存仓库 · " : "") +
+                      (variants.advice.ok ? "AI推荐 " + variants.advice.label + (variants.advice.context ? " · " + variants.advice.context + " Token" : "") + "\n" : "") +
+                      (variants.advice.reason || "") + (variants.draft ? " · 草稿模型另计" : "")
             }
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: "所选文件　" + win.pretty((variants.entry.files || []).filter(f => f.role === "weight").reduce((n, x) => n + Number(x.size), 0) + (variants.vision ? Number(variants.projections[variants.projector]?.size || 0) : 0))
+                    text: "所选文件　" + win.pretty(variants.selectionBytes) + " · " + win.pictures.estimate(variants.selectionBytes)
                     font.pixelSize: 13
                 }
                 Btn {

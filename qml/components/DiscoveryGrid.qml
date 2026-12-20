@@ -13,6 +13,45 @@ GridView {
     property real recentOffset: 0
     property bool switching: false
     signal inspect(string repo)
+    readonly property bool matching: retry.running
+    property int compared: 0
+    property int attempts: 0
+    Timer {
+        id: retry
+        interval: 400
+        onTriggered: grid.compare()
+    }
+    function cancelMatch() { retry.stop() }
+    function matchAI() {
+        if (matching) {
+            retry.stop()
+            return
+        }
+        attempts = 0
+        compare()
+    }
+    function compare() {
+        if (!enabled) return
+        const candidates = Array.from(feed.active ? featuredModels : []).concat(Array.from(model))
+        if (!candidates.length && !feed.loading) {
+            win.msg("当前筛选没有可比较的模型")
+            return
+        }
+        const result = studio.matchCatalog(win.imageMode, candidates)
+        if (attempts++ < 20 && (!result.checked || (result.checked < Math.min(3, candidates.length) && attempts < 5))) {
+            retry.restart()
+            return
+        }
+        if (!result.ok) {
+            win.msg(result.reason)
+            return
+        }
+        // A cached inspection opens the picker synchronously. Manual opens never inherit this request.
+        compared = result.checked
+        inspect(result.repo)
+        compared = 0
+    }
+    onEnabledChanged: if (!enabled) retry.stop()
     Layout.fillWidth: true
     Layout.fillHeight: true
     clip: true
@@ -25,6 +64,7 @@ GridView {
         Qt.callLater(positionViewAtBeginning)
     }
     function selectOrder(recent) {
+        retry.stop()
         if (recent === feed.latest) return
         switching = true
         cancelFlick()
@@ -42,6 +82,7 @@ GridView {
     onContentYChanged: if (moving || bar.pressed) loadNearEnd()
     onMovementEnded: loadNearEnd()
     onFilteredChanged: {
+        retry.stop()
         recentOffset = downloadsOffset = 0
         Qt.callLater(positionViewAtBeginning)
     }

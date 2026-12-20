@@ -56,8 +56,20 @@ List Tools::engines() const {
         m["directory"] = path(spec.directory());
         m["source"] = spec.source;
         m["options"] = spec.options;
+        m["minContextK"] = 2;
 #ifdef Q_OS_WIN
         const auto dir = spec.directory();
+        // Capabilities of the managed packages, in the same order as the installer.
+        m["minCuda"] = spec.id == "llama" ? QVariantList{12040, 0} : QVariantList{13000};
+        if (spec.id == "strata") {
+            m["matchFamily"] = "Qwen4-35B-A3B";
+            m["matchParts"] = 2;
+        }
+        if (spec.id == "atomic") {
+            m["matchFamily"] = "Qwen4-35B-A3B";
+            m["minContextK"] = 8;
+            m["textOnlyPackage"] = true;
+        }
         m["choices"] = labels.value(spec.id);
         m["choice"] = task->variants.value(spec.id);
         m["active"] = task->activeRow == l.size();
@@ -81,6 +93,8 @@ List Tools::engines() const {
 #else
         auto current = installedVersion(spec.directory());
         const bool llama = spec.id == "llama";
+        m["supportsDraft"] = spec.id == "splash";
+        if (spec.id == "splash") m["minContextK"] = 1;
         m["choices"] = QStringList{llama ? "Metal / CPU · ARM64" : "Apple Silicon"};
         m["choice"] = 0;
         m["active"] = task->activeRow == l.size();

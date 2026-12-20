@@ -62,6 +62,13 @@ QString Pictures::executable(QString engine) const {
 #endif
         ;
 }
+Map Pictures::componentRules(const QString &name) {
+    for (const auto &f : families) {
+        if (name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption)))
+            return {{"kind", f.id}, {"encoder", f.encoder}, {"vae", f.vae}};
+    }
+    return {};
+}
 Map Pictures::suggest(QString name, QString engine) const {
     for (const auto &f : families) {
         if (!name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption)))

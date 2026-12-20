@@ -11,6 +11,10 @@ class VersionCache final : public QObject {
     void configure(Parser parse) { parser = parse; }
     void prime(const QVariantList &page);
     void warm(const QString &repo);
+    QVariantList cached(const QString &repo) const {
+        const auto *saved = cache.object(repo);
+        return saved ? saved->files : QVariantList{};
+    }
     bool contains(const QString &repo) const { return cache.contains(repo); }
     void inspect(const QString &repo, Callback done, bool fresh = false);
     void observe(const QString &repo, const QString &revision);
