@@ -89,7 +89,7 @@ jobs:
           $env:QT_FORCE_STDERR_LOGGING = '1'
           $process = Start-Process $exe -Wait -PassThru -RedirectStandardError "$env:RUNNER_TEMP/portable.log"
           Get-Content "$env:RUNNER_TEMP/portable.log"
-          if ($process.ExitCode -ne 0 -or (Get-ChildItem "$env:LLM_STUDIO_SHOTS/*.png").Count -ne 10 -or !(Test-Path "$env:LLM_STUDIO_HOME/data/studio.db")) { throw "Portable startup failed ($($process.ExitCode))" }
+          if ($process.ExitCode -ne 0 -or (Get-ChildItem "$env:LLM_STUDIO_SHOTS/*.png").Count -ne 11 -or !(Test-Path "$env:LLM_STUDIO_HOME/data/studio.db")) { throw "Portable startup failed ($($process.ExitCode))" }
           Compress-Archive -Path portable -DestinationPath "$env:PACKAGE.zip"
       - uses: actions/upload-artifact@v4
         with:

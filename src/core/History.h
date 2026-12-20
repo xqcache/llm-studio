@@ -18,5 +18,7 @@ bool append(const QString &engine, const QString &model, const QString &id,
             const QString &prompt, const QString &answer, bool image);
 List chats(const QString &engine, const QString &model);
 List messages(const QString &id);
+List pictures(const QString &kind);
+bool picture(const QString &kind, const QString &id, const Map &record);
 bool erase(const QString &id);
 }

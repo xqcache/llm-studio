@@ -450,7 +450,7 @@ class WindowsUiTest : public QObject {
         QCOMPARE(engine.rootObjects().size(), 1);
         auto *root = engine.rootObjects().first();
         QCOMPARE(root->property("page").toInt(), 0);
-        QCOMPARE(root->property("pageCount").toInt(), 10);
+        QCOMPARE(root->property("pageCount").toInt(), 11);
         QVERIFY(root->property("localChat").toBool());
         QCOMPARE(studio.apiAddress(), api);
         QTRY_COMPARE(studio.property("state").toString(), QString("running"));

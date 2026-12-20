@@ -362,7 +362,7 @@ ColumnLayout {
                 elide: Text.ElideMiddle
             }
             Hint {
-                text: variants.draft ? "草稿模型优先复用，额外下载量另计。" : "下载后校验 SHA-256。运行前请确认推理工具支持所选模型。"
+                text: win.pictures.estimate((variants.entry.files || []).reduce((n,f) => n + Number(f.size || 0),0)) + " · " + (variants.draft ? "草稿模型优先复用，额外下载量另计。" : "仅按权重估算，运行前请确认引擎兼容性。")
             }
             RowLayout {
                 LabelText {

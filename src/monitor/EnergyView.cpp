@@ -49,7 +49,7 @@ void Studio::refreshEnergy(const Map &record) {
     }
 #endif
     List machineUpdates;
-    const bool stored = History::machine(at,watts,previousMachine,session.isEmpty() && !changing && state=="off");
+    const bool stored = History::machine(at,watts,previousMachine,!images.generating() && session.isEmpty() && !changing && state=="off");
     const bool loaded = History::changes("machine",machineRevision,machineUpdates);
     for (const auto &v : std::as_const(machineUpdates)) {
         const auto item = v.toMap();

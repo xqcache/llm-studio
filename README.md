@@ -1,15 +1,18 @@
 # LLM Studio
 
-在 macOS 和 Windows 上下载、运行和管理本地大语言模型。你可以直接在工作台里对话、识别文档，也可以把本地推理服务接入兼容 OpenAI API 的客户端。
+在 macOS 和 Windows 上下载、运行和管理本地语言模型与生图模型。你可以直接在工作台里对话、识别文档，也可以把本地推理服务接入兼容 OpenAI API 的客户端。
 
 **[下载便携版](https://github.com/xqcache/llm-studio/releases/latest)** · [使用指南](docs/usage.md) · [编译与部署](#build) · [致谢](#credits)
 
 ## 功能与运行截图
 
+> 图片生成属于 0.2.0 开发版功能，已发布的 0.1.1 安装包不包含此功能。
+
 ![运行总览显示模型选择、服务启停、实时速度曲线、内存占用和快捷参数](docs/screenshots/studio/overview.png)
 
 - **模型与推理工具**　搜索 GGUF 模型，选择量化版本和视觉投影。支持并行下载、模型断点续传、文件校验和推理工具版本回退。
 - **运行总览**　切换模型、启停服务，调整上下文长度等常用参数。查看首字延迟、生成速度、Token 用量和运行日志。
+- **图片生成**　在工作台进行文生图、图生图，调整尺寸、种子和 LoRA。支持任务排队、图片库、参数复用及本地 API。[配置指南](docs/images.md)
 - **工作台**　「对话」支持流式回答、粘贴图片和 Markdown 渲染。「文档识别」可用视觉模型识别图片或 PDF，校对后可导出 Markdown、Word、Excel 或可搜索 PDF。
 - **界面外观**　在「偏好设置」选择浅色、[深色](docs/screenshots/studio/workbench-dark.png)或跟随系统。
 - **能耗统计**　分别查看整机与推理工具的用电量和电费，支持固定电价和峰谷电价。推理功耗为估算值。
@@ -107,5 +110,6 @@ Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT\*.dll" portable
 感谢以下项目的维护者和贡献者，以及发布模型、量化权重与视觉组件的社区成员。
 
 - [Splash](https://github.com/incoai/splash)、[llama.cpp](https://github.com/ggml-org/llama.cpp)、[Atomic Engine](https://github.com/AtomicBot-ai/atomic-engine) 和 [Strata](https://github.com/Niko1221/Strata) 提供本地推理能力。
+- [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)、[MFLUX](https://github.com/mflux-community/mflux) 提供图片生成能力。[uv](https://github.com/astral-sh/uv) 用于管理独立 Python 环境。
 - [Hugging Face](https://huggingface.co/) 和 [HF Mirror](https://hf-mirror.com/) 提供模型仓库与下载服务。
 - [Qt](https://www.qt.io/) 提供跨平台界面、网络和 PDF 支持，[SQLite](https://sqlite.org/) 用于本机历史记录与统计。

@@ -512,7 +512,10 @@ class StudioUi : public QObject {
         auto pick = [&](int i) {
             QVERIFY(QMetaObject::invokeMethod(selector, "pick", Q_ARG(int, i)));
         };
-        pick(2);
+        auto *darkCard = findVisual(w->contentItem(), "theme-dark");
+        QVERIFY(darkCard);
+        QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier,
+                          darkCard->mapToScene(darkCard->boundingRect().center()).toPoint());
         QTRY_VERIFY(w->property("darkMode").toBool());
         QCOMPARE(read("config/interface.json").value("appearance").toString(), QString("dark"));
         {
@@ -1229,11 +1232,115 @@ class StudioUi : public QObject {
         QVERIFY(chat->property("attachment").toUrl().isEmpty());
         clip->clear();
     }
+    void picturePages() {
+        TestWindow view;
+        auto *root = view.window();
+        QVERIFY(root);
+        root->setProperty("imageMode", true);
+        for (auto [page, name] : QMap<int, QString>{{0, "imageOverview"},
+                                                    {3, "imageLibrary"},
+                                                    {4, "imageDiscover"},
+                                                    {7, "imageTools"},
+                                                    {10, "imageGallery"}}
+                                     .asKeyValueRange()) {
+            root->setProperty("page", page);
+            QTRY_VERIFY(root->findChild<QObject *>(name));
+            QCoreApplication::processEvents();
+        }
+        root->setProperty("painting", true);
+        root->setProperty("page", 9);
+        QTRY_VERIFY(root->findChild<QObject *>("imageWorkbench"));
+        root->findChild<QObject *>("imagePrompt")->setProperty("text", "local test");
+        root->setProperty("page", 10);
+        root->setProperty("page", 9);
+        QTRY_COMPARE(root->findChild<QObject *>("imagePrompt")->property("text").toString(),
+                     QString("local test"));
+    }
+    void pictureService() {
+        // Simulate only the engine boundary. Exercise the real HTTP, PNG and SQLite paths.
+        TestWindow view;
+        auto &pic = view.studio.images;
+        QVERIFY(pic.suggest("unknown", "sd").isEmpty());
+        QCOMPARE(pic.suggest("user/Z-Image-Turbo-Q8", "sd")["kind"], "turbo");
+        QCOMPARE(pic.suggest("user/Qwen-Image-2512", "sd")["kind"], "qwen2512");
+        QVERIFY(!pic.saveProfile({{"name", "Missing"}, {"kind", "qwen"}, {"engine", "sd"}, {"id", "x"}}));
+        QVERIFY(QDir().mkpath(path("engines/images/sd")));
+        QFile fake(path("engines/images/sd/sd-server"));
+        QVERIFY(fake.open(QIODevice::WriteOnly));
+        fake.write(R"PY(#!/usr/bin/python3
+from http.server import HTTPServer,BaseHTTPRequestHandler
+import json,sys
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert self.path == "/sdapi/v1/txt2img"
+        assert self.headers.get("Authorization") == "Bearer "+sys.argv[sys.argv.index("--api-key")+1]
+        obj=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert obj["width"]==512 and obj["prompt"]=="test"
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"images":["iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="]}')
+HTTPServer(("127.0.0.1",int(sys.argv[sys.argv.index("--listen-port")+1])),Handler).serve_forever()
+)PY");
+        fake.close();
+        QVERIFY(fake.setPermissions(QFile::ReadOwner | QFile::ExeOwner));
+        QFile weight(path("models/mock.safetensors"));
+        QVERIFY(weight.open(QIODevice::WriteOnly));
+        weight.write("fake");
+        weight.close();
+        QVERIFY(pic.saveProfile({{"name", "Mock"},
+                                 {"kind", "checkpoint"},
+                                 {"engine", "sd"},
+                                 {"id", "demo"},
+                                 {"model", "models/mock.safetensors"}}));
+        Map job{{"prompt", "test"}, {"width", 512}, {"height", 512}, {"profile", "demo"},
+                {"steps", 5},       {"seed", 17},   {"cfg", 3}};
+        QVERIFY(pic.submit(job, 3));
+        pic.promote(2);
+        pic.cancel(2);
+        QTRY_VERIFY_WITH_TIMEOUT(!pic.generating() && pic.property("jobs").toList().isEmpty(), 15000);
+        QCOMPARE(pic.gallery().size(), 2);
+        QVERIFY(pic.loaded());
+        QCOMPARE(pic.gallery().first().toMap()["seed"].toInt(), 19);
+        auto entry = pic.gallery().first().toMap();
+        QSignalSpy restored(&pic, &Pictures::restored);
+        pic.restore(entry["url"].toUrl());
+        QCOMPARE(restored.size(), 1);
+        QCOMPARE(restored.first()[0].toMap()["prompt"], "test");
+        pic.preset("saved", job);
+        QCOMPARE(pic.property("presets").toList().size(), 1);
+        pic.favorite(idOf(entry));
+        QVERIFY(pic.gallery().first().toMap()["star"].toBool());
+        pic.release();
+        QVERIFY(!pic.loaded());
+        QTcpServer reserve;
+        QVERIFY(reserve.listen(QHostAddress::LocalHost, 0));
+        auto port = reserve.serverPort();
+        reserve.close();
+        pic.listen(true, port, true, "short");
+        QVERIFY(!pic.listening());
+        pic.listen(true, port, false, {});
+        QVERIFY(pic.listening());
+        QNetworkAccessManager net;
+        net.setProxy(QNetworkProxy::NoProxy);
+        QNetworkRequest req{QUrl(QString("http://127.0.0.1:%1/v1/images/generations").arg(port))};
+        req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+        auto r = net.post(req, R"({"prompt":"test","size":"512x512"})");
+        QTRY_VERIFY_WITH_TIMEOUT(r->isFinished(), 15000);
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QVERIFY(r->readAll().contains("b64_json"));
+        pic.listen(false, port, false, {});
+        pic.release();
+        for (auto item : pic.gallery())
+            pic.erase({idOf(item.toMap())});
+        QVERIFY(pic.gallery().isEmpty());
+        fake.remove();
+        weight.remove();
+    }
     void crossPlatformNavigation() {
         TestWindow view;
         auto *root = view.window();
         QVERIFY(root);
-        QCOMPARE(root->property("pageCount").toInt(),10);
+        QCOMPARE(root->property("pageCount").toInt(), 11);
         root->setProperty("page",9);
         QTRY_VERIFY(root->findChild<QObject *>("localChat"));
         QVERIFY(view.studio.chat());

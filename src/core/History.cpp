@@ -32,6 +32,7 @@ void schema(DB db) {
     int v = version.value(0).toInt();
     version.finish();
     if (v > 1) throw QStringLiteral("History database requires a newer Studio");
+    sql(db,"CREATE TABLE IF NOT EXISTS picture_records(kind TEXT, id TEXT, payload TEXT NOT NULL, PRIMARY KEY(kind,id))");
     if (v == 1) return;
     sql(db,"BEGIN IMMEDIATE");
     // The Splash collector can also create these first two tables before Studio starts.
@@ -365,5 +366,19 @@ List messages(const QString &id) {
 }
 bool erase(const QString &id) {
     return run([&](DB db){sql(db,"DELETE FROM chat_sessions WHERE id=?",{id});});
+}
+List pictures(const QString &kind) {
+    List records;
+    run([&](DB db) {
+        auto q = sql(db,"SELECT payload FROM picture_records WHERE kind=? ORDER BY rowid DESC",{kind});
+        while (q.next()) records << decode(q.value(0));
+    },false);
+    return records;
+}
+bool picture(const QString &kind, const QString &id, const Map &record) {
+    return run([&](DB db) {
+        if (record.isEmpty()) sql(db,"DELETE FROM picture_records WHERE kind=? AND id=?",{kind,id});
+        else sql(db,"INSERT INTO picture_records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET payload=excluded.payload",{kind,id,json(record)});
+    });
 }
 } // namespace History

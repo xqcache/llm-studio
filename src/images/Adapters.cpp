@@ -1,0 +1,273 @@
+#include "Pictures.h"
+using namespace Data;
+
+namespace {
+struct Family {
+    QString id, title, match, encoder, vae;
+    int steps;
+    double cfg;
+};
+const QList<Family> families = {{"turbo", "Z-Image-Turbo", "z[._ -]?image[._ -]?turbo", "qwen[_-]?3[._ -]?4b",
+                                 "ae\\.safetensors|flux.*vae", 9, 1},
+                                {"qwen2512", "Qwen-Image 2512", "qwen[._ -]?image[._ -]?2512",
+                                 "qwen[_-]?2[._]?5.*vl.*7b", "qwen.*image.*vae", 30, 4},
+                                {"qwen", "Qwen-Image", "qwen[._ -]?image(?![._ -]?(edit|2\\.))",
+                                 "qwen[_-]?2[._]?5.*vl.*7b", "qwen.*image.*vae", 30, 4},
+                                {"checkpoint", "单文件权重 / SDXL", "sdxl|stable.diffusion", {}, {}, 25, 6},
+                                {"custom", "自定义分体权重", "^$", {}, {}, 25, 4}};
+} // namespace
+List Pictures::engines() const {
+    List list;
+    for (auto key : {QString("sd"), QString("mlx")}) {
+        const bool mlx = key == "mlx";
+#if !defined(Q_OS_MACOS) || !defined(Q_PROCESSOR_ARM_64)
+        if (mlx)
+            continue;
+#endif
+        List kinds;
+        for (auto &f : families) {
+            if (mlx && f.encoder.isEmpty())
+                continue;
+            kinds << Map{{"id", f.id},
+                         {"name", f.title},
+                         {"steps", f.steps},
+                         {"cfg", f.cfg},
+                         {"negative", f.id != "turbo"},
+                         {"components", !mlx && !f.encoder.isEmpty()},
+                         {"acceleration", f.id == "qwen2512"},
+                         {"split", !mlx && f.id != "checkpoint"}};
+        }
+        auto dir = "engines/images/" + key;
+        list << Map{{"id", key},
+                    {"name", mlx ? "MFLUX" : "stable-diffusion.cpp"},
+                    {"kinds", kinds},
+                    {"directory", mlx},
+                    {"version", read(dir + "/version.json").value("version", "未安装")},
+                    {"installed", QFileInfo(executable(key)).isExecutable()},
+                    {"rollback", QFileInfo::exists(path(dir + ".old/version.json"))}};
+    }
+    return list;
+}
+QString Pictures::executable(QString engine) const {
+    if (engine == "mlx") {
+        auto rel = read("engines/images/mlx/version.json").value("python").toString();
+        return rel.startsWith("runtimes/python/") && safe(rel) ? path(rel) : QString();
+    }
+    return path("engines/images/sd/sd-server")
+#ifdef Q_OS_WIN
+           + ".exe"
+#endif
+        ;
+}
+Map Pictures::suggest(QString name, QString engine) const {
+    for (const auto &f : families) {
+        if (!name.contains(QRegularExpression(f.match, QRegularExpression::CaseInsensitiveOption)))
+            continue;
+        Map m{{"kind", f.id}, {"steps", f.steps}, {"cfg", f.cfg}};
+        if (engine == "sd" && !f.encoder.isEmpty()) {
+            for (auto key : {"encoder", "vae"}) {
+                QStringList matches;
+                QRegularExpression pattern(key == QString("encoder") ? f.encoder : f.vae,
+                                           QRegularExpression::CaseInsensitiveOption);
+                for (auto v : files) {
+                    const auto file = v.toString();
+                    if (QFileInfo(file).fileName().contains(pattern))
+                        matches << file;
+                }
+                if (matches.size() == 1)
+                    m[key] = matches.first();
+            }
+        }
+        return m;
+    }
+    return {};
+}
+QString Pictures::validate(Map m) const {
+    bool known = false;
+    for (auto e : engines())
+        if (idOf(e.toMap()) == m.value("engine"))
+            for (auto k : e.toMap().value("kinds").toList())
+                if (idOf(k.toMap()) == m.value("kind"))
+                    known = true;
+    if (!known)
+        return "请选择兼容的生图配置";
+    auto model = resolve(m.value("model").toString());
+    if (m.value("engine") == "mlx") {
+        if (!QFileInfo(model).isDir())
+            return "请选择完整的 MFLUX 模型目录";
+        for (auto dir : {"transformer", "text_encoder", "vae", "tokenizer"})
+            if (!QDir(model + "/" + dir).exists())
+                return "模型目录缺少组件 · " + QString(dir);
+    } else {
+        if (!QFileInfo(model).isFile() ||
+            !model.contains(
+                QRegularExpression("\\.(gguf|safetensors|sft)$", QRegularExpression::CaseInsensitiveOption)))
+            return "请选择主模型文件";
+        if (m.value("kind") != "checkpoint") {
+            for (auto key : {"vae", "encoder"})
+                if (!QFileInfo(resolve(m.value(key).toString())).isFile())
+                    return "请确认 VAE 和文本编码器";
+        }
+    }
+    return {};
+}
+void Pictures::resetWorker() {
+    ++revision;
+    worker.disconnect(this);
+    if (worker.state() != QProcess::NotRunning) {
+        worker.kill();
+        worker.waitForFinished();
+    }
+    if (worker.isOpen()) {
+        worker.readAllStandardError();
+        worker.readAllStandardOutput();
+    }
+    errors.clear();
+    output.clear();
+    residency.clear();
+    if (!secret.isEmpty())
+        QFile::remove(path("run/image-" + secret + ".png"));
+}
+void Pictures::run() {
+    auto m = current.value("model").toMap();
+    auto engine = m.value("engine").toString();
+    bool mlx = engine == "mlx";
+    Map desired = m;
+    desired["lora"] = current.value("lora");
+    desired["scale"] = current.value("scale");
+    if (desired != residency || !loaded()) {
+        resetWorker();
+        secret = id();
+        residency = desired;
+        QStringList args;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("HF_HUB_OFFLINE", "1");
+        env.insert("HF_HOME", path("cache/image-hf"));
+        env.insert("PYTHONNOUSERSITE", "1");
+        auto model = resolve(m.value("model").toString());
+        if (mlx) {
+            QFile script(":/scripts/image-worker.py");
+            if (!script.open(QIODevice::ReadOnly)) {
+                done({}, "缺少推理脚本");
+                return;
+            }
+            args = {"-I", "-u", "-c", QString::fromUtf8(script.readAll()),
+                    path("engines/images/mlx/packages")};
+        } else {
+            QTcpServer reserve;
+            if (!reserve.listen(QHostAddress::LocalHost, 0)) {
+                done({}, "无法分配生图端口");
+                return;
+            }
+            port = reserve.serverPort();
+            args = {"--listen-ip", "127.0.0.1", "--listen-port", QString::number(port), "--api-key", secret};
+            if (m.value("kind") == "checkpoint")
+                args << "-m" << model;
+            else
+                args << "--diffusion-model" << model << "--vae" << resolve(m.value("vae").toString())
+                     << "--llm" << resolve(m.value("encoder").toString());
+            if (!current.value("lora").toString().isEmpty())
+                args << "--lora-model-dir" << QFileInfo(resolve(current["lora"].toString())).absolutePath();
+        }
+        worker.setProcessEnvironment(env);
+        worker.setWorkingDirectory(QFileInfo(executable(engine)).absolutePath());
+        connect(&worker, &QProcess::readyReadStandardError, this,
+                [this] { errors = (errors + worker.readAllStandardError()).right(1000); });
+        connect(&worker, &QProcess::readyReadStandardOutput, this, &Pictures::readOutput);
+        connect(&worker, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+            if (e == QProcess::FailedToStart)
+                done({}, "无法启动推理工具 · " + worker.errorString());
+        });
+        connect(&worker, &QProcess::finished, this, [this] {
+            if (generating())
+                done({}, "生图进程退出 · " + QString::fromUtf8(errors.right(300)));
+            else {
+                resetWorker();
+                emit changed();
+            }
+        });
+        worker.start(executable(engine), args);
+    }
+    if (!generating())
+        return;
+    if (!mlx) {
+        request(360);
+        return;
+    }
+    Map job = current;
+    for (auto k : {"lora", "init"})
+        job[k] = resolve(job.value(k).toString());
+    job["path"] = resolve(m.value("model").toString());
+    job["out"] = path("run/image-" + secret + ".png");
+    worker.write(json(job) + "\n");
+}
+void Pictures::readOutput() {
+    output += worker.readAllStandardOutput();
+    while (output.contains('\n')) {
+        int end = output.indexOf('\n');
+        auto line = output.left(end).trimmed();
+        output.remove(0, end + 1);
+        if (line == "STUDIO_RESULT" && generating() && residency.value("engine") == "mlx") {
+            auto file = path("run/image-" + secret + ".png");
+            QImage image(file);
+            QFile::remove(file);
+            done(image);
+            return;
+        }
+        errors = (errors + line).right(1000);
+    }
+    output = output.right(4096);
+}
+void Pictures::request(int attempts) {
+    const int serial = revision;
+    bool edit = !current.value("init").toString().isEmpty();
+    Map body;
+    for (auto key : {"width", "height", "prompt", "steps", "seed"})
+        body[key] = current.value(key);
+    body["cfg_scale"] = current.value("cfg");
+    body["negative_prompt"] = current.value("negative", "");
+    body["sampler_name"] = "euler";
+    if (edit) {
+        QImage source(resolve(current.value("init").toString()));
+        QByteArray bytes;
+        QBuffer buf(&bytes);
+        buf.open(QIODevice::WriteOnly);
+        if (source.isNull() || !source
+                                    .scaled(current["width"].toInt(), current["height"].toInt(),
+                                            Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                    .save(&buf, "PNG")) {
+            done({}, "无法读取参考图");
+            return;
+        }
+        body["init_images"] = List{QString::fromLatin1(bytes.toBase64())};
+        body["denoising_strength"] = current.value("strength", 0.65);
+    }
+    if (!current.value("lora").toString().isEmpty())
+        body["lora"] = List{Map{{"path", QFileInfo(current["lora"].toString()).fileName()},
+                                {"multiplier", current.value("scale", 1)}}};
+    QNetworkRequest req{
+        QUrl(QString("http://127.0.0.1:%1/sdapi/v1/").arg(port) + (edit ? "img2img" : "txt2img"))};
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setRawHeader("Authorization", "Bearer " + secret.toLatin1());
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    auto reply = loopback.post(req, json(body));
+    connect(reply, &QNetworkReply::finished, this, [this, serial, attempts, reply] {
+        reply->deleteLater();
+        if (serial != revision || !generating())
+            return;
+        if (reply->error() == QNetworkReply::ConnectionRefusedError && attempts) {
+            QTimer::singleShot(500, this, [this, serial, attempts] {
+                if (revision == serial && generating())
+                    request(attempts - 1);
+            });
+            return;
+        }
+        auto response = reply->readAll();
+        auto images = QJsonDocument::fromJson(response).object().value("images").toArray();
+        if (reply->error() || images.isEmpty()) {
+            done({}, "引擎错误 · " + reply->errorString() + " " + QString::fromUtf8(response.left(160)));
+            return;
+        }
+        done(QImage::fromData(QByteArray::fromBase64(images.first().toString().toLatin1()), "PNG"));
+    });
+}

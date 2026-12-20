@@ -18,7 +18,7 @@ test -s "$LLM_STUDIO_HOME/data/studio.db"
 if grep -Ei 'Studio history:|QSQLITE driver not loaded|qrc:/qml/|QQmlApplicationEngine failed|Cannot load library|is not installed' "$fixture/render.log"; then
     exit 1
 fi
-for i in 0 1 2 3 4 5 6 7 8 9; do
+for i in 0 1 2 3 4 5 6 7 8 9 10; do
     test -s "$fixture/shots/$i.png"
 done
-echo "Rendered all ten pages with the bundled Qt runtime."
+echo "Rendered all eleven pages with the bundled Qt runtime."

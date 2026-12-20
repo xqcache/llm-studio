@@ -15,6 +15,12 @@ ColumnLayout {
         onAccepted: moveDialog.choose(selectedFolder)
     }
     WorkspaceDialog { id: moveDialog }
+    PanelTitle { text: "外观" }
+    AppearancePicker {
+        Layout.fillWidth: true
+        Layout.preferredHeight: implicitHeight
+    }
+    PanelTitle { text: "本地目录与偏好" }
     Card {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -22,21 +28,6 @@ ColumnLayout {
             anchors.fill: parent
             anchors.margins: win.compact ? 14 : 21
             spacing: win.compact ? 6 : 10
-            PanelTitle {
-                text: "本地目录与外观"
-            }
-            Rule {}
-            RowLayout {
-                LabelText { text: "外观"; Layout.preferredWidth: 144 }
-                Segment {
-                    objectName: "appearanceSelector"
-                    Layout.preferredWidth: 270
-                    labels: ["跟随系统", "浅色", "深色"]
-                    readonly property var modes: ["system", "light", "dark"]
-                    selected: Math.max(0, modes.indexOf(win.appearance))
-                    onPick: pos => studio.setViewOption("appearance", modes[pos])
-                }
-            }
             RowLayout {
                 LabelText { text: "LLM 工作目录"; Layout.preferredWidth: 144 }
                 LabelText {

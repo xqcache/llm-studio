@@ -1,0 +1,113 @@
+#pragma once
+#include "network/Transfer.h"
+#include <QImage>
+
+class Pictures final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList engines READ engines NOTIFY catalogChanged)
+    Q_PROPERTY(QVariantList profiles MEMBER profiles NOTIFY catalogChanged)
+    Q_PROPERTY(QVariantList files MEMBER files NOTIFY catalogChanged)
+    Q_PROPERTY(QVariantList results MEMBER results NOTIFY found)
+    Q_PROPERTY(QVariantList candidates MEMBER candidates NOTIFY found)
+    Q_PROPERTY(QVariantList downloads READ downloads NOTIFY transfersChanged)
+    Q_PROPERTY(QVariantList gallery READ gallery NOTIFY historyChanged)
+    Q_PROPERTY(QVariantList presets MEMBER presets NOTIFY historyChanged)
+    Q_PROPERTY(QVariantList jobs MEMBER jobs NOTIFY changed)
+    Q_PROPERTY(QVariantMap settings MEMBER settings NOTIFY catalogChanged)
+    Q_PROPERTY(QString status MEMBER status NOTIFY changed)
+    Q_PROPERTY(QString progress MEMBER progress NOTIFY changed)
+    Q_PROPERTY(QString installation MEMBER installation NOTIFY catalogChanged)
+    Q_PROPERTY(bool listening READ listening NOTIFY changed)
+    Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
+    Q_PROPERTY(bool active READ generating NOTIFY changed)
+    Q_PROPERTY(bool busy READ occupied NOTIFY changed)
+  public:
+    explicit Pictures(QObject *host);
+    ~Pictures() override;
+    bool generating() const { return !current.isEmpty(); }
+    bool loaded() const { return worker.state() != QProcess::NotRunning; }
+    bool listening() const { return api.isListening(); }
+    bool occupied() const {
+        return !jobs.isEmpty() || loaded() || listening() || !transfers.isEmpty() || !installation.isEmpty();
+    }
+    QVariantList gallery() const;
+    QVariantList engines() const;
+    QVariantList downloads() const;
+    Q_INVOKABLE QVariantMap suggest(QString name, QString engine) const;
+    Q_INVOKABLE void scan();
+    Q_INVOKABLE void search(QString term, QString type);
+    Q_INVOKABLE void components(QString kind, bool acceleration);
+    Q_INVOKABLE void inspect(QString repo);
+    Q_INVOKABLE void download(QVariantList entries);
+    Q_INVOKABLE void install(QString engine);
+    Q_INVOKABLE void manage(QString engine, bool remove);
+    Q_INVOKABLE bool saveProfile(QVariantMap model);
+    Q_INVOKABLE void configure(QVariantMap options);
+    Q_INVOKABLE QString local(QUrl url) const;
+    Q_INVOKABLE QString estimate(double bytes) const;
+    Q_INVOKABLE QString warning(QVariantMap job) const;
+    Q_INVOKABLE bool submit(QVariantMap job, int count);
+    Q_INVOKABLE void cancel(int row);
+    Q_INVOKABLE void promote(int row);
+    Q_INVOKABLE void release();
+    Q_INVOKABLE void listen(bool start, int port, bool lan, QString key);
+    Q_INVOKABLE void optimize(QString prompt);
+    Q_INVOKABLE void preset(QString name, QVariantMap data);
+    Q_INVOKABLE void presetsFile(QUrl file, bool save);
+    Q_INVOKABLE void favorite(QString id);
+    Q_INVOKABLE void erase(QStringList ids);
+    Q_INVOKABLE void exportImages(QStringList ids, QUrl destination, bool clean);
+    Q_INVOKABLE void copy(QString id);
+    Q_INVOKABLE void restore(QUrl file);
+    Q_INVOKABLE void interrupt();
+  signals:
+    void changed();
+    void catalogChanged();
+    void historyChanged();
+    void transfersChanged();
+    void found();
+    void message(QString text);
+    void optimized(QString prompt);
+    void restored(QVariantMap job);
+    void plan(QVariantList entries, QString description);
+
+  private:
+    using Map = QVariantMap;
+    using List = QVariantList;
+    List profiles, files, results, candidates, records, presets, jobs;
+    Map settings, current, residency;
+    QString installation, status = "就绪", progress, token, secret;
+    QNetworkAccessManager net, loopback;
+    QList<Transfer *> transfers;
+    QProcess worker, installer;
+    QTimer idle, timeout, sample;
+    QElapsedTimer elapsed;
+    QTcpServer api;
+    QHash<QString, QPointer<QTcpSocket>> clients;
+    QByteArray output, errors;
+    int port = 0, revision = 0;
+    double wh = 0;
+    qint64 sampled = 0;
+    QString resolve(QString file) const;
+    static QString id();
+    static QByteArray json(const QVariant &data);
+    Map profile(QString id) const;
+    void next();
+    void run();
+    void request(int attempts);
+    void done(QImage image, QString error = {});
+    void resetWorker();
+    void readOutput();
+    void accept();
+    void respond(QTcpSocket *socket, int code, const Map &body);
+    void receive(QTcpSocket *socket, QByteArray request);
+
+    void fetch(List entries, QString name, std::function<QString(List)> publish);
+    void unpack(QString engine, QString file, QString version);
+    void commitInstall(QString engine, QString folder, QString version);
+    void installError(QString error);
+    void step(QString exe, QStringList args, std::function<void()> success);
+    QString executable(QString engine) const;
+    QString validate(Map model) const;
+    bool blocked() const;
+};

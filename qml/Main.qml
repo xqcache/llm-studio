@@ -33,6 +33,24 @@ ApplicationWindow {
     palette.toolTipText: colors.text
     property int page: 0
     property bool showDrafts: false
+    readonly property var pictures: studio.pictures
+    property bool imageMode: false
+    property bool painting: false
+    property var imageDraft: ({})
+    readonly property bool imageSection: [0,3,4,7].includes(page)
+    readonly property var imagePages: ["ImageOverview","","","ImageLibrary","ImageDiscover","","","ImageTools"]
+    function imagePage(index) {
+        if (index === 9) { painting = true; imageMode = true }
+        else if (index !== 10) imageMode = true
+        page = index
+    }
+    Connections {
+        target: win.pictures
+        function onMessage(text) { win.msg(text) }
+        function onPlan(entries, description) {
+            win.ask("确认下载组件",description,"下载",()=>win.pictures.download(entries))
+        }
+    }
     onPageChanged: if (page !== 3) showDrafts = false
     readonly property string engineId: studio.profile.engine || studio.settings.defaultEngine || ""
     readonly property var engine: toolsManager.engines.find(item => item.id === engineId) || ({})
@@ -43,9 +61,9 @@ ApplicationWindow {
     }
     readonly property int pageCount: pages.length
     readonly property bool localChat: !!studio.chat
-    readonly property var pages: ["运行总览", "启动参数", "运行日志", "本地模型", "发现模型", "下载管理", "偏好设置", "推理工具", "能耗统计"].concat(localChat ? ["工作台"] : [])
-    readonly property var glyphs: ["pulse", "tune", "log", "cube", "search", "download", "cog", "folder", "energy"].concat(localChat ? ["log"] : [])
-    readonly property var sources: ["Dashboard", "Parameters", "Logs", "LibraryPage", "Discover", "Downloads", "Preferences", "ToolsPage", "EnergyPage"].concat(localChat ? ["Workbench"] : [])
+    readonly property var pages: ["运行总览", "启动参数", "运行日志", "本地模型", "发现模型", "下载管理", "偏好设置", "推理工具", "能耗统计"].concat(localChat ? ["工作台","图片库"] : [])
+    readonly property var glyphs: ["pulse", "tune", "log", "cube", "search", "download", "cog", "folder", "energy"].concat(localChat ? ["log","folder"] : [])
+    readonly property var sources: ["Dashboard", "Parameters", "Logs", "LibraryPage", "Discover", "Downloads", "Preferences", "ToolsPage", "EnergyPage"].concat(localChat ? ["Workbench","Gallery"] : [])
     readonly property bool windows: studio.capabilities.platform === "windows"
     readonly property string memoryLabel: windows ? "系统内存" : "统一内存"
     readonly property string editorId: engineId
@@ -62,7 +80,7 @@ ApplicationWindow {
     readonly property bool externalService: ready && !studio.canPower && !!studio.profile.apiBase
     property bool has: !!studio.current.id
     property bool compact: height < 760
-    readonly property int downloadCount: transfer.tasks.length + toolsManager.jobs.filter(t => t.busy).length
+    readonly property int downloadCount: transfer.tasks.length + pictures.downloads.length + toolsManager.jobs.filter(t => t.busy).length
     property bool canModify: !studio.changing && !toolsManager.busy
     readonly property bool currentToolBusy: !!engine.active
     function toolInUse(id) {
@@ -267,16 +285,18 @@ ApplicationWindow {
             })
             return
         }
-        if (!exitConfirmed && (toolsManager.busy || transfer.tasks.length)) {
+        if (!exitConfirmed && (toolsManager.busy || transfer.tasks.length || pictures.jobs.length || pictures.downloads.length || pictures.installation)) {
             e.accepted = false;
             const tasks = [];
             for (const t of toolsManager.engines)
                 if (t.active) tasks.push(t.name + " · " + t.task.status);
-            for (const t of transfer.tasks)
+            if (pictures.jobs.length || pictures.installation) tasks.push("图片生成 · " + (pictures.installation || pictures.jobs.length + " 项任务"))
+            for (const t of transfer.tasks.concat(pictures.downloads))
                 tasks.push("模型" + t.status.phase + " · " + t.status.name);
             ask("仍有任务，确定退出？", tasks.join("\n") +
                 "\n\n退出将中断未完成的任务。已下载的模型分片会保留，未安装的工具临时文件会清理。", "中断并退出", function () {
                 win.exitConfirmed = true;
+                win.pictures.interrupt();
                 transfer.interruptAll();
                 toolsManager.interruptForExit();
                 Qt.callLater(win.finishExit);
@@ -371,13 +391,13 @@ ApplicationWindow {
                 }
             }
             Repeater {
-                model: [-1, 0, 8, 1, 2].concat(win.localChat ? [9] : [], [-2, 3, 4, 5, -3, 7, -4, 6])
+                model: [-1, 0, 8, 1, 2].concat(win.localChat ? [9,10] : [], [-2, 3, 4, 5, -3, 7, -4, 6])
                 delegate: Item {
                     id: navRow
                     required property int modelData
                     Layout.fillWidth: true
                     Layout.fillHeight: modelData === -4
-                    implicitHeight: modelData === -4 ? 2 : modelData < 0 ? 30 : 36
+                    implicitHeight: modelData === -4 ? 2 : modelData < 0 ? 28 : (win.height < 770 ? 32 : 36)
                     LabelText {
                         visible: navRow.modelData < 0
                         anchors.left: parent.left
@@ -423,7 +443,7 @@ ApplicationWindow {
                             LabelText {
                                 font.pixelSize: 12
                                 color: win.page === navRow.modelData ? "white" : win.colors.muted
-                                text: navRow.modelData === 3 ? library.models.length : navRow.modelData === 5 && win.downloadCount ? String(win.downloadCount) : ""
+                                text: navRow.modelData === 3 ? (win.imageMode ? win.pictures.profiles.length : library.models.length) : navRow.modelData === 5 && win.downloadCount ? String(win.downloadCount) : ""
                             }
                         }
                         HoverHandler {
@@ -494,11 +514,18 @@ ApplicationWindow {
                     text: win.pages[win.page]
                     font.pixelSize: 20
                 }
+                Segment {
+                    visible: win.imageSection
+                    Layout.preferredWidth: 210
+                    labels: ["语言模型","图片生成"]
+                    selected: win.imageMode ? 1 : 0
+                    onPick: pos => win.imageMode = pos === 1
+                }
                 Item {
                     Layout.fillWidth: true
                 }
                 RowLayout {
-                    visible: win.page < 3
+                    visible: win.page < 3 && !(win.page === 0 && win.imageMode)
                     spacing: 10
                     property color stateTint: win.ready ? win.colors.positive : win.off ? win.colors.muted : studio.state === "waiting" ? win.colors.warning : win.colors.accent
                     Equalizer {
@@ -553,7 +580,7 @@ ApplicationWindow {
                     visible: win.page === 3
                     glyph: "plus"
                     kind: "major"
-                    text: "添加模型"
+                    text: win.imageMode ? "发现模型" : "添加模型"
                     onClicked: win.page = 4
                 }
                 Btn {
@@ -576,7 +603,7 @@ ApplicationWindow {
                 }
                 Btn {
                     objectName: "installToolButton"
-                    visible: win.page === 7 && !!content.item?.openInstaller
+                    visible: win.page === 7 && !win.imageMode && !!content.item?.openInstaller
                     enabled: toolsManager.engines.some(t => win.canInstallTool(t))
                     text: "安装推理工具"
                     kind: "major"
@@ -594,7 +621,7 @@ ApplicationWindow {
                 bottom: parent.bottom
                 margins: win.pad
             }
-            source: "pages/" + win.sources[win.page] + ".qml"
+            source: "pages/" + (win.imageSection && win.imageMode ? win.imagePages[win.page] : win.sources[win.page]) + ".qml"
             onLoaded: if (win.motion)
                 fade.restart()
             NumberAnimation {

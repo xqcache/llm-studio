@@ -25,6 +25,10 @@ Popup {
         open()
     }
     function apply(migrate) {
+        if (win.pictures.busy) {
+            error = "请先完成图片任务和下载，在运行总览中释放图片模型并关闭图片 API"
+            return
+        }
         if (toolsManager.busy || transfer.tasks.length) {
             error = "请先完成下载或安装任务"
             return
@@ -63,7 +67,7 @@ Popup {
             elide: Text.ElideNone
             lineHeight: 1.45
             color: win.colors.muted
-            text: box.phase === "choose" ? "迁移会复制模型、引擎、配置、缓存和历史记录到空文件夹。只切换会使用目标目录已有的数据。工作目录外的文件保持原位。\n下次启动生效。"
+            text: box.phase === "choose" ? "迁移会复制模型、引擎、独立运行时、生成图片、配置、缓存和历史记录到空文件夹。只切换会使用目标目录已有的数据。工作目录外的文件保持原位。\n下次启动生效。"
                 : box.phase === "done" ? "仅将已迁移的原数据移到废纸篓，保留源码、应用及其他文件。选择后应用将退出，下次启动使用新目录。" : ""
         }
         LabelText {

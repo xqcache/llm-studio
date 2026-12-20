@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(LLMStudio VERSION 0.1.1 LANGUAGES CXX)
+project(LLMStudio VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
@@ -27,8 +27,9 @@ elseif(WIN32)
 endif()
 qt_standard_project_setup()
 file(GLOB_RECURSE views RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS qml/*.qml resources/icons/*.svg)
-list(APPEND views scripts/mac-llama.py scripts/update-tool.py scripts/splash-control.py)
+list(APPEND views scripts/image-worker.py scripts/mac-llama.py scripts/update-tool.py scripts/splash-control.py)
 set(studio_sources
+    src/images/Pictures.cpp src/images/Catalog.cpp src/images/Adapters.cpp src/images/ImageApi.cpp
     src/ocr/Documents.cpp src/ocr/Export.cpp
     src/core/Workspace.cpp
     src/engine/ChatSession.cpp

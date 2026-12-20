@@ -59,40 +59,47 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Segment {
-            Layout.preferredWidth: 202
-            labels: ["对话","文档识别"]
-            selected: bench.scanning ? 1 : 0
-            onPick: pos => docs.prefer(bench.modeKey, pos === 1)
+            Layout.preferredWidth: 304
+            labels: ["对话","文档识别","图片生成"]
+            selected: win.painting ? 2 : bench.scanning ? 1 : 0
+            onPick: pos => {win.painting = pos === 2; win.imageMode = win.painting; if (!win.painting) docs.prefer(bench.modeKey, pos === 1)}
         }
         LabelText {
             Layout.fillWidth: true
             color: win.colors.muted
             horizontalAlignment: Text.AlignRight
             font.pixelSize: 12
-            text: !bench.scanning ? (docs.busy ? docs.status : "") : !studio.chat.images ?
+            text: win.painting ? win.pictures.status : !bench.scanning ? (docs.busy ? docs.status : "") : !studio.chat.images ?
                   "图片识别需要启动视觉模型" : "使用当前视觉模型 · 退出后清除临时任务"
         }
         Btn {
-            visible: bench.scanning
+            visible: !win.painting && bench.scanning
             text: "识别设置"
             glyph: "cog"
             enabled: !docs.busy
             onClicked: settingsPanel.open()
         }
         Btn {
-            visible: bench.scanning
+            visible: !win.painting && bench.scanning
             text: "导出结果"
             enabled: !docs.busy && docs.pages.some(p => p.result)
             onClicked: exportPanel.open()
         }
     }
+    Loader {
+        active: win.painting
+        visible: active
+        source: "ImageWorkbench.qml"
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+    }
     Chat {
-        visible: !bench.scanning
+        visible: !win.painting && !bench.scanning
         Layout.fillHeight: true
         Layout.fillWidth: true
     }
     RowLayout {
-        visible: bench.scanning
+        visible: !win.painting && bench.scanning
         Layout.fillWidth: true
         Btn {
             text: "添加文件"
@@ -125,7 +132,7 @@ ColumnLayout {
     }
     SplitView {
         id: panes
-        visible: bench.scanning
+        visible: !win.painting && bench.scanning
         Layout.fillHeight: true
         Layout.fillWidth: true
         handle: Rectangle {
@@ -349,7 +356,7 @@ ColumnLayout {
         }
     }
     RowLayout {
-        visible: bench.scanning
+        visible: !win.painting && bench.scanning
         Layout.fillWidth: true
         LabelText {
             Layout.fillWidth: true

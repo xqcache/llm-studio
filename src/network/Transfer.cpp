@@ -62,6 +62,7 @@ void Transfer::complete(bool ok, const QString &why) {
         fail(why);
         return;
     }
+    const bool picture = job.value("picture").toBool();
     const bool draft = job.value("componentOnly").toBool();
     const bool linked = !job.value("bindTarget").toMap().isEmpty();
     detach();
@@ -70,7 +71,7 @@ void Transfer::complete(bool ok, const QString &why) {
     parts.clear();
     emit tasksChanged();
     emit changed();
-    emit message(linked ? "DFlash2 已校验并关联到所选模型" : draft ? "DFlash2 已校验并加入模型组件" : "模型文件校验完成，已加入本地模型");
+    emit message(picture ? "图片生成文件校验完成" : linked ? "DFlash2 已校验并关联到所选模型" : draft ? "DFlash2 已校验并加入模型组件" : "模型文件校验完成，已加入本地模型");
 }
 void Transfer::pause() {
     if (phase != "下载中")
@@ -116,7 +117,7 @@ void Transfer::begin(Map model, List files, bool paused) {
 
     for (auto v : files) {
         auto f = v.toMap();
-        const auto tmp = path("cache/downloads/" + digest(f.value("url").toString()) + ".part");
+        const auto tmp = path("cache/downloads/" + digest((model.value("picture").toBool()?QString("image:"):QString())+f.value("url").toString()) + ".part");
         f["tmp"] = tmp;
         parts << f;
         total += f.value("size").toLongLong();
@@ -260,7 +261,7 @@ void Transfer::verify() {
             }
             return hash.result().toHex() == item.value("sha256").toByteArray();
         }
-        if (f.size() > 1024 * 1024)
+        if (f.size() > 16 * 1024 * 1024)
             return false;
         auto git = QByteArray("blob ") + QByteArray::number(f.size()) + '\0' + f.readAll();
         return QCryptographicHash::hash(git, QCryptographicHash::Sha1).toHex() ==

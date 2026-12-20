@@ -1,5 +1,6 @@
 #pragma once
 #include "models/Library.h"
+#include "images/Pictures.h"
 #include "Registry.h"
 #include "core/Workspace.h"
 #ifdef Q_OS_WIN
@@ -38,6 +39,9 @@ class Studio : public QObject {
     Q_PROPERTY(bool canRestart READ canRestart NOTIFY stateChanged)
     Q_PROPERTY(bool canEditProfile READ canEditProfile NOTIFY stateChanged)
   public:
+    Q_PROPERTY(QObject *pictures READ pictures CONSTANT)
+    Pictures images{this};
+    QObject *pictures() { return &images; }
     explicit Studio(Library *lib);
     QString base() const { return Data::home(); }
     QUrl homeUrl() const { return QUrl::fromLocalFile(base()); }

@@ -48,7 +48,7 @@ ColumnLayout {
                 }
             }
             Repeater {
-                model: transfer.tasks
+                model: transfer.tasks.concat(win.pictures.downloads)
                 delegate: Card {
                     id: modelCard
                     required property var modelData
