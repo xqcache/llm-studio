@@ -8,66 +8,131 @@ ColumnLayout {
     id: tools
     objectName: "imageTools"
     readonly property var service: win.pictures
-    spacing: 16
+    readonly property var selected: service.profiles.find(m => m.id === service.settings.selected)
+    readonly property var openInstaller: function () {
+        const i = service.engines.findIndex(e => !e.installed);
+        installer.show(Math.max(0, i));
+    }
+    function platform(t) {
+        return t.directory ? "MLX · Apple Silicon" : win.windows ? "Vulkan · x64" : "Metal · Apple Silicon";
+    }
+    spacing: win.gap
     Repeater {
         model: tools.service.engines
         delegate: Card {
             id: tool
             required property var modelData
+            required property int index
+            readonly property var release: tools.service.releases[modelData.id] || ({})
+            readonly property bool current: tools.selected?.engine === modelData.id
             Layout.fillWidth: true
-            Layout.preferredHeight: 148
+            Layout.preferredHeight: win.compact ? 168 : 188
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 20
+                anchors.margins: 16
+                spacing: 7
                 RowLayout {
-                    PanelTitle {
-                        text: tool.modelData.name
+                    spacing: 12
+                    Glyph {
+                        glyph: "logo"
+                        side: 46
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        RowLayout {
+                            PanelTitle {
+                                text: tool.modelData.name
+                                font.pixelSize: 20
+                            }
+                            Pill {
+                                text: !tool.modelData.installed ? "未安装" : tool.current ? "当前工具" : "已安装"
+                            }
+                        }
+                        LabelText {
+                            Layout.fillWidth: true
+                            text: studio.base + "/engines/images/" + tool.modelData.id
+                            elide: Text.ElideMiddle
+                            color: win.colors.muted
+                            font.pixelSize: 12
+                        }
                     }
                     Pill {
-                        text: tool.modelData.version
-                    }
-                    Item {
-                        Layout.fillWidth: true
+                        text: tools.platform(tool.modelData)
+                        color: win.colors.track
+                        ink: win.colors.secondary
                     }
                     Btn {
-                        text: "回退"
-                        visible: tool.modelData.rollback
-                        onClicked: win.ask("回退推理工具？", "保留当前版本以便恢复。", "回退", () => tools.service.manage(tool.modelData.id, false))
+                        text: "发布说明"
+                        kind: "link"
+                        glyph: "external"
+                        onClicked: Qt.openUrlExternally(tool.modelData.notes)
+                    }
+                    Btn {
+                        text: tool.release.checking ? "检查中…" : "检查更新"
+                        glyph: "restart"
+                        enabled: !tool.release.checking && !tools.service.installation
+                        onClicked: tools.service.checkTool(tool.modelData.id)
+                    }
+                }
+                Rule {}
+                RowLayout {
+                    Repeater {
+                        model: [["当前版本", tool.modelData.installed ? tool.modelData.version : "—"], ["匹配版本", tool.release.version || (tool.release.checking ? "查询中…" : tool.release.error ? "检查失败" : "未检查")], ["本机备份", tool.modelData.backup || "无"]]
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            LabelText {
+                                text: modelData[0]
+                                color: win.colors.muted
+                                font.pixelSize: 13
+                            }
+                            PanelTitle {
+                                text: modelData[1]
+                                font.pixelSize: 14
+                                Layout.fillWidth: true
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    LabelText {
+                        Layout.fillWidth: true
+                        font.pixelSize: 13
+                        color: tool.release.error ? win.colors.warning : win.colors.muted
+                        text: tool.release.error || (tool.modelData.directory ? "PyPI · 独立 Python 环境，由 uv 管理" : "GitHub · 官方发行包，安装前校验 SHA-256")
                     }
                     Btn {
                         text: "卸载"
-                        kind: "danger"
                         visible: tool.modelData.installed
+                        kind: "danger"
                         onClicked: win.ask("卸载当前版本？", "移入废纸篓，保留模型、历史和独立运行环境。", "卸载", () => tools.service.manage(tool.modelData.id, true))
                     }
                     Btn {
-                        text: tool.modelData.installed ? "更新" : "安装"
-                        enabled: !tools.service.installation
-                        kind: "major"
-                        onClicked: win.ask(text + " " + tool.modelData.name, tool.modelData.directory ? "从官方发行包安装 uv，管理独立 Python 环境及模型依赖。" : "从官方 GitHub 下载并校验适合此平台的发行包。", text, () => tools.service.install(tool.modelData.id))
+                        text: "回退版本"
+                        enabled: !!tool.modelData.rollback && !tools.service.installation
+                        onClicked: win.ask("回退推理工具？", "保留当前版本以便恢复。", "回退", () => tools.service.manage(tool.modelData.id, false))
                     }
-                }
-                LabelText {
-                    text: tool.modelData.directory ? "Apple Silicon · MLX · 独立 Python 环境" : win.windows ? "Windows x64 · Vulkan" : "Apple Silicon · Metal"
-                    color: win.colors.secondary
-                }
-                LabelText {
-                    text: studio.base + "/engines/images/" + tool.modelData.id
-                    color: win.colors.muted
-                    Layout.fillWidth: true
-                    elide: Text.ElideMiddle
+                    Btn {
+                        text: !tool.modelData.installed ? "安装" : tool.release.version === tool.modelData.version ? "重新安装" : "更新"
+                        kind: tool.modelData.installed ? "soft" : "major"
+                        enabled: !tools.service.installation
+                        onClicked: installer.show(tool.index)
+                    }
                 }
             }
         }
     }
-    LabelText {
-        text: tools.service.installation
-        color: win.colors.accent
-    }
     RowLayout {
+        LabelText {
+            Layout.fillWidth: true
+            text: tools.service.installation || ""
+            color: win.colors.accent
+        }
         Btn {
-            text: "管理生图模型"
-            onClicked: win.imagePage(3)
+            text: "下载管理"
+            visible: !!tools.service.installation
+            onClicked: win.page = 5
         }
         Btn {
             text: "释放已加载模型"
@@ -75,8 +140,87 @@ ColumnLayout {
             enabled: !tools.service.active
             onClicked: tools.service.release()
         }
+        Btn {
+            text: "管理生图模型"
+            glyph: "cube"
+            onClicked: win.imagePage(3)
+        }
     }
     Item {
         Layout.fillHeight: true
+    }
+    Popup {
+        id: installer
+        objectName: "imageInstaller"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 535
+        padding: 22
+        modal: true
+        focus: true
+        background: Card {}
+        property int row: 0
+        readonly property var tool: tools.service.engines[row] || ({})
+        readonly property var release: tools.service.releases[tool.id] || ({})
+        function show(i) {
+            row = i;
+            open();
+            if (!release.version)
+                tools.service.checkTool(tool.id);
+        }
+        contentItem: ColumnLayout {
+            spacing: 15
+            PanelTitle {
+                text: installer.tool.installed ? "更新推理工具" : "安装推理工具"
+                font.pixelSize: 18
+            }
+            RowLayout {
+                ChoiceBox {
+                    Layout.fillWidth: true
+                    model: tools.service.engines.map(t => t.name)
+                    currentIndex: installer.row
+                    onActivated: i => installer.show(i)
+                }
+                Pill {
+                    text: tools.platform(installer.tool)
+                }
+            }
+            SearchStatus {
+                running: !!installer.release.checking
+                label: "正在核对版本和校验信息…"
+            }
+            LabelText {
+                Layout.fillWidth: true
+                visible: !installer.release.checking
+                wrapMode: Text.Wrap
+                text: installer.release.error || (installer.release.size ? (installer.tool.directory ? "MFLUX " + installer.release.version + " · uv " + installer.release.bootstrap + " · " : "版本 " + installer.release.version + " · ") + win.downloadSize(installer.release.size) : "")
+                color: installer.release.error ? win.colors.danger : win.colors.secondary
+            }
+            Hint {
+                text: studio.base + "/engines/images/" + (installer.tool.id || "") + "\n" + (installer.tool.directory ? "以上为 uv 安装包大小。Python 和推理依赖将单独下载到工作目录。" : "将校验 SHA-256 并保留上一版本。")
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Btn {
+                    text: "取消"
+                    onClicked: installer.close()
+                }
+                Btn {
+                    text: "重新检查"
+                    enabled: !installer.release.checking
+                    onClicked: tools.service.checkTool(installer.tool.id)
+                }
+                Btn {
+                    text: "确认安装"
+                    kind: "major"
+                    enabled: !!installer.release.size && !tools.service.installation
+                    onClicked: {
+                        const key = installer.tool.id;
+                        installer.close();
+                        tools.service.install(key);
+                    }
+                }
+            }
+        }
     }
 }

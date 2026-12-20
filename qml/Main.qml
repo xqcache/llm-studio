@@ -35,6 +35,7 @@ ApplicationWindow {
     property bool showDrafts: false
     readonly property var pictures: studio.pictures
     property bool imageMode: false
+    readonly property var imageInventory: imageMode ? pictures.inventory : []
     property bool painting: false
     property var imageDraft: ({})
     readonly property bool imageSection: [0,3,4,7].includes(page)
@@ -443,7 +444,7 @@ ApplicationWindow {
                             LabelText {
                                 font.pixelSize: 12
                                 color: win.page === navRow.modelData ? "white" : win.colors.muted
-                                text: navRow.modelData === 3 ? (win.imageMode ? win.pictures.profiles.length : library.models.length) : navRow.modelData === 5 && win.downloadCount ? String(win.downloadCount) : ""
+                                text: navRow.modelData === 3 ? (win.imageMode ? win.imageInventory.filter(m => !m.part).length : library.models.length) : navRow.modelData === 5 && win.downloadCount ? String(win.downloadCount) : ""
                             }
                         }
                         HoverHandler {
@@ -580,7 +581,7 @@ ApplicationWindow {
                     visible: win.page === 3
                     glyph: "plus"
                     kind: "major"
-                    text: win.imageMode ? "发现模型" : "添加模型"
+                    text: "添加模型"
                     onClicked: win.page = 4
                 }
                 Btn {
@@ -599,12 +600,12 @@ ApplicationWindow {
                     visible: win.page === 6 || win.page === 7
                     glyph: "folder"
                     text: "打开工具目录"
-                    onClicked: studio.reveal("engine")
+                    onClicked: studio.reveal(win.imageMode && win.page === 7 ? "imageEngines" : "engine")
                 }
                 Btn {
                     objectName: "installToolButton"
-                    visible: win.page === 7 && !win.imageMode && !!content.item?.openInstaller
-                    enabled: toolsManager.engines.some(t => win.canInstallTool(t))
+                    visible: win.page === 7 && !!content.item?.openInstaller
+                    enabled: win.imageMode ? !win.pictures.installation : toolsManager.engines.some(t => win.canInstallTool(t))
                     text: "安装推理工具"
                     kind: "major"
                     glyph: "plus"

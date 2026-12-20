@@ -6,7 +6,13 @@ class Pictures final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList engines READ engines NOTIFY catalogChanged)
     Q_PROPERTY(QVariantList profiles MEMBER profiles NOTIFY catalogChanged)
+    Q_PROPERTY(QVariantList inventory READ inventory NOTIFY catalogChanged)
     Q_PROPERTY(QVariantList files MEMBER files NOTIFY catalogChanged)
+    Q_PROPERTY(bool searching MEMBER searching NOTIFY found)
+    Q_PROPERTY(QString queryStatus MEMBER queryStatus NOTIFY found)
+    Q_PROPERTY(QString queryTerm MEMBER queryTerm NOTIFY found)
+    Q_PROPERTY(QString inspecting MEMBER inspecting NOTIFY found)
+    Q_PROPERTY(QVariantMap releases MEMBER releases NOTIFY releasesChanged)
     Q_PROPERTY(QVariantList results MEMBER results NOTIFY found)
     Q_PROPERTY(QVariantList candidates MEMBER candidates NOTIFY found)
     Q_PROPERTY(QVariantList downloads READ downloads NOTIFY transfersChanged)
@@ -30,6 +36,7 @@ class Pictures final : public QObject {
     bool occupied() const {
         return !jobs.isEmpty() || loaded() || listening() || !transfers.isEmpty() || !installation.isEmpty();
     }
+    QVariantList inventory() const;
     QVariantList gallery() const;
     QVariantList engines() const;
     QVariantList downloads() const;
@@ -39,6 +46,8 @@ class Pictures final : public QObject {
     Q_INVOKABLE void components(QString kind, bool acceleration);
     Q_INVOKABLE void inspect(QString repo);
     Q_INVOKABLE void download(QVariantList entries);
+    Q_INVOKABLE void checkTool(QString engine);
+    Q_INVOKABLE QVariantMap describe(QString file) const;
     Q_INVOKABLE void install(QString engine);
     Q_INVOKABLE void manage(QString engine, bool remove);
     Q_INVOKABLE bool saveProfile(QVariantMap model);
@@ -66,6 +75,8 @@ class Pictures final : public QObject {
     void historyChanged();
     void transfersChanged();
     void found();
+    void inspected(QString repo);
+    void releasesChanged();
     void message(QString text);
     void optimized(QString prompt);
     void restored(QVariantMap job);
@@ -75,7 +86,10 @@ class Pictures final : public QObject {
     using Map = QVariantMap;
     using List = QVariantList;
     List profiles, files, results, candidates, records, presets, jobs;
-    Map settings, current, residency;
+    Map settings, current, residency, releases;
+    QString queryStatus, queryTerm, inspecting;
+    bool searching = false;
+    int queryRevision = 0;
     QString installation, status = "就绪", progress, token, secret;
     QNetworkAccessManager net, loopback;
     QList<Transfer *> transfers;

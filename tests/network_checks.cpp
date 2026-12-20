@@ -1,4 +1,5 @@
 #include "engine/Tools.h"
+#include "images/ImageRelease.h"
 #include "models/Library.h"
 #include <QtTest>
 using namespace Data;
@@ -31,6 +32,24 @@ class NetworkChecks : public QObject {
         bool checked=false;
         for (const auto &v:lib.property("results").toList()) checked |= v.toMap()["checked"].toBool();
         QVERIFY(checked);
+    }
+    void imageReleasePages() {
+        QNetworkAccessManager net;
+        for (auto engine : {"mlx", "sd"}) {
+            QVariantMap asset;
+            QString error;
+            auto *lookup = new ImageRelease::Lookup(net,engine,[&](QVariantMap a,QString e){
+                asset=a;
+                error=e;
+            });
+            lookup->start();
+            QTRY_VERIFY_WITH_TIMEOUT(!asset.isEmpty() || !error.isEmpty(),85000);
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+            qInfo() << engine << asset["version"] << asset["size"] << asset["source"];
+            QCOMPARE(asset["sha256"].toString().size(),64);
+            QVERIFY(asset["size"].toLongLong()>0);
+            QCOMPARE(asset["source"].toString(),QString("官网发布页"));
+        }
     }
     void github() {
         Tools tools;

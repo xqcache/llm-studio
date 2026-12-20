@@ -42,6 +42,9 @@ List Pictures::engines() const {
                     {"name", mlx ? "MFLUX" : "stable-diffusion.cpp"},
                     {"kinds", kinds},
                     {"directory", mlx},
+                    {"backup", read(dir + ".old/version.json").value("version")},
+                    {"notes", mlx ? "https://github.com/mflux-community/mflux/releases" :
+                                    "https://github.com/leejet/stable-diffusion.cpp/releases"},
                     {"version", read(dir + "/version.json").value("version", "未安装")},
                     {"installed", QFileInfo(executable(key)).isExecutable()},
                     {"rollback", QFileInfo::exists(path(dir + ".old/version.json"))}};

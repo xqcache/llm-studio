@@ -1,3 +1,4 @@
+#include "ImageRelease.h"
 #include "Pictures.h"
 #include "engine/Registry.h"
 using namespace Data;
@@ -55,40 +56,134 @@ void Pictures::scan() {
         files << dir + "/";
     emit catalogChanged();
 }
+List Pictures::inventory() const {
+    // Include unconfigured downloads, grouping directory models by revision.
+    List list;
+    QSet<QString> configured, components, directories;
+    for (auto v : profiles) {
+        auto item = v.toMap();
+        configured.insert(item["model"].toString());
+        components.insert(item.value("encoder").toString());
+        components.insert(item.value("vae").toString());
+        item["part"] = false;
+        list << item;
+    }
+    for (auto v : files) {
+        auto file = v.toString();
+        if (file.section('/', 5, 5) == "transformer")
+            directories.insert(file.section('/', 0, 4));
+    }
+    static const QRegularExpression component(
+        R"((?:^|/)(?:text_encoders?|text_encoder_2|vae|clip|ae[.]|t5[_-])|lora|lightning|controlnet)",
+        QRegularExpression::CaseInsensitiveOption);
+    for (auto v : files) {
+        auto file = v.toString();
+        if (!file.startsWith("models/images/") || configured.contains(file))
+            continue;
+        bool directory = directories.contains(file.section('/', 0, 4));
+        auto relative = file.section('/', 5);
+        if (relative.isEmpty() && !directory)
+            continue;
+        if (directory && (relative.startsWith("transformer/") || relative.startsWith("text_encoder/") ||
+                          relative.startsWith("text_encoder_2/") || relative.startsWith("vae/")))
+            continue;
+        const bool part = components.contains(file) || file.section('/', 3).contains(component);
+        list << Map{{"model", file}, {"part", part}};
+    }
+    return list;
+}
+
+Map Pictures::describe(QString file) const {
+    auto full = resolve(file);
+    QFileInfo info(full);
+    auto repo = file.startsWith("models/images/") ? file.section('/', 2, 3) : QString();
+    const auto name = info.isDir() ? repo.section('/', -1) : info.completeBaseName();
+    static const QRegularExpression quant(
+        R"((?:^|[-._ ])((?:I?Q[0-9]|BF16|F16|FP16|FP8|[0-9]+bit)[a-z0-9_]*)(?:[.-]|$))",
+        QRegularExpression::CaseInsensitiveOption);
+    auto label = quant.match(name).captured(1).toUpper();
+    qint64 size = info.isFile() ? info.size() : 0;
+    if (info.isDir()) {
+        QDirIterator it(full, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            size += it.nextFileInfo().size();
+    }
+    return {{"file", file},
+            {"name", name},
+            {"repo", repo},
+            {"exists", info.exists()},
+            {"size", size},
+            {"format", label.isEmpty() ? (info.isDir() ? QString("目录") : info.suffix().toUpper()) : label}};
+}
 void Pictures::search(QString term, QString type) {
+    queryTerm = term;
     if (safeRepo(term)) {
         inspect(term);
         return;
     }
+    auto revision = ++queryRevision;
+    searching = true;
+    inspecting.clear();
+    queryStatus = "正在搜索模型…";
+    emit found();
     QString filter = type == "lora" ? "lora" : type == "all" ? "" : "text-to-image";
     auto reply =
         get(net, Registry::modelEndpoint + "api/models?limit=100&sort=downloads&direction=-1&search=" +
                      QString::fromLatin1(QUrl::toPercentEncoding(term)) +
                      (filter.isEmpty() ? "" : "&filter=" + filter));
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, revision] {
         reply->deleteLater();
+        if (revision != queryRevision)
+            return;
         results.clear();
-        candidates.clear();
-        for (auto v : QJsonDocument::fromJson(reply->readAll()).array()) {
-            auto repo = v.toObject().value("id").toString();
-            if (safeRepo(repo))
-                results << repo;
+        auto response = QJsonDocument::fromJson(reply->readAll());
+        for (auto v : response.array()) {
+            auto obj = v.toObject();
+            auto repo = obj.value("id").toString();
+            if (!safeRepo(repo))
+                continue;
+            auto tags = obj["tags"].toVariant().toStringList();
+            results << Map{{"repo", repo},
+                           {"downloads", obj["downloads"].toInteger()},
+                           {"kind", tags.contains("lora") ? "LoRA"
+                                    : tags.contains("gguf") || repo.contains("gguf", Qt::CaseInsensitive)
+                                        ? "GGUF"
+                                    : tags.contains("safetensors") ? "Safetensors"
+                                                                   : "模型仓库"}};
         }
-        if (results.isEmpty())
-            emit message(reply->error() ? reply->errorString() : "没有结果，可尝试全部类型或输入作者/仓库");
+        searching = false;
+        queryStatus.clear();
+        if (reply->error() || !response.isArray())
+            queryStatus = "仓库查询失败，请检查网络后重试";
+        else if (results.isEmpty())
+            queryStatus = "没有匹配结果，请尝试全部类型或输入作者/仓库";
         emit found();
     });
 }
 void Pictures::inspect(QString repo) {
     if (!safeRepo(repo))
         return;
+    auto revision = ++queryRevision;
+    searching = true;
+    inspecting = repo;
+    queryStatus = "正在读取版本与组件…";
+    emit found();
     auto reply = get(net, Registry::modelEndpoint + "api/models/" + repo + "?blobs=true");
-    connect(reply, &QNetworkReply::finished, this, [this, reply, repo] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, repo, revision] {
         reply->deleteLater();
+        if (revision != queryRevision)
+            return;
+        inspecting.clear();
+        searching = false;
+        queryStatus.clear();
         candidates = entries(repo, reply->readAll());
-        if (candidates.isEmpty())
-            emit message(reply->error() ? reply->errorString() : "未找到可校验的模型文件");
+        if (candidates.isEmpty()) {
+            queryStatus = reply->error() ? "读取版本失败，请检查网络后重试" : "未找到可校验的模型文件";
+            emit message(queryStatus);
+        }
         emit found();
+        if (!candidates.isEmpty())
+            emit inspected(repo);
     });
 }
 void Pictures::components(QString kind, bool acceleration) {
@@ -229,54 +324,66 @@ void Pictures::installError(QString error) {
     emit changed();
     emit message(error);
 }
+void Pictures::checkTool(QString engine) {
+    if (blocked() || releases.value(engine).toMap().value("checking").toBool())
+        return;
+    bool known = false;
+    for (auto tool : engines())
+        if (idOf(tool.toMap()) == engine)
+            known = true;
+    if (!known)
+        return;
+    releases[engine] = Map{{"checking", true}};
+    emit releasesChanged();
+    auto complete = [this, engine](Map asset, QString error) {
+        if (!error.isEmpty())
+            asset = {{"error", error}};
+        releases[engine] = asset;
+        emit releasesChanged();
+    };
+    auto lookup =
+        new ImageRelease::Lookup(net, engine, [this, engine, complete](Map asset, QString error) mutable {
+            if (engine != "mlx" || !error.isEmpty())
+                return complete(asset, error);
+            // uv is only the bootstrap tool. Display and install the actual Python package version.
+            auto reply = get(net, "https://pypi.org/pypi/mflux/json");
+            connect(reply, &QNetworkReply::finished, this, [asset, reply, complete]() mutable {
+                reply->deleteLater();
+                QVersionNumber best;
+                auto versions = QJsonDocument::fromJson(reply->readAll()).object()["releases"].toObject();
+                for (auto tag : versions.keys()) {
+                    if (!tag.contains(QRegularExpression("^0[.]25[.][0-9]+$")))
+                        continue;
+                    auto version = QVersionNumber::fromString(tag);
+                    for (auto file : versions[tag].toArray())
+                        if (!file.toObject()["yanked"].toBool() && version > best)
+                            best = version;
+                }
+                if (best.isNull())
+                    return complete({}, "暂时无法从 PyPI 确认兼容版本，请重新检查。");
+                asset["bootstrap"] = asset["version"];
+                asset["version"] = best.toString();
+                complete(asset, {});
+            });
+        });
+    lookup->start();
+}
 void Pictures::install(QString engine) {
     if (blocked() || !installation.isEmpty() || !jobs.isEmpty() || loaded()) {
         emit message("请先释放图片模型并等待当前任务完成");
         return;
     }
-    bool ok = false;
-    for (auto e : engines())
-        if (idOf(e.toMap()) == engine)
-            ok = true;
-    if (!ok)
+    auto asset = releases.value(engine).toMap();
+    if (!asset.contains("sha256") || asset.value("size").toLongLong() <= 0) {
+        emit message("请先检查可用版本");
         return;
-    installation = "正在获取安装包…";
+    }
+    installation = "下载中 · 见下载管理";
     emit catalogChanged();
-    emit changed();
-    const bool mlx = engine == "mlx";
-    auto reply =
-        get(net, "https://api.github.com/repos/" +
-                     QString(mlx ? "astral-sh/uv" : "leejet/stable-diffusion.cpp") + "/releases/latest");
-    connect(reply, &QNetworkReply::finished, this, [this, reply, engine, mlx] {
-        reply->deleteLater();
-        auto doc = QJsonDocument::fromJson(reply->readAll()).object();
-        for (auto item : doc.value("assets").toArray()) {
-            auto a = item.toObject();
-            auto file = a.value("name").toString().toLower();
-#ifdef Q_OS_WIN
-            if (!file.endsWith("-bin-win-vulkan-x64.zip"))
-                continue;
-#else
-            if (mlx ? file != "uv-aarch64-apple-darwin.tar.gz"
-                    : (!file.contains("-bin-darwin-") || !file.endsWith("-arm64.zip")))
-                continue;
-#endif
-            auto digest = a.value("digest").toString();
-            auto url = a.value("browser_download_url").toString();
-            if (!digest.contains(QRegularExpression("^sha256:[a-f0-9]{64}$")) ||
-                !url.startsWith("https://github.com/") || a.value("size").toInteger() <= 0)
-                continue;
-            installation = "下载中 · 见下载管理";
-            emit catalogChanged();
-            auto version = doc.value("tag_name").toString();
-            fetch({Map{{"sha256", digest.mid(7)}, {"url", url}, {"size", a.value("size").toInteger()}}},
-                  "引擎 · " + engine, [this, engine, version](List parts) -> QString {
-                      unpack(engine, parts.first().toMap()["tmp"].toString(), version);
-                      return {};
-                  });
-            return;
-        }
-        installError(reply->error() ? reply->errorString() : "未找到包含 SHA-256 的适用发行包");
+    auto version = asset["version"].toString();
+    fetch({asset}, "引擎 · " + engine, [this, engine, version](List parts) -> QString {
+        unpack(engine, parts.first().toMap()["tmp"].toString(), version);
+        return {};
     });
 }
 void Pictures::step(QString exe, QStringList args, std::function<void()> success) {
@@ -326,7 +433,7 @@ void Pictures::unpack(QString engine, QString file, QString version) {
         env.insert("UV_NO_CACHE", "1");
         env.insert("UV_LINK_MODE", "copy");
         installer.setProcessEnvironment(env);
-        step(uv, {"python", "install", "3.12", "--no-bin"}, [this, dir, engine, uv] {
+        step(uv, {"python", "install", "3.12", "--no-bin"}, [this, dir, engine, uv, version] {
             QDir runtimes(path("runtimes/python"));
             auto list = runtimes.entryList({"cpython-3.12.*-macos-aarch64*"}, QDir::Dirs, QDir::Name);
             if (list.isEmpty()) {
@@ -335,7 +442,7 @@ void Pictures::unpack(QString engine, QString file, QString version) {
             }
             auto rel = "runtimes/python/" + list.last() + "/bin/python3.12";
             auto py = path(rel);
-            step(uv, {"pip", "install", "--python", py, "--target", dir + "/packages", "mflux>=0.25.0,<0.26"},
+            step(uv, {"pip", "install", "--python", py, "--target", dir + "/packages", "mflux==" + version},
                  [this, dir, engine, py, rel] {
                      step(
                          py,

@@ -84,9 +84,8 @@ ColumnLayout {
         }
     }
     RowLayout {
-        Item {
-            Layout.fillWidth: true
-        }
+        SearchStatus { running: library.busy; label: library.notice }
+        Item { Layout.fillWidth: true }
         LabelText {
             visible: browse.filtered
             text: "匹配 " + results.count + " / " + browse.scoped.length +
@@ -111,6 +110,7 @@ ColumnLayout {
             onClicked: browse.resetFilters()
         }
         LabelText {
+            visible: !library.busy
             Layout.maximumWidth: browse.filtered ? 170 : 420
             Layout.minimumWidth: 0
             color: win.colors.muted
@@ -120,6 +120,8 @@ ColumnLayout {
     }
     GridView {
         id: results
+        enabled: !library.busy
+        opacity: library.busy ? 0.55 : 1
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true

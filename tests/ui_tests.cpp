@@ -5,6 +5,7 @@
 #include <QPainter>
 #include "engine/Studio.h"
 #include "engine/Tools.h"
+#include "images/ImageRelease.h"
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QPalette>
@@ -1231,6 +1232,115 @@ class StudioUi : public QObject {
         QVERIFY(QMetaObject::invokeMethod(chat,"removeImage"));
         QVERIFY(chat->property("attachment").toUrl().isEmpty());
         clip->clear();
+    }
+    void imageReleaseVerification() {
+        const QString tag="1.2.3";
+        const QByteArray hash(64,'a');
+        auto link=QByteArray("<li class=\"file\"><a href=\"/astral-sh/uv/releases/download/1.2.3/uv-aarch64-apple-darwin.tar.gz\">uv</a>");
+        auto row=link+"<span>sha256:"+hash+"</span></li>";
+        QCOMPARE(ImageRelease::pageAsset("mlx",tag,row)["sha256"].toByteArray(),hash);
+        QVERIFY(ImageRelease::pageAsset("mlx",tag,row+row).isEmpty());
+        QVERIFY(ImageRelease::pageAsset("mlx",tag,link+"</li><li class=\"other\"><span>sha256:"+hash+"</span></li>").isEmpty());
+        QVERIFY(ImageRelease::pageAsset("mlx","1.2.4",row).isEmpty());
+        QVERIFY(ImageRelease::pageAsset("mlx",tag,row.replace("apple-darwin","unknown-linux")).isEmpty());
+    }
+    void pictureOnlineMetadata() {
+        if (!qEnvironmentVariableIsSet("STUDIO_CHECK_IMAGE_METADATA"))
+            return;
+        TestWindow view;
+        auto &pic = view.studio.images;
+        pic.search("Z-Image-Turbo", "image");
+        for (auto key : {"sd", "mlx"})
+            pic.checkTool(key);
+        for (auto key : {"sd", "mlx"}) {
+            auto release = [&] { return pic.property("releases").toMap().value(key).toMap(); };
+            QTRY_VERIFY_WITH_TIMEOUT(!release()["checking"].toBool(), 95000);
+            QVERIFY2(release()["size"].toLongLong() > 0, qPrintable(release()["error"].toString()));
+            qInfo() << key << release()["version"] << release()["source"];
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!pic.property("searching").toBool(), 30000);
+        const auto results = pic.property("results").toList();
+        QVERIFY2(!results.isEmpty(), qPrintable(pic.property("queryStatus").toString()));
+        pic.inspect(results.first().toMap()["repo"].toString());
+        QTRY_VERIFY_WITH_TIMEOUT(!pic.property("searching").toBool(), 30000);
+        QVERIFY2(!pic.property("candidates").toList().isEmpty(), qPrintable(pic.property("queryStatus").toString()));
+    }
+    void pictureCatalog() {
+        TestWindow view;
+        auto *w=view.window();
+        QVERIFY(w);
+        w->resize(1060,710);
+        auto &pic=view.studio.images;
+        auto capture=[w](QString label){
+            auto folder=qEnvironmentVariable("STUDIO_CATALOG_SHOTS");
+            if(folder.isEmpty())return;
+            QTest::qWait(240);
+            QVERIFY(w->grabWindow().scaledToWidth(820,Qt::SmoothTransformation).save(folder+"/"+label+".png"));
+        };
+        const QString repo="Example/Art-Model";
+        const QString file="models/images/"+repo+"/0123456789ab/art.Q4_K_M.gguf";
+        QDir().mkpath(QFileInfo(path(file)).absolutePath());
+        QFile f(path(file));QVERIFY(f.open(QIODevice::WriteOnly));f.write("fixture");f.close();
+        const auto cleanup=qScopeGuard([&]{f.remove();});
+        w->setProperty("imageMode",true);
+        w->setProperty("page",3);
+        QTRY_VERIFY(w->findChild<QObject *>("imageLibrary"));
+        auto *library=w->findChild<QObject *>("imageLibrary");
+        QTRY_VERIFY(!library->property("current").toMap().isEmpty());
+        QCOMPARE(w->property("imageInventory").toList().size(), 1);
+        capture("models");
+        QVERIFY(QMetaObject::invokeMethod(library,"openEditor"));
+        auto *editor=w->findChild<QObject *>("imageProfileEditor");
+        QVERIFY(editor);
+        QTRY_VERIFY(editor->property("visible").toBool());
+        capture("editor");
+        QMetaObject::invokeMethod(editor,"close");
+        pic.setProperty("results",List{Map{{"repo",repo},{"downloads",123456},{"kind","GGUF"}},
+                                       Map{{"repo","Example/Studio"},{"downloads",1234},{"kind","Safetensors"}}});
+        w->setProperty("page",4);
+        QTRY_VERIFY(w->findChild<QObject *>("imageResults"));
+        auto *indicator=findVisual(w->contentItem(),"searchStatus");
+        QVERIFY(indicator);
+        pic.setProperty("queryStatus","正在搜索模型…");
+        pic.setProperty("searching",true);
+        QTRY_VERIFY(indicator->isVisible());
+        auto *spinner = findVisual(indicator,"searchSpinner");
+        QVERIFY(spinner);
+        QVERIFY(!spinner->isVisible());
+        w->setProperty("motion",true);
+        QTRY_VERIFY(spinner->isVisible() && spinner->property("running").toBool());
+        const auto angle = spinner->rotation();
+        QTRY_VERIFY(spinner->rotation() != angle);
+        capture("searching");
+        w->setProperty("motion",false);
+        pic.setProperty("searching",false);
+        pic.setProperty("queryStatus","");
+        QTRY_VERIFY(!indicator->isVisible());
+        capture("discover");
+        pic.setProperty("candidates",List{Map{{"repo",repo},{"file","art.Q4_K_M.gguf"},{"size",1024},{"url","sample"}}});
+        emit pic.inspected(repo);
+        QVERIFY(w->findChild<QObject *>("imageVersions"));
+        QTRY_VERIFY(w->findChild<QObject *>("imageVersions")->property("visible").toBool());
+        capture("versions");
+        w->setProperty("page",7);
+        QTRY_VERIFY(w->findChild<QObject *>("imageTools"));
+        capture("tools");
+        auto *installer = w->findChild<QObject *>("imageInstaller");
+        QVERIFY(installer);
+        pic.setProperty("releases",Map{{"sd",Map{{"version","v1.2.3"},{"size",5242880}}}});
+        QVERIFY(QMetaObject::invokeMethod(installer,"show",Q_ARG(QVariant,QVariant(0))));
+        QTRY_VERIFY(installer->property("visible").toBool());
+        capture("installer");
+        QMetaObject::invokeMethod(installer,"close");
+        w->setProperty("imageMode",false);
+        w->setProperty("page",4);
+        QTRY_VERIFY(w->findChild<QObject *>("discoveryResults"));
+        auto *lm=findVisual(w->contentItem(),"searchStatus");
+        QVERIFY(lm);
+        view.library.note("正在搜索模型…",true);
+        QTRY_VERIFY(lm->isVisible());
+        view.library.note("没有匹配的模型");
+        QTRY_VERIFY(!lm->isVisible());
     }
     void picturePages() {
         TestWindow view;

@@ -200,12 +200,13 @@ void Studio::copy(QString s) {
     emit message("已复制");
 }
 void Studio::reveal(QString name) {
-    auto dir = name == "cache"              ? prefs.value("cache").toString()
+    auto dir = name == "imageEngines" ? path("engines/images")
+               : name == "cache"              ? prefs.value("cache").toString()
                : name == "logs" && engine  ? QFileInfo(path(engine->log())).absolutePath()
                : name == "logs"             ? path("run/logs")
                : name == "engine" && engine ? config.value("directory", path(engine->directory())).toString()
                                             : prefs["models"].toString();
-    if (name == "engine" && !QDir(dir).exists() && QDir(path("engines")).exists())
+    if ((name == "engine" || name == "imageEngines") && !QDir(dir).exists() && QDir(path("engines")).exists())
         dir = path("engines");
     if (!QDesktopServices::openUrl(QUrl::fromLocalFile(dir)))
         emit message("无法打开目录");

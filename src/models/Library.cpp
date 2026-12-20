@@ -181,7 +181,7 @@ void Library::get(QString url, std::function<void(QJsonDocument)> done) {
         emit message("请等待当前查询完成");
         return;
     }
-    note("正在查询 HF Mirror…", true);
+    note(url.startsWith("?") ? "正在搜索模型…" : "正在读取版本与组件…", true);
     QNetworkRequest req{QUrl(mirror + "api/models" + url)};
     req.setTransferTimeout(18000);
     auto *r = net.get(req);
@@ -321,7 +321,7 @@ void Library::search(QString query, QString author) {
                         {"marker", uncensoredMarker(id,o.value("description").toString())}};
         }
         cacheResults();
-        note(QString("HF Mirror · %1 个 GGUF 仓库").arg(hits.size()));
+        note(hits.isEmpty() ? QString("没有匹配的 GGUF 模型，请调整关键词或筛选条件") : QString("HF Mirror · %1 个 GGUF 仓库").arg(hits.size()));
         emit searchChanged();
         emit searchCompleted();
     });

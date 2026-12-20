@@ -4,257 +4,321 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "../components"
 
+import "../dialogs"
+
 ColumnLayout {
     id: lib
     objectName: "imageLibrary"
+    function openEditor() {
+        editor.show(current);
+    }
     readonly property var service: win.pictures
-    property int selectedEngine: 0
-    property string selectedKind: ""
-    readonly property var tool: service.engines[selectedEngine] || ({})
-    readonly property var kind: tool.kinds?.find(k => k.id === selectedKind) || ({})
-    property string key: ""
-    property var target
-    function choose(field, dir) {
-        target = field;
-        if (dir)
-            folder.open();
-        else
-            file.open();
-    }
-    function assign(value) {
-        target.text = value;
-        if (target === weights)
-            guess();
-    }
-    function guess() {
-        let m = service.suggest(weights.text, tool.id);
-        selectedKind = m.kind || "";
-        vae.text = m.vae || "";
-        encoder.text = m.encoder || "";
-        if (!name.text)
-            name.text = (tool.directory ? weights.text.replace(/\/$/, "").split("/").slice(-2).join(" · ") : weights.text.split("/").pop());
-    }
-    function edit(m) {
-        key = m.id || "";
-        name.text = m.name || "";
-        selectedEngine = Math.max(0, service.engines.findIndex(t => t.id === m.engine));
-        selectedKind = m.kind || "";
-        weights.text = m.model || "";
-        encoder.text = m.encoder || "";
-        vae.text = m.vae || "";
-    }
-    function save() {
-        const model = {
-            id: key || ("image-" + Date.now()),
-            name: name.text.trim(),
-            model: weights.text,
-            engine: tool.id,
-            kind: kind.id,
-            encoder: kind.split ? encoder.text : "",
-            vae: kind.split ? vae.text : "",
-            cfg: kind.cfg,
-            steps: kind.steps
-        };
-        if (service.saveProfile(model)) {
-            win.imageDraft = {
-                profile: model.id
-            };
-            win.imagePage(9);
+    property bool parts: false
+    property string selection: service.settings.selected || ""
+    readonly property var inventory: win.imageInventory.map(m => Object.assign({}, service.describe(m.model), m))
+    readonly property var items: inventory.filter(m => m.part === parts && [m.name, m.repo, m.format].join(" ").toLowerCase().includes(term.text.trim().toLowerCase()))
+    readonly property var current: items.find(m => (m.id || m.file) === selection) || items[0] || ({})
+    readonly property var tool: service.engines.find(e => e.id === current.engine)
+    readonly property var detail: {
+        const all = [];
+        for (const [key, label] of [["model", parts ? "模型组件" : "主模型"], ["encoder", "文本编码器"], ["vae", "VAE"]]) {
+            if (current[key])
+                all.push(Object.assign({
+                    label
+                }, service.describe(current[key])));
         }
+        return all;
     }
+    spacing: win.gap
     Component.onCompleted: service.scan()
-    Connections {
-        target: lib.service
-        function onCatalogChanged() {
-            if (!weights.text)
-                return;
-            const match = lib.service.suggest(weights.text, lib.tool.id);
-            if (match.kind !== lib.selectedKind)
-                return;
-            if (!encoder.text)
-                encoder.text = match.encoder || "";
-            if (!vae.text)
-                vae.text = match.vae || "";
+    ImageProfileEditor {
+        id: editor
+    }
+    function choose() {
+        if (!current.id) {
+            editor.show(current);
+            return;
         }
+        win.imageDraft = {
+            profile: current.id
+        };
+        service.configure(Object.assign({}, service.settings, {
+            selected: current.id
+        }));
+        win.imagePage(9);
     }
-    FileDialog {
-        id: file
-        onAccepted: lib.assign(lib.service.local(selectedFile))
-    }
-    FolderDialog {
-        id: folder
-        onAccepted: lib.assign(lib.service.local(selectedFolder))
-    }
-    component Picker: RowLayout {
-        id: picker
-        property alias text: field.text
-        property string title
-        property bool dir: false
-        signal picked
-        LabelText {
-            text: picker.title
-            Layout.preferredWidth: 86
+    RowLayout {
+        Segment {
+            Layout.preferredWidth: 210
+            labels: ["主模型", "模型组件"]
+            selected: lib.parts ? 1 : 0
+            onPick: pos => lib.parts = pos === 1
         }
         Field {
-            id: field
+            id: term
+            placeholderText: "搜索本地模型、作者或量化版本"
             Layout.fillWidth: true
-            placeholderText: picker.dir ? "本地模型目录" : "选择本地文件"
-            onEditingFinished: picker.picked()
         }
-        ChoiceBox {
-            Layout.preferredWidth: 93
-            displayText: "已下载"
-            model: lib.service.files.filter(f => f.endsWith("/") === picker.dir)
-            onActivated: i => {
-                picker.text = model[i];
-                picker.picked();
-            }
+        Btn {
+            glyph: "plus"
+            text: "导入本地"
+            onClicked: editor.show({})
         }
         Btn {
             glyph: "folder"
-            onClicked: lib.choose(picker, picker.dir)
-        }
-    }
-    RowLayout {
-        Btn {
-            text: "新建配置"
-            onClicked: lib.edit({})
-        }
-        Btn {
-            text: "刷新文件"
-            onClicked: lib.service.scan()
-        }
-        Item {
-            Layout.fillWidth: true
-        }
-        Btn {
-            text: "推理工具"
-            onClicked: win.imagePage(7)
+            text: "打开模型目录"
+            onClicked: studio.reveal("models")
         }
     }
     RowLayout {
         Layout.fillHeight: true
-        spacing: 12
+        spacing: win.gap
         Card {
-            Layout.preferredWidth: Math.min(lib.width * 0.3, 285)
             Layout.fillHeight: true
-            ListView {
+            Layout.preferredWidth: lib.width * 0.34
+            ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
-                clip: true
-                model: lib.service.profiles
-                LabelText {
-                    visible: !parent.count
-                    anchors.centerIn: parent
-                    text: "暂无生图配置"
-                    color: win.colors.muted
-                }
-                delegate: ItemDelegate {
-                    required property var modelData
-                    width: ListView.view.width
-                    contentItem: LabelText {
-                        text: modelData.name + (lib.service.settings.selected === modelData.id ? "  · 当前" : "")
-                        color: modelData.id === lib.key ? win.colors.accent : win.colors.text
+                anchors.margins: 14
+                spacing: 12
+                RowLayout {
+                    PanelTitle {
+                        text: lib.parts ? "模型组件" : "已安装"
+                        Layout.fillWidth: true
                     }
-                    onClicked: lib.edit(modelData)
+                    LabelText {
+                        text: lib.items.length + (lib.parts ? " 个组件" : " 个模型")
+                        color: win.colors.muted
+                    }
+                    Btn {
+                        glyph: "restart"
+                        kind: "icon"
+                        tip: "刷新文件"
+                        onClicked: lib.service.scan()
+                    }
+                }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 8
+                    model: lib.items
+                    ScrollBar.vertical: ScrollBar {}
+                    LabelText {
+                        anchors.centerIn: parent
+                        text: term.text ? "没有匹配项" : lib.parts ? "暂无已下载组件" : "暂无生图模型"
+                        visible: !parent.count
+                        color: win.colors.muted
+                    }
+                    delegate: Rectangle {
+                        id: row
+                        required property var modelData
+                        readonly property bool selected: (modelData.id || modelData.file) === (lib.current.id || lib.current.file)
+                        width: ListView.view.width
+                        height: 106
+                        radius: 12
+                        color: selected ? win.colors.selected : mouse.containsMouse ? win.colors.hover : "transparent"
+                        border.color: selected ? win.colors.focus : "transparent"
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 10
+                            Avatar {
+                                side: 39
+                                Layout.alignment: Qt.AlignTop
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                PanelTitle {
+                                    text: row.modelData.name
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideMiddle
+                                }
+                                LabelText {
+                                    text: (row.modelData.repo.split("/")[0] || "本地导入") + "  ·  " + win.downloadSize(row.modelData.size)
+                                    color: win.colors.muted
+                                    font.pixelSize: 12
+                                    Layout.fillWidth: true
+                                }
+                                RowLayout {
+                                    Pill {
+                                        text: row.modelData.format
+                                    }
+                                    Pill {
+                                        visible: !!row.modelData.id && row.modelData.id === lib.service.settings.selected
+                                        text: "已选中"
+                                        color: win.colors.positiveBg
+                                        ink: win.colors.positive
+                                    }
+                                }
+                            }
+                        }
+                        MouseArea {
+                            id: mouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: lib.selection = row.modelData.id || row.modelData.file
+                        }
+                    }
                 }
             }
         }
         Card {
-            Layout.fillHeight: true
             Layout.fillWidth: true
+            Layout.fillHeight: true
             ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 18
+                visible: !lib.items.length
+                anchors.centerIn: parent
                 spacing: 12
+                Avatar {
+                    Layout.alignment: Qt.AlignHCenter
+                    side: 58
+                }
                 PanelTitle {
-                    text: lib.key ? "编辑配置" : "添加图片生成模型"
-                }
-                Field {
-                    id: name
-                    placeholderText: "配置名称 · 用于工作台及 API"
-                    Layout.fillWidth: true
-                }
-                RowLayout {
-                    ChoiceBox {
-                        id: engine
-                        Layout.fillWidth: true
-                        model: lib.service.engines.map(e => e.name)
-                        currentIndex: lib.selectedEngine
-                        onActivated: i => {
-                            lib.selectedEngine = i;
-                            lib.guess();
-                        }
-                    }
-                    ChoiceBox {
-                        id: type
-                        Layout.fillWidth: true
-                        model: (lib.tool.kinds || []).map(k => k.name)
-                        currentIndex: (lib.tool.kinds || []).findIndex(k => k.id === lib.selectedKind)
-                        onActivated: i => lib.selectedKind = lib.tool.kinds[i].id
-                        displayText: currentText || "手动选择架构"
-                    }
-                }
-                Picker {
-                    id: weights
-                    title: "主模型"
-                    dir: !!lib.tool.directory
-                    onPicked: lib.guess()
-                }
-                Picker {
-                    id: encoder
-                    visible: !!lib.kind.split
-                    title: "文本编码器"
-                }
-                Picker {
-                    id: vae
-                    visible: !!lib.kind.split
-                    title: "VAE"
+                    Layout.alignment: Qt.AlignHCenter
+                    text: term.text ? "没有匹配的文件" : lib.parts ? "管理生图组件" : "添加图片生成模型"
+                    font.pixelSize: 19
                 }
                 LabelText {
+                    text: lib.parts ? "在发现模型中下载编码器、VAE 或 LoRA" : "从模型仓库下载，或导入已有的权重和模型目录"
                     color: win.colors.muted
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: lib.tool.directory ? "选择引擎兼容的完整本地目录。不会自动下载缺少的权重。" : "匹配结果仅供参考，请确认组件版本和量化格式。同一权重可以保存多套配置。"
-                }
-                Btn {
-                    text: "查找配套组件"
-                    visible: !!lib.kind.components
-                    onClicked: lib.service.components(lib.kind.id, false)
-                }
-                Btn {
-                    text: "查找加速 LoRA"
-                    visible: !!lib.kind.acceleration
-                    onClicked: lib.service.components(lib.kind.id, true)
-                }
-                Item {
-                    Layout.fillHeight: true
+                    font.pixelSize: 13
                 }
                 RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
                     Btn {
+                        text: "导入本地"
+                        visible: !lib.parts
+                        onClicked: editor.show({})
+                    }
+                    Btn {
+                        text: "发现模型"
+                        glyph: "search"
+                        kind: "major"
+                        onClicked: win.imagePage(4)
+                    }
+                }
+            }
+            ColumnLayout {
+                visible: !!lib.items.length
+                anchors.fill: parent
+                anchors.margins: 20
+                spacing: 14
+                RowLayout {
+                    PanelTitle {
+                        text: lib.current.name || ""
+                        font.pixelSize: 20
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                    }
+                    Pill {
+                        text: lib.current.format || ""
+                    }
+                    Btn {
+                        text: "检查更新"
+                        visible: !!lib.current.repo
+                        kind: "soft"
+                        enabled: !lib.service.searching
+                        onClicked: lib.service.inspect(lib.current.repo)
+                    }
+                }
+                LabelText {
+                    text: lib.current.repo || "本地导入"
+                    color: win.colors.accent
+                    Layout.fillWidth: true
+                    elide: Text.ElideMiddle
+                }
+                Rule {}
+                RowLayout {
+                    PanelTitle {
+                        Layout.fillWidth: true
+                        text: "文件与组件"
+                    }
+                    Pill {
+                        visible: !!lib.tool
+                        text: lib.tool?.name || ""
+                    }
+                }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    model: lib.detail
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        width: ListView.view.width
+                        height: 80
+                        RowLayout {
+                            LabelText {
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                font.weight: Font.DemiBold
+                            }
+                            LabelText {
+                                text: modelData.exists ? win.downloadSize(modelData.size) : "文件缺失"
+                                color: modelData.exists ? win.colors.secondary : win.colors.danger
+                            }
+                        }
+                        LabelText {
+                            text: modelData.file
+                            elide: Text.ElideMiddle
+                            Layout.fillWidth: true
+                            color: win.colors.muted
+                            font.pixelSize: 12
+                        }
+                        Rule {}
+                    }
+                }
+                SearchStatus {
+                    running: lib.service.searching
+                    label: lib.service.queryStatus
+                }
+                Hint {
+                    text: lib.parts ? "在模型配置或工作台高级参数中选择此组件。" : lib.current.id ? "切换生图模型不会停止正在运行的语言服务。" : "请确认推理工具、模型架构和配套文件。"
+                }
+                RowLayout {
+                    visible: !lib.parts
+                    Btn {
+                        visible: !!lib.current.id
                         text: "移除配置"
-                        visible: !!lib.key
                         kind: "danger"
-                        onClicked: win.ask("移除配置？", "所有文件均会保留。", "移除", () => {
-                            lib.service.saveProfile({
-                                id: lib.key,
-                                name: name.text,
-                                remove: true
-                            });
-                            lib.edit({});
-                        })
+                        onClicked: {
+                            const m = lib.current;
+                            win.ask("移除模型配置？", "保留权重与全部组件。", "移除", () => lib.service.saveProfile({
+                                    id: m.id,
+                                    name: m.name,
+                                    remove: true
+                                }));
+                        }
                     }
                     Item {
                         Layout.fillWidth: true
                     }
                     Btn {
-                        text: "保存并使用"
+                        visible: !!lib.current.id
+                        text: "编辑配置"
+                        onClicked: editor.show(lib.current)
+                    }
+                    Btn {
+                        text: !lib.current.id ? "配置模型" : lib.current.id === lib.service.settings.selected ? "进入工作台" : "切换模型"
                         kind: "major"
-                        enabled: !!lib.kind.id && !!weights.text && !!name.text
-                        onClicked: lib.save()
+                        onClicked: lib.choose()
                     }
                 }
             }
+        }
+    }
+    Connections {
+        target: lib.service
+        function onInspected(repo) {
+            if (lib.current.repo !== repo)
+                return;
+            if (lib.service.candidates.some(e => lib.current.file === e.rel || lib.current.file.endsWith("/") && e.rel.startsWith(lib.current.file))) {
+                win.msg("仓库版本已是最新");
+            } else
+                win.ask("仓库有新版本", "可在发现模型中查看并选择新版文件。现有文件将保留。", "查看版本", () => {
+                    win.imagePage(4);
+                    win.pictures.inspect(repo);
+                });
         }
     }
 }
