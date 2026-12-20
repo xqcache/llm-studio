@@ -43,6 +43,7 @@ Pictures::Pictures(QObject *host) : QObject(host) {
         emit changed();
     });
     scan();
+    showRecommendations();
 }
 Pictures::~Pictures() {
     interrupt();

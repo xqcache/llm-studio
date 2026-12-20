@@ -1,0 +1,54 @@
+[
+  {
+    "repo": "leejet/Z-Image-Turbo-GGUF",
+    "title": "Z-Image-Turbo",
+    "kind": "GGUF",
+    "use": "快速出图",
+    "hint": "另配文本编码器和 VAE",
+    "icon": "bolt"
+  },
+  {
+    "repo": "unsloth/Qwen-Image-2512-GGUF",
+    "title": "Qwen-Image 2512",
+    "kind": "GGUF",
+    "use": "中文海报",
+    "hint": "另配文本编码器和 VAE",
+    "icon": "type"
+  },
+  {
+    "repo": "stabilityai/stable-diffusion-xl-base-1.0",
+    "title": "SDXL Base 1.0",
+    "kind": "Safetensors",
+    "use": "通用创作",
+    "hint": "选根目录的单文件权重",
+    "icon": "landscape"
+  },
+  {
+    "repo": "cagliostrolab/animagine-xl-3.1",
+    "title": "Animagine XL 3.1",
+    "kind": "Safetensors",
+    "use": "动漫插画",
+    "hint": "选根目录的单文件权重",
+    "icon": "flower"
+  },
+  {
+    "repo": "gimly13/z-image-solordz-v2-gguf",
+    "title": "SoLordZ v2",
+    "kind": "GGUF",
+    "use": "写实摄影",
+    "hint": "同仓库提供编码器和 VAE",
+    "icon": "camera",
+    "tags": [
+      "uncensored"
+    ]
+  },
+  {
+    "repo": "Tongyi-MAI/Z-Image-Turbo",
+    "title": "Z-Image-Turbo · 原版",
+    "kind": "完整目录",
+    "use": "中英双语",
+    "hint": "保留全部分片与配置文件",
+    "icon": "layers",
+    "directory": true
+  }
+]

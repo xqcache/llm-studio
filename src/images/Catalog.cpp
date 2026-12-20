@@ -130,6 +130,36 @@ void Pictures::checkCards(QString owner, bool retry) {
     });
     emit cardProgress();
 }
+void Pictures::showRecommendations() {
+    // Keep the initial view available offline. Only inspect() resolves downloadable files.
+    QFile source(":/resources/image-recommendations.json");
+    if (!source.open(QIODevice::ReadOnly)) return;
+    bool supportsDirectories = false;
+    for (const auto &engine : engines())
+        supportsDirectories |= engine.toMap().value("directory").toBool();
+    List picks;
+    QSet<QString> seen;
+    for (auto value : QJsonDocument::fromJson(source.readAll()).array()) {
+        const auto entry = value.toObject();
+        const auto repo = entry["repo"].toString();
+        if (!safeRepo(repo) || seen.contains(repo) || entry["title"].toString().isEmpty() ||
+            (entry["directory"].toBool() && !supportsDirectories))
+            continue;
+        auto item = entry.toVariantMap();
+        cards.annotate(item, entry, entry["tags"].toVariant().toStringList());
+        picks << item;
+        seen.insert(repo);
+    }
+    ++queryRevision;
+    stopCards();
+    results = picks;
+    searching = false;
+    inspecting.clear();
+    queryTerm.clear();
+    queryStatus.clear();
+    emit found();
+    emit searchCompleted();
+}
 void Pictures::search(QString term, QString type) {
     stopCards();
     queryTerm = term;

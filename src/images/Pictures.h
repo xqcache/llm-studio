@@ -45,6 +45,7 @@ class Pictures final : public QObject {
     QVariantList downloads() const;
     Q_INVOKABLE QVariantMap suggest(QString name, QString engine) const;
     Q_INVOKABLE void scan();
+    Q_INVOKABLE void showRecommendations();
     Q_INVOKABLE void search(QString term, QString type);
     bool checkingCards() const { return cards.busy(); }
     bool cardsCoolingDown() const { return cards.coolingDown(); }

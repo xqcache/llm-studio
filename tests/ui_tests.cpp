@@ -1274,6 +1274,57 @@ class StudioUi : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(!pic.property("searching").toBool(), 30000);
         QVERIFY2(!pic.property("candidates").toList().isEmpty(), qPrintable(pic.property("queryStatus").toString()));
     }
+    void pictureRecommendations() {
+        TestWindow view;
+        auto *w = view.window();
+        QVERIFY(w);
+        w->resize(1060, 710);
+        w->setProperty("imageMode", true);
+        w->setProperty("page", 4);
+        auto &pic = view.studio.images;
+        const auto initial = pic.property("results").toList();
+        QVERIFY(initial.size() >= 4);
+        QVERIFY(!pic.property("searching").toBool());
+        QVERIFY(pic.property("downloads").toList().isEmpty());
+        QSet<QString> repos;
+        for (const auto &v : initial) {
+            auto item = v.toMap();
+            const auto repo = item["repo"].toString();
+            QVERIFY(safeRepo(repo) && !repos.contains(repo));
+            repos.insert(repo);
+            for (const auto &key : {"title", "use", "hint", "kind"})
+                QVERIFY(!item.value(key).toString().isEmpty());
+            QVERIFY(QFile::exists(":/resources/icons/art-" + item["icon"].toString() + ".svg"));
+        }
+        QTRY_VERIFY(w->findChild<QObject *>("imageDiscover"));
+        auto *page = w->findChild<QObject *>("imageDiscover");
+        auto *grid = w->findChild<QObject *>("imageResults");
+        auto *back = w->findChild<QObject *>("returnToImageRecommendations");
+        QVERIFY(grid && back);
+        QCOMPARE(grid->property("count").toInt(), int(initial.size()));
+        QVERIFY(page->property("recommended").toBool());
+        const auto folder = qEnvironmentVariable("STUDIO_CATALOG_SHOTS");
+        if (!folder.isEmpty()) {
+            for (const auto &mode : {"light", "dark"}) {
+                view.studio.setViewOption("appearance", mode);
+                QTest::qWait(220);
+                QVERIFY(w->grabWindow().scaledToWidth(1000, Qt::SmoothTransformation)
+                            .save(folder + "/recommended-" + mode + ".png"));
+            }
+            view.studio.setViewOption("appearance", "system");
+        }
+        pic.setProperty("results", List{Map{{"repo","Someone/New-Model"},{"kind","GGUF"},{"downloads",12}}});
+        QCOMPARE(grid->property("count").toInt(), 1);
+        QVERIFY(!page->property("recommended").toBool());
+        QVERIFY(back->property("visible").toBool());
+        pic.setProperty("results", List{});
+        pic.setProperty("queryStatus", "没有匹配结果");
+        QCOMPARE(grid->property("count").toInt(), 0);
+        QVERIFY(QMetaObject::invokeMethod(back, "clicked"));
+        QCOMPARE(pic.property("results").toList(), initial);
+        QVERIFY(pic.property("queryStatus").toString().isEmpty());
+        QVERIFY(!back->property("visible").toBool());
+    }
     void pictureFilters() {
         QVERIFY(ModelCards::marker("Uncensored/Art", "并非无审查", {"nsfw"}).isEmpty());
         QVERIFY(ModelCards::marker("Example/Art", "not an uncensored model", {"nsfw"}).isEmpty());
