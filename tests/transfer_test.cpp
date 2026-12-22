@@ -295,8 +295,8 @@ class DownloadTest : public QObject {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         qputenv("LLM_STUDIO_HOME", dir.path().toUtf8());
-        for (auto sub : {"cache/downloads", "config"})
-            QVERIFY(QDir().mkpath(path(sub)));
+        QVERIFY(QDir().mkpath(path("cache/downloads")));
+        QVERIFY(QDir().mkpath(QFileInfo(path("config/settings.json")).absolutePath()));
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));
         const auto url = QString("http://127.0.0.1:%1/").arg(server.serverPort());
