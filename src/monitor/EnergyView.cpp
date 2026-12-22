@@ -31,7 +31,9 @@ void Studio::refreshEnergy(const Map &record) {
     auto live = fresh ? currentSession.value("live").toMap() : Map{};
     // Machine readings must not depend on model choice, readiness or helper health.
     const auto at = QDateTime::fromMSecsSinceEpoch(now);
-    const auto watts = Energy::machineWatts();
+    QString source;
+    const auto watts = Energy::machineWatts(&source);
+    if (!source.isEmpty()) live["systemSource"] = source;
     const double baseline = currentSession.value("systemBaselineW").toDouble();
     if (watts) {
         live["systemW"] = *watts;
@@ -40,6 +42,7 @@ void Studio::refreshEnergy(const Map &record) {
             live["watts"] = qMax(0.,*watts-baseline);
         }
     } else {
+        live.remove("systemW");
         live.remove("systemBaselineW");
     }
 #ifdef Q_OS_WIN

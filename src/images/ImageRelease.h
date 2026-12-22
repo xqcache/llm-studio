@@ -1,5 +1,5 @@
 #pragma once
-#include <QtNetwork>
+#include "network/ToolNetwork.h"
 #include <functional>
 
 // Resolve only upstream tags and exact platform assets. GitHub's page displays
@@ -72,7 +72,7 @@ class Lookup final : public QObject {
     void request(QString url, std::function<void(QNetworkReply *)> complete, bool head = false) {
         QNetworkRequest r{QUrl(url)};
         r.setTransferTimeout(18000);
-        r.setRawHeader("User-Agent", "LLM-Studio");
+        ToolNetwork::prepare(r);
         auto reply = head ? net.head(r) : net.get(r);
         connect(reply, &QNetworkReply::finished, this, [reply, complete] {
             reply->deleteLater();
@@ -84,6 +84,9 @@ class Lookup final : public QObject {
             auto asset = apiAsset(engine, QJsonDocument::fromJson(reply->readAll()).object());
             if (!reply->error() && !asset.isEmpty())
                 return finish(asset);
+            if (reply->error() >= QNetworkReply::ProxyConnectionRefusedError &&
+                reply->error() <= QNetworkReply::UnknownProxyError)
+                return finish({}, ToolNetwork::error(reply));
             auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             finish({}, status == 403 || status == 429
                            ? "GitHub 限制了访问，官方发布页也未能核实安装包，请稍后重试。"

@@ -260,7 +260,7 @@ List Pictures::downloads() const {
         result << QVariant::fromValue(t);
     return result;
 }
-void Pictures::fetch(List entries, QString name, std::function<QString(List)> publish) {
+void Pictures::fetch(List entries, QString name, std::function<QString(List)> publish, bool tool) {
     auto task = new Transfer(this);
     transfers << task;
     task->setProperty("parts", entries);
@@ -279,7 +279,7 @@ void Pictures::fetch(List entries, QString name, std::function<QString(List)> pu
         auto error = publish(staged);
         task->complete(error.isEmpty(), error);
     });
-    task->setProperty("tool", name.startsWith("引擎 · "));
+    task->setProperty("tool", tool);
     task->begin({{"id", id()}, {"repo", name}, {"quant", "图片生成"}, {"picture", true}}, entries);
 }
 void Pictures::configureDownloaded(const List &entries, const QString &primary, const List &parts) {
@@ -402,11 +402,11 @@ void Pictures::checkTool(QString engine) {
         emit releasesChanged();
     };
     auto lookup =
-        new ImageRelease::Lookup(net, engine, [this, engine, complete](Map asset, QString error) mutable {
+        new ImageRelease::Lookup(toolNetwork, engine, [this, engine, complete](Map asset, QString error) mutable {
             if (engine != "mlx" || !error.isEmpty())
                 return complete(asset, error);
             // uv is only the bootstrap tool. Display and install the actual Python package version.
-            auto reply = get(net, "https://pypi.org/pypi/mflux/json");
+            auto reply = get(toolNetwork, "https://pypi.org/pypi/mflux/json");
             connect(reply, &QNetworkReply::finished, this, [asset, reply, complete]() mutable {
                 reply->deleteLater();
                 QVersionNumber best;
@@ -444,7 +444,7 @@ void Pictures::install(QString engine) {
     fetch({asset}, "引擎 · " + engine, [this, engine, version](List parts) -> QString {
         unpack(engine, parts.first().toMap()["tmp"].toString(), version);
         return {};
-    });
+    }, true);
 }
 void Pictures::step(QString exe, QStringList args, std::function<void()> success) {
     installer.disconnect(this);

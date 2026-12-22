@@ -14,6 +14,8 @@ ColumnLayout {
     spacing: win.gap
     property string chosen: ""
     readonly property var meter: studio.energy || ({})
+    readonly property var machineLive: meter.live || ({})
+    readonly property bool gpuOnly: machineLive.systemW == null && machineLive.systemGpuW != null
     readonly property var ids: meter.ids || []
     readonly property string key: ids.indexOf(chosen) >= 0 ? chosen : (ids[0] || "")
     property int scope: 0
@@ -222,7 +224,8 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                     Pill {
-                        text: !energyPage.current || energyPage.scope === 1 ? (energyPage.meter.live?.systemW != null ? "整机采集中" : "整机读数不可用") : energyPage.live.watts == null ? "推理读数暂缺" : energyPage.incomplete ? "部分数据" : energyPage.live.active ? "推理中" : "空闲"
+                        text: energyPage.scope !== 2 && energyPage.machineLive.systemSource ? energyPage.machineLive.systemSource :
+                              !energyPage.current || energyPage.scope === 1 ? (energyPage.meter.live?.systemW != null ? "整机采集中" : "整机读数不可用") : energyPage.live.watts == null ? "推理读数暂缺" : energyPage.incomplete ? "部分数据" : energyPage.live.active ? "推理中" : "空闲"
                         ink: energyPage.live.active ? win.colors.teal : win.colors.muted
                         color: energyPage.live.active ? win.colors.positiveBg : win.colors.track
                     }
@@ -230,12 +233,12 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 18
-                    Series { visible: energyPage.scope !== 2; ink: energyPage.cpuColor; name: "整机" }
+                    Series { visible: energyPage.scope !== 2; ink: energyPage.cpuColor; name: energyPage.gpuOnly ? "仅 GPU" : "整机" }
                     Metric {
                         visible: energyPage.scope !== 2
                         color: energyPage.cpuColor
                         font.pixelSize: win.compact ? 20 : 24
-                        text: energyPage.watts(energyPage.meter.live?.systemW)
+                        text: energyPage.watts(energyPage.machineLive.systemW ?? energyPage.machineLive.systemGpuW)
                     }
                     Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; marker: liveCurve.inference; name: "推理估算" }
                     Metric {
@@ -251,19 +254,22 @@ ColumnLayout {
                     Layout.fillHeight: true
                     points: energyPage.meter.series || []
                     machine: energyPage.scope !== 2
+                    field: energyPage.gpuOnly ? "systemGpuW" : "systemW"
                     id: liveCurve
                     objectName: "livePowerCurve"
                     inference: energyPage.current && (energyPage.scope === 2 ||
                         (energyPage.scope === 0 && (!energyPage.incremental || energyPage.live.systemW == null)))
                     HoverHandler { id: curveHover }
                     ToolTip.visible: curveHover.hovered
-                    ToolTip.text: "CPU  " + energyPage.watts(energyPage.live.cpuW) + "    整机 GPU  " + energyPage.watts(energyPage.live.systemGpuW)
+                    ToolTip.text: "CPU  " + energyPage.watts(energyPage.live.cpuW) + "    整机 GPU  " + energyPage.watts(energyPage.machineLive.systemGpuW)
                         + "\n推理优先按整机功率减去启动前 60 秒的空闲中位数估算，其他应用也会影响结果。"
                 }
                 Caption {
-                    visible: energyPage.current && energyPage.scope !== 1
+                    readonly property bool missing: energyPage.scope !== 2 && !!energyPage.machineLive.systemSource && energyPage.machineLive.systemW == null
+                    visible: missing || (energyPage.current && energyPage.scope !== 1)
                     font.pixelSize: 12
-                    text: energyPage.incremental ? (energyPage.scope === 0 && energyPage.live.systemW != null ? "整机曲线  ·  " : "") +
+                    text: missing ? (energyPage.gpuOnly ? "显卡功率不计入整机电费" : "需要整机传感器或电池放电读数") :
+                        energyPage.incremental ? (energyPage.scope === 0 && energyPage.live.systemW != null ? "整机曲线  ·  " : "") +
                           "推理估算按整机减去空闲基线 " + energyPage.watts(energyPage.live.systemBaselineW)
                         : energyPage.live.watts != null ? "CPU + GPU 估算" : "等待采样"
                 }

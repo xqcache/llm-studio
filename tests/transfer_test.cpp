@@ -318,6 +318,11 @@ class DownloadTest : public QObject {
         tool.setProperty("tool", true);
         tool.begin({{"id","tool"},{"picture",true}}, {Map{{"url",url+"tool"},{"size",4}}});
         QCOMPARE(tool.net.proxy().type(), QNetworkProxy::DefaultProxy);
+#ifdef Q_OS_WIN
+        QVERIFY(tool.net.proxyFactory());
+        QVERIFY(!tool.reply->request().attribute(QNetworkRequest::Http2AllowedAttribute).toBool());
+        QVERIFY(!model.net.proxyFactory());
+#endif
         auto *original = tool.reply.data();
         QVERIFY(write("config/settings.json", {{"modelDownloadProxy",true}}));
         tool.reconnectModel();

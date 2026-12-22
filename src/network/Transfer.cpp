@@ -1,4 +1,5 @@
 #include "Transfer.h"
+#include "ToolNetwork.h"
 #include <QtConcurrent>
 using namespace Data;
 Transfer::Transfer(QObject *p) : QObject(p) {
@@ -172,11 +173,16 @@ void Transfer::next() {
         r.setRawHeader("Range", "bytes=" + QByteArray::number(base) + "-");
     // Apply the route to this transfer only, including automatic redirects.
     // Re-evaluate on resume and for each shard. Never reuse the previous route.
-    const bool system = property("tool").toBool() || settings().value("modelDownloadProxy", true).toBool();
-    const auto route = system ? QNetworkProxy::DefaultProxy : QNetworkProxy::NoProxy;
-    if (net.proxy().type() != route) {
-        net.clearConnectionCache();
-        net.setProxy(route);
+    if (property("tool").toBool()) {
+        ToolNetwork::configure(net);
+        ToolNetwork::prepare(r);
+    } else {
+        const auto route = settings().value("modelDownloadProxy", true).toBool()
+                               ? QNetworkProxy::DefaultProxy : QNetworkProxy::NoProxy;
+        if (net.proxyFactory() || net.proxy().type() != route) {
+            net.clearConnectionCache();
+            net.setProxy(route);
+        }
     }
     reply = net.get(r);
     reply->setReadBufferSize(4 * 1024 * 1024);
@@ -188,7 +194,7 @@ void Transfer::next() {
         if (!reply)
             return;
         if (reply->error() != QNetworkReply::NoError) {
-            fail(reply->errorString());
+            fail(property("tool").toBool() ? ToolNetwork::error(reply) : reply->errorString());
             return;
         }
         consume();

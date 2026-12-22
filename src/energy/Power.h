@@ -5,7 +5,7 @@
 #include <IOKit/IOKitLib.h>
 #elif defined(Q_OS_WIN)
 #include <qt_windows.h>
-#include <powrprof.h>
+#include "WindowsPower.h"
 #include <setupapi.h>
 #include <winioctl.h>
 #include <emi.h>
@@ -19,14 +19,16 @@ namespace Energy {
 class Emi {
     HANDLE device = INVALID_HANDLE_VALUE;
     int index = -1, count = 0;
-    quint64 previous = 0;
-    QElapsedTimer clock;
+    const QStringList names;
+    quint64 previous = 0, previousTime = 0;
+    QElapsedTimer retry;
+    bool sampled = false;
     bool query(DWORD code,void *out,DWORD size) const {
         DWORD actual = 0;
         return DeviceIoControl(device,code,nullptr,0,out,size,&actual,nullptr) && actual == size;
     }
-  public:
-    explicit Emi(const QStringList &names) {
+    void discover() {
+        retry.start();
         constexpr GUID guid{0x45bd8344,0x7ed6,0x49cf,{0xa4,0x40,0xc2,0x76,0xc9,0x33,0xb0,0x53}};
         auto set = SetupDiGetClassDevsW(&guid,nullptr,nullptr,DIGCF_PRESENT|DIGCF_DEVICEINTERFACE);
         if (set==INVALID_HANDLE_VALUE) return;
@@ -54,7 +56,7 @@ class Emi {
             if (!query(IOCTL_EMI_GET_METADATA,meta.data(),n.MetadataSize)) continue;
             auto match = [&](const WCHAR *p, int bytes) {
                 if (bytes<=0 || bytes%2 || reinterpret_cast<const char *>(p)+bytes>meta.constData()+meta.size()) return false;
-                const auto text = QString::fromWCharArray(p,bytes/2).section(QChar::Null,0,0).trimmed();
+                const auto text = QString::fromWCharArray(p,bytes/2).section(QChar::Null,0,0).simplified();
                 return names.contains(text,Qt::CaseInsensitive);
             };
             if (ver.EmiVersion==1) {
@@ -77,23 +79,33 @@ class Emi {
             if (index>=0) return;
         }
     }
+  public:
+    explicit Emi(QStringList channels) : names(std::move(channels)) { discover(); }
+    Q_DISABLE_COPY_MOVE(Emi)
     ~Emi(){if (device!=INVALID_HANDLE_VALUE) CloseHandle(device);}
     std::optional<double> watts() {
+        if (index<0 && retry.hasExpired(30000)) discover();
         if (index<0) return {};
         QVector<EMI_CHANNEL_MEASUREMENT_DATA> data(count);
-        if (!query(IOCTL_EMI_GET_MEASUREMENT,data.data(),count*sizeof(data[0]))) {clock.invalidate();return {};}
-        auto energy = data[index].AbsoluteEnergy;
-        auto old = std::exchange(previous,energy);
-        if (!clock.isValid()) {clock.start();return {};}
-        auto ms=clock.restart();
-        if (ms<=0 || ms>10000 || energy<=old) return {};
-        double power=(energy-old)*3.6e-6/ms;
-        if (power<5000) return power;
-        return {};
+        if (!query(IOCTL_EMI_GET_MEASUREMENT,data.data(),count*sizeof(data[0]))) {
+            CloseHandle(device);
+            device = INVALID_HANDLE_VALUE;
+            index = -1;
+            sampled = false;
+            retry.restart();
+            return {};
+        }
+        const auto &sample = data[index];
+        auto result = emiWatts(previous, previousTime, sample.AbsoluteEnergy, sample.AbsoluteTime);
+        previous = sample.AbsoluteEnergy;
+        previousTime = sample.AbsoluteTime;
+        if (!std::exchange(sampled, true)) return {};
+        return result;
     }
 };
 #endif
-inline std::optional<double> machineWatts() {
+inline std::optional<double> machineWatts(QString *source = nullptr) {
+    if (source) source->clear();
 #ifdef Q_OS_MACOS
     struct Packet {
         quint32 key;
@@ -128,16 +140,25 @@ inline std::optional<double> machineWatts() {
     memcpy(&watts,out.bytes,sizeof(watts));
     if (qIsFinite(watts) && watts>0 && watts<5000) return watts;
 #elif defined(Q_OS_WIN)
-    // Battery discharge covers the system while unplugged, never AC input.
-    static Emi system({"System","Whole System","System Power","Platform"});
-    if (auto w = system.watts()) return w;
-    SYSTEM_BATTERY_STATE battery{};
-    if (CallNtPowerInformation(SystemBatteryState,nullptr,0,&battery,sizeof(battery))==0 &&
-        battery.BatteryPresent && !battery.AcOnLine && battery.Discharging &&
-        battery.Rate != 0xffffffffu) {
-        const double watts = qAbs(double(qint32(battery.Rate)))/1000.;
-        if (watts > 0 && watts < 5000) return watts;
+    static thread_local Emi system(systemChannels());
+    if (auto watts = system.watts()) {
+        if (source) *source = QStringLiteral("Windows EMI");
+        return watts;
     }
+    if (auto watts = Sm2::readWatts()) {
+        if (source) *source = QStringLiteral("HWiNFO");
+        return watts;
+    }
+    SYSTEM_BATTERY_STATE battery{};
+    if (CallNtPowerInformation(SystemBatteryState,nullptr,0,&battery,sizeof(battery))==0) {
+        if (auto watts = dischargeWatts(battery)) {
+            if (source) *source = QStringLiteral("电池放电功率");
+            return watts;
+        }
+        if (source && battery.BatteryPresent && battery.AcOnLine)
+            *source = QStringLiteral("已接电，未检测到整机传感器");
+    }
+    if (source && source->isEmpty()) *source = QStringLiteral("系统未提供整机功率");
 #endif
     return {};
 }

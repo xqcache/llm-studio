@@ -1,4 +1,5 @@
 #include "Tools.h"
+#include "network/ToolNetwork.h"
 #include "LlamaRelease.h"
 #include <QDesktopServices>
 #ifdef Q_OS_WIN
@@ -359,6 +360,8 @@ void Tools::download(QUrl url) {
 void Tools::requestPackage() {
     const qint64 offset = archive->size();
     QNetworkRequest req(source);
+    ToolNetwork::configure(net);
+    ToolNetwork::prepare(req);
     req.setRawHeader("Accept-Encoding", "identity");
     if (offset) req.setRawHeader("Range", "bytes=" + QByteArray::number(offset) + "-");
     req.setTransferTimeout(45000);
@@ -392,7 +395,7 @@ void Tools::requestPackage() {
     connect(r, &QNetworkReply::finished, this, [this,r] {
         payload.clear();
         r->deleteLater();
-        if (r->error() != QNetworkReply::NoError) return downloadError(r->errorString());
+        if (r->error() != QNetworkReply::NoError) return downloadError(ToolNetwork::error(r));
         if (!r->property("started").toBool() || !archive->flush())
             return downloadError("安装包为空或写入失败");
         rate.stop();
@@ -577,6 +580,7 @@ void Tools::githubRequest(const QJsonObject &request) {
         return download(url);
     }
     QNetworkRequest req(url);
+    ToolNetwork::prepare(req);
     req.setTransferTimeout(30000);
     auto *r = net.get(req);
     payload = r;
@@ -586,12 +590,13 @@ void Tools::githubRequest(const QJsonObject &request) {
     connect(r, &QNetworkReply::finished, this, [this,r] {
         payload.clear();
         r->deleteLater();
-        if (r->error() != QNetworkReply::NoError) return downloadError(r->errorString());
+        if (r->error() != QNetworkReply::NoError) return downloadError(ToolNetwork::error(r));
         installer->write(r->readAll().toBase64() + "\n");
     });
 }
 void Tools::windowsTool(int row, const QString &action) {
     helperError.clear();
+    ToolNetwork::configure(net);
     const auto spec = specs[row];
     const auto python = QStandardPaths::findExecutable("python.exe");
     QFile script(":/scripts/windows-tools.py");

@@ -1,5 +1,7 @@
 #include "engine/Studio.h"
 #include "engine/Tools.h"
+#include "energy/Power.h"
+#include "network/ToolNetwork.h"
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -44,6 +46,78 @@ class WindowsUiTest : public QObject {
     Q_OBJECT
 
   private slots:
+    void windowsPower() {
+        using namespace Energy;
+        QVERIFY(systemChannels().contains("Total System Power"));
+        QVERIFY(!systemChannels().contains("CPU Package Power"));
+        auto power = emiWatts(0, 1, 10000000000ULL, 10000001);
+        QVERIFY(power);
+        QCOMPARE(*power, 36.);
+        QVERIFY(!emiWatts(10, 2, 1, 3));
+        QVERIFY(!emiWatts(10, 2, 20, 2));
+        SYSTEM_BATTERY_STATE battery{};
+        battery.BatteryPresent = battery.Discharging = TRUE;
+        battery.Rate = ULONG(-24500);
+        QCOMPARE(dischargeWatts(battery).value_or(0), 24.5);
+        battery.AcOnLine = TRUE;
+        QVERIFY(!dischargeWatts(battery));
+        battery.AcOnLine = FALSE;
+        battery.Rate = 0xffffffffu;
+        QVERIFY(!dischargeWatts(battery));
+
+        Sm2::Header header{0x53695748, 2, 1, 100, 44, 264, 1, 308, 316, 1};
+        Sm2::Reading reading{5, 0, 0, "Total System Power", "", "W", 81.5};
+        QByteArray bytes(624, 0);
+        std::memcpy(bytes.data(), &header, sizeof(header));
+        std::memcpy(bytes.data()+308, &reading, sizeof(reading));
+        QCOMPARE(Sm2::parse(bytes, 101).value_or(0), 81.5);
+        QVERIFY(!Sm2::parse(bytes, 120));
+        QVERIFY(!Sm2::parse(bytes.first(610), 101));
+        reading = {5, 0, 0, "GPU Power", "System Power", "W", 52.};
+        std::memcpy(bytes.data()+308, &reading, sizeof(reading));
+        QVERIFY(!Sm2::parse(bytes, 101));
+    }
+
+    void windowsToolProxy() {
+        QNetworkAccessManager manager;
+        manager.setProxy(QNetworkProxy::NoProxy);
+        ToolNetwork::configure(manager);
+        QVERIFY(manager.proxyFactory());
+        const QNetworkProxyQuery local(QUrl("http://127.0.0.1:8080/"));
+        QCOMPARE(manager.proxyFactory()->queryProxy(local).first().type(), QNetworkProxy::NoProxy);
+        for (const auto &url : {"https://github.com/", "https://release-assets.githubusercontent.com/"}) {
+            QNetworkRequest request{QUrl(url)};
+            ToolNetwork::prepare(request);
+            QVERIFY(!request.attribute(QNetworkRequest::Http2AllowedAttribute).toBool());
+            QNetworkProxyQuery query(request.url());
+            const auto selected = manager.proxyFactory()->queryProxy(query);
+            QVERIFY(!selected.isEmpty());
+            QCOMPARE(selected.first(), QNetworkProxyFactory::systemProxyForQuery(query).first());
+        }
+    }
+
+    // Only run on an isolated test machine with a loopback system proxy.
+    void windowsProxyTunnel() {
+        auto port = qEnvironmentVariableIntValue("LLM_STUDIO_TEST_PROXY_PORT");
+        if (port <= 0 || port > 65535) QSKIP("Requires a disposable proxy fixture");
+        QTcpServer server;
+        server.setProxy(QNetworkProxy::NoProxy);
+        QVERIFY(server.listen(QHostAddress::LocalHost, quint16(port)));
+        QNetworkAccessManager net;
+        ToolNetwork::configure(net);
+        for (const auto &host : {"release.example.invalid", "cdn.example.invalid"}) {
+            QNetworkRequest request{QUrl("https://" + QString(host) + "/tool")};
+            ToolNetwork::prepare(request);
+            auto reply = net.get(request);
+            QTRY_VERIFY(server.hasPendingConnections());
+            auto socket = server.nextPendingConnection();
+            QTRY_VERIFY(socket->canReadLine());
+            QVERIFY(socket->readLine().startsWith(QByteArray("CONNECT ") + host + ":443 "));
+            reply->abort();
+            reply->deleteLater();
+        }
+    }
+
     // Opt-in only. Run this slot alone with a local Strata model selected and stopped.
     void localStrata() {
         if (!qEnvironmentVariableIsSet("LLM_STUDIO_TEST_STRATA"))

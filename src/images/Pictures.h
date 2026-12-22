@@ -137,7 +137,7 @@ class Pictures final : public QObject {
     ModelCards cards;
     Discovery discovery{true, results, cards};
     QString installation, status = "就绪", progress, token, secret;
-    QNetworkAccessManager net, loopback;
+    QNetworkAccessManager net, toolNetwork, loopback;
     QList<Transfer *> transfers;
     QProcess worker, installer;
     QTimer idle, timeout, sample;
@@ -163,7 +163,7 @@ class Pictures final : public QObject {
     void respond(QTcpSocket *socket, int code, const Map &body);
     void receive(QTcpSocket *socket, QByteArray request);
 
-    void fetch(List entries, QString name, std::function<QString(List)> publish);
+    void fetch(List entries, QString name, std::function<QString(List)> publish, bool tool = false);
     void unpack(QString engine, QString file, QString version);
     void commitInstall(QString engine, QString folder, QString version);
     void installError(QString error);
