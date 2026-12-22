@@ -1,0 +1,57 @@
+name: Windows checks
+on:
+  push:
+    branches: ['build/windows-proxy-power']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          modules: qtpdf qtimageformats
+          cache: true
+      - name: Compile Windows application and tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+          cmake --build build --config Release --target ui_tests transfer_test studio --parallel 4
+      - name: Power and download checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:QT_QPA_PLATFORM='offscreen'
+          $env:QT_QUICK_BACKEND='software'
+          $env:LLM_STUDIO_HOME="$env:RUNNER_TEMP/studio-demo"
+          & build/Release/ui_tests.exe windowsPower windowsToolProxy
+          & build/Release/transfer_test.exe modelDownloadRoute
+          python -I -B tests/test_windows_tools.py
+      - name: Connect through a temporary Windows system proxy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:QT_QPA_PLATFORM='offscreen'
+          $env:LLM_STUDIO_TEST_PROXY_PORT='23584'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+          $prior = Get-ItemProperty $key
+          try {
+            Set-ItemProperty $key -Name ProxyServer -Value '127.0.0.1:23584'
+            Set-ItemProperty $key -Name ProxyEnable -Type DWord -Value 1
+            & build/Release/ui_tests.exe windowsProxyTunnel
+          } finally {
+            foreach ($name in 'ProxyServer','ProxyEnable') {
+              if ($null -eq $prior.$name) { Remove-ItemProperty $key -Name $name }
+              else { Set-ItemProperty $key -Name $name -Value $prior.$name }
+            }
+          }
