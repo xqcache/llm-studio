@@ -1,36 +1,40 @@
 # LLM Studio
 
-在 macOS 和 Windows 上下载、运行和管理本地语言模型与生图模型。你可以直接在工作台里对话、识别文档，也可以把本地推理服务接入兼容 OpenAI API 的客户端。
+在 macOS 和 Windows 上下载、运行和管理本地语言模型与生图模型。在同一个工作台里对话、识别文档和生成图片，或通过兼容 OpenAI 的 API 接入其他应用。
 
 **[下载便携版](https://github.com/xqcache/llm-studio/releases/latest)** · [使用指南](docs/usage.md) · [编译与部署](#build) · [致谢](#credits)
 
 ## 功能与运行截图
 
-> 图片生成属于 0.2.0 开发版功能，已发布的 0.1.1 安装包不包含此功能。
-
 ![运行总览显示模型选择、服务启停、实时速度曲线、内存占用和快捷参数](docs/screenshots/studio/overview.png)
 
-- **模型与推理工具**　搜索 GGUF 模型，选择量化版本和视觉投影。支持并行下载、模型断点续传、文件校验和推理工具版本回退。
+- **模型与推理工具**　按作者、参数规模和模型标注筛选。用「AI 匹配」根据本机硬件推荐量化版本、推理工具与上下文。支持并行下载、断点续传、文件校验和工具版本回退。
 - **运行总览**　切换模型、启停服务，调整上下文长度等常用参数。查看首字延迟、生成速度、Token 用量和运行日志。
-- **图片生成**　自动识别模型和配套组件。工作台支持文生图、图生图、粘贴参考图及从 macOS「照片」导入。可查看逐张分辨率和耗时、复用参数或调用本地 API。[配置指南](docs/images.md)
+- **图片生成**　选择权重时检查文本编码器、VAE 等依赖，复用已有组件。工作台支持文生图、图生图、粘贴参考图及从 macOS「照片」导入。可查看逐张分辨率和耗时、复用参数或调用本地 API。[配置指南](docs/images.md)
 - **工作台**　「对话」支持流式回答、粘贴图片和 Markdown 渲染。「文档识别」可用视觉模型识别图片或 PDF，校对后可导出 Markdown、Word、Excel 或可搜索 PDF。
 - **界面外观**　在「偏好设置」选择浅色、[深色](docs/screenshots/studio/workbench-dark.png)或跟随系统。
 - **能耗统计**　分别查看整机与推理工具的用电量和电费，支持固定电价和峰谷电价。推理功耗为估算值。
 
-| 工作台 · 对照原文校对识别结果 | 能耗统计 · 查看近七天用电与电费 |
+| **选择版本 · 对比同一量化下的不同权重** | **图片生成 · 确认配套组件** |
 | --- | --- |
-| [![PDF 原件与识别表格并排显示](docs/screenshots/studio/workbench.png)](docs/screenshots/studio/workbench.png) | [![整机与推理工具的能耗统计](docs/screenshots/studio/energy.png)](docs/screenshots/studio/energy.png) |
-| **启动参数 · 按模型保存引擎配置** | **Token 用量 · 查看输入、输出与缓存复用** |
-| [![Splash 上下文、内存和 KV 缓存设置](docs/screenshots/studio/parameters.png)](docs/screenshots/studio/parameters.png) | [![按小时查看 Token 用量](docs/screenshots/studio/tokens.png)](docs/screenshots/studio/tokens.png) |
+| [![绿色勾区分常规版、MTP、plusIQ 和工具增强，已下载的版本单独标记](docs/screenshots/studio/editions.png)](docs/screenshots/studio/editions.png) | [![勾选生图权重和所需的文本编码器、VAE，查看合计下载量](docs/screenshots/studio/image-components.png)](docs/screenshots/studio/image-components.png) |
 
-截图由应用使用演示数据生成，点击可查看大图。图中读数仅用于展示界面。
+| **发现模型 · 浏览生图推荐与热门榜单** | **工作台 · 对照原文校对识别结果** |
+| --- | --- |
+| [![深色界面中的图片模型搜索、规模筛选和推荐卡片](docs/screenshots/studio/image-discovery.png)](docs/screenshots/studio/image-discovery.png) | [![查看 PDF 原文与识别出的表格](docs/screenshots/studio/workbench.png)](docs/screenshots/studio/workbench.png) |
+
+| **能耗统计 · 查看近七天用电与电费** | **Token 用量 · 查看输入、输出与缓存复用** |
+| --- | --- |
+| [![整机与推理工具的用电量和电费](docs/screenshots/studio/energy.png)](docs/screenshots/studio/energy.png) | [![按小时统计 Token 用量](docs/screenshots/studio/tokens.png)](docs/screenshots/studio/tokens.png) |
+
+点击截图查看大图。截图来自 0.2.0 的实际界面，模型、设备和统计读数为演示数据。[启动参数](docs/screenshots/studio/parameters.png) · [深色工作台](docs/screenshots/studio/workbench-dark.png)
 
 ### 首次运行
 
 | 平台 | 可选推理工具 | 启动方式 |
 | --- | --- | --- |
-| macOS 14.4 及以上 · Apple Silicon | Splash、llama.cpp | 解压后打开 `LLM Studio.app` |
-| Windows x64 | Atomic Engine、Strata、llama.cpp | 完整解压后运行 `LLM Studio.exe` |
+| macOS 14.4 及以上 · Apple Silicon | Splash、llama.cpp、stable-diffusion.cpp、MFLUX | 解压后打开 `LLM Studio.app` |
+| Windows x64 | Atomic Engine、Strata、llama.cpp、stable-diffusion.cpp | 完整解压后运行 `LLM Studio.exe` |
 
 便携包已包含 Qt 运行库。引擎和模型需另行下载，具体硬件和系统要求以所选引擎为准。安装推理工具时，Windows 需在 PATH 中提供 Python 3.10+，macOS 需使用支持 `tarfile` 的 `data` 过滤器的 Python 3。
 
