@@ -36,6 +36,12 @@ jobs:
       - run: ctest --test-dir build -C Release --output-on-failure
       - run: cmake --install build --config Release --prefix stage
       - run: python -IB tests/cli_smoke.py stage/bin/llms${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Check installed daemon and client together
+        shell: bash
+        run: |
+          fixture=$(find build -type f \( -name daemon_fixture -o -name daemon_fixture.exe \) -print)
+          test -n "$fixture"
+          python -IB tests/daemon_smoke.py "stage/bin/llms${{ runner.os == 'Windows' && '.exe' || '' }}" "$fixture"
       - name: Verify existing desktop target still links
         if: runner.os != 'Linux'
         run: |
