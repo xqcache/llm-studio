@@ -53,7 +53,7 @@ QJsonDocument metadata(QUrl url, bool offline, const QString &route, bool refres
 Map request(Map data) {
     data["op"]="download";
     auto result = Ipc::call(data);
-    if (data.value("action")=="update" && result.value("code")==4 && result.value("error")=="Download not found")
+    if ((data.value("action")=="update" || data.value("action")=="updateDraft") && result.value("code")==4 && result.value("error")=="Download not found")
         fail(4,tr("Older daemon. When idle, run modelisle daemon restart.",
                   "后台进程版本较旧，请在空闲时运行 modelisle daemon restart。"));
     if (result.contains("error") && result.contains("code")) fail(result["code"].toInt(), result["error"].toString());
@@ -78,6 +78,25 @@ void completed(Map row, bool quiet=false, const QString &revision={}) {
             break;
         }
     }
+    if (row.value("kind")=="draft") {
+        const auto folder = model.value("draft").toString();
+        const auto draft = DraftFiles::manifest(folder);
+        if (draft.isEmpty() || draft.value("revision")!=row.value("revision") ||
+            (!revision.isEmpty() && draft.value("revision")!=revision))
+            fail(3,tr("Draft revision was not linked","未关联所请求的 DFlash2 版本"));
+        const auto dir = QDir::toNativeSeparators(path("models/"+folder));
+        QStringList paths;
+        for (const auto &part : DraftFiles::parts) {
+            const auto file = QDir::toNativeSeparators(path("models/"+folder+"/"+part));
+            if (!QFileInfo(file).isFile()) fail(4,tr("Missing draft file","DFlash2 文件缺失"));
+            paths << file;
+        }
+        row["directory"] = dir;
+        row["filePaths"] = paths;
+        row["repo"] = draft.value("repo");
+        print(row,id+tr(" · DFlash2 linked"," · DFlash2 已关联")+"\n"+dir);
+        return;
+    }
     if (!revision.isEmpty() && model.value("revision")!=revision)
         fail(3,tr("The requested revision was not installed.","未安装所请求的模型版本。"));
     const auto where = addLocation(row,model);
@@ -87,7 +106,7 @@ void completed(Map row, bool quiet=false, const QString &revision={}) {
     else if (!json) send(stderr,(where.mid(1)+"\n").toUtf8());
 }
 
-void watch(const QString &id, bool quiet=false, const QString &revision={}) {
+void watch(const QString &id, bool quiet=false, const QString &revision={}, bool draft=false) {
     DownloadProgress progress;
     QString lastPhase;
     for (;;) {
@@ -100,7 +119,10 @@ void watch(const QString &id, bool quiet=false, const QString &revision={}) {
             if (!json && phase=="安装中") send(stderr,tr("Installing…\n","正在安装…\n").toUtf8());
             if (!json && phase=="准备中") send(stderr,tr("Preparing download…\n","正在准备下载…\n").toUtf8());
         }
-        if (phase=="completed") return completed(row,quiet,revision);
+        if (phase=="completed") {
+            if (draft && row.value("kind")!="draft") fail(3,tr("Draft operation interrupted","DFlash2 更新中断"));
+            return completed(row,quiet,revision);
+        }
         if (phase=="失败") fail(1,row["error"].toString());
         if (phase=="已暂停") { if (quiet) fail(3,"Paused"); print(row,id+" · "+phase); return; }
         if (phase=="下载中")
@@ -163,40 +185,6 @@ static List draftPackages(const List &models, bool includeUnlinked) {
     return packages;
 }
 
-static void checkDraft(Map &row, const Map &local, const Map &remote) {
-    const auto folder = local.value("folder").toString();
-    const auto repo = local.value("repo").toString();
-    const auto package = DraftFiles::package(remote,repo,folder);
-    if (package.isEmpty()) fail(3,tr("No verifiable draft files","上游组件清单不完整"));
-    QMap<QString,Map> files;
-    for (const auto &v : local.value("files").toList()) {
-        const auto f = v.toMap();
-        files.insert(f.value("path").toString(),f);
-    }
-    QStringList changes;
-    qint64 bytes = 0;
-    for (const auto &v : package.value("files").toList()) {
-        const auto f = v.toMap();
-        const auto rel = f.value("path").toString();
-        const auto saved = files.value(rel);
-        const auto hash = saved.value("sha256").toString();
-        const auto blob = saved.value("gitBlob").toString();
-        if (!DraftFiles::hexHash(hash,64) &&
-            !(rel.endsWith("/config.json") && hash.isEmpty() && DraftFiles::hexHash(blob,40)))
-            fail(3,tr("Incomplete local draft manifest","本地组件清单不完整"));
-        const auto size = f.value("size").toLongLong();
-        const QFileInfo disk(path("models/"+rel));
-        if (!disk.isFile() || disk.size()!=size || saved.value("size").toLongLong()!=size ||
-            hash!=f.value("sha256").toString() || (hash.isEmpty() && blob!=f.value("gitBlob").toString())) {
-            changes << rel.section('/',-1);
-            bytes += size;
-        }
-    }
-    row["changedFiles"] = changes;
-    row["bytes"] = bytes;
-    row["available"] = !changes.isEmpty();
-}
-
 static int checkModels(QStringList args, bool offline, const QString &route) {
     const bool all = args.removeOne("--all");
     const bool draftsOnly = args.removeOne("--draft");
@@ -252,8 +240,11 @@ static int checkModels(QStringList args, bool offline, const QString &route) {
             if (!error.isEmpty()) row["error"] = error;
             else try {
                 row["revision"] = remote.value("sha");
-                if (i>=weights.size()) checkDraft(row,local,remote);
-                else {
+                if (i>=weights.size()) {
+                    const auto change = DraftFiles::changes(local,DraftFiles::package(remote,repo,{}));
+                    if (change.isEmpty()) fail(3,tr("Incomplete draft metadata","组件清单不完整"));
+                    row.insert(change);
+                } else {
                     const auto plan = checkedModelPlan(local,variants);
                     row["changedFiles"] = plan.value("names");
                     row["available"] = !plan.value("names").toStringList().isEmpty();
@@ -263,10 +254,60 @@ static int checkModels(QStringList args, bool offline, const QString &route) {
             rows[i] = row;
         }
     }
-    return reportChecks(rows);
+    const int status = reportChecks(rows);
+    if (!json && !all && rows.first().toMap().value("available").toBool()) {
+        const auto next = "modelisle update "+idOf(selection.first().toMap())+" --draft"+
+                          (route=="direct" ? " --direct" : "");
+        send(stderr,(next+"\n").toUtf8());
+    }
+    return status;
+}
+
+static int updateDraft(const Map &model, const QString &route, bool offline, bool dry, bool yes, bool detached) {
+    const auto id = idOf(model);
+    const auto folder = model.value("draft").toString();
+    if (folder.isEmpty()) fail(4,tr("No linked draft","此模型未关联 DFlash2"));
+    const auto local = DraftFiles::manifest(folder);
+    const auto repo = local.value("repo").toString();
+    if (!safeRepo(repo) || !DraftFiles::hexHash(local.value("revision").toString(),40) || model.value("managedExternally").toBool())
+        fail(4,tr("No managed draft source","没有可验证的 DFlash2 来源，已保留原关联"));
+    if (!offline && !json) send(stderr,tr("Checking DFlash2…\n","正在检查 DFlash2…\n").toUtf8());
+    const auto url = QUrl(Registry::modelEndpoint+"api/models/"+repo+"?blobs=true");
+    const auto remote = metadata(url,offline,route,true).object().toVariantMap();
+    auto result = DraftFiles::updatePlan(model,remote);
+    if (result.isEmpty()) fail(3,tr("Cannot verify draft metadata","无法核实 DFlash2 文件清单，已保留原关联"));
+    const auto target = result.take("target").toMap();
+    const auto base = result.take("base").toString();
+    const auto revision = target.value("revision").toString();
+    result.insert(Map{{"id",id},{"kind","draft"},{"repo",repo},{"revision",revision},
+                      {"route",route},{"offline",offline},{"dryRun",dry}});
+    QStringList lines{id+" · DFlash2 · "+repo};
+    if (offline) lines << tr("Using cached metadata","依据离线缓存检查");
+    const bool changed = result.value("available").toBool();
+    if (!changed) lines << tr("Draft files are up to date.","DFlash2 已是最新版本。");
+    else {
+        lines << result.value("current").toString().left(12)+" → "+revision.left(12)
+              << result.value("changedFiles").toStringList();
+        if (result.value("reuse").toBool()) lines << tr("Verify and reuse local copy","校验并复用已安装版本");
+        else lines << tr("Download ","需下载 ")+QLocale::c().formattedDataSize(result.value("bytes").toLongLong())+" · "+route;
+        lines << tr("Only this model will switch. Keep the old draft.","只切换该模型的关联，保留原组件。");
+    }
+    const auto text = lines.join('\n');
+    if (dry || !changed) {
+        print(result,text);
+        return 0;
+    }
+    if (!yes) confirm(text);
+    ensureDaemon();
+    const auto job = request({{"action","updateDraft"},{"model",Map{{"id",id}}},{"id",id},
+                              {"metadata",DraftFiles::metadata(target)},{"base",base},{"proxy",route}});
+    if (detached) print(job,id+" · DFlash2");
+    else watch(id,false,revision,true);
+    return 0;
 }
 
 static int updateModel(QStringList args, bool apply, bool offline, const QString &route) {
+    const bool draft = apply && args.removeOne("--draft");
     const bool dry = apply && args.removeAll("--dry-run");
     const bool yes = apply && args.removeAll("--yes");
     const bool detached = apply && args.removeAll("-d");
@@ -274,6 +315,7 @@ static int updateModel(QStringList args, bool apply, bool offline, const QString
     if (!args.isEmpty()) fail(2,tr("Unexpected arguments","参数有误"));
     if (offline && apply && !dry) fail(5,tr("Offline mode forbids downloading","离线模式不能下载更新"));
     const auto local = ModelNames().resolve(models(),selector);
+    if (draft) return updateDraft(local,route,offline,dry,yes,detached);
     const auto repo = local.value("repo").toString();
     const auto id = idOf(local);
     if (!safeRepo(repo) || local.value("managedExternally").toBool())

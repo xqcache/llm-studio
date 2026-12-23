@@ -81,6 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for cmd in (["check"], ["engine", "check"]):
             assert "--all" in cli(*cmd, "--help")["help"]
         assert "--dry-run" in cli("update", "--help")["help"]
+        assert "--draft" in cli("update", "--help")["help"]
         for topic in ("check", "update", "alias set", "", "run", "serve", "engine", "engine check", "engine install", "rm", "pull",
                       "doctor", "daemon", "config", "gateway", "chat", "download"):
             for line in cli(*topic.split(), "--help")["help"].splitlines():
@@ -158,11 +159,20 @@ with tempfile.TemporaryDirectory() as tmp:
     source.write_text(json.dumps(remote))
     items = cli("check", "--all", "--draft", "--offline")["items"]
     assert len(items) == 1 and items[0]["linkedModels"] == ["a", "b"] and items[0]["status"] == "current", items
+    assert not cli("update", "a", "--draft", "--offline", "--dry-run")["available"]
+    cli("update", "--draft", "--offline", "--dry-run", code=2)
+    cli("update", "a", "--draft", "--offline", "--yes", code=5)
     blobs[0]["blobId"] = "b"*40
     source.write_text(json.dumps(remote))
     cli("alias", "set", "a", "demo")
     draft = cli("check", "--draft", "--alias", "demo", "--offline")["items"][0]
     assert draft["changedFiles"] == ["config.json"] and draft["status"] == "update"
+    preview = cli("update", "--alias", "demo", "--draft", "--direct", "--dry-run", "--offline")
+    assert preview["kind"] == "draft" and preview["id"] == "a" and preview["bytes"] == 2
+    assert preview["changedFiles"] == ["config.json"] and preview["route"] == "direct"
+    assert preview["dryRun"] and preview["revision"] == remote["sha"] and not preview["reuse"]
+    assert not (root / "run/llmsd.lock").exists()
+    assert json.loads(index.read_text())["models"] == linked
     cli("alias", "reset", "a")
     blobs[1]["lfs"]["sha256"] = "c"*64
     source.write_text(json.dumps(remote))
@@ -198,6 +208,7 @@ with tempfile.TemporaryDirectory() as tmp:
     author_column = [cell.strip() for cell in boxed[1].split("|")].index("author")
     assert boxed[3].split("|")[author_column].strip() == "org"
     assert cli("inspect", "a")["id"] == "a"
+    cli("update", "a", "--draft", "--dry-run", "--offline", code=4)
     cli("inspect", "org/test", code=3)
     cli("inspect", "missing", code=4)
     cli("rm", "org/test", "--yes", code=3)

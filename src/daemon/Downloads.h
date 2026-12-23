@@ -7,6 +7,7 @@ class Downloads {
     std::unique_ptr<Library> library;
     QString lastError;
     QHash<QString,Data::Map> failed;
+    QHash<QString,QString> draftRevisions;
     int active() const;
   public:
     bool busy() const { return active() != 0; }

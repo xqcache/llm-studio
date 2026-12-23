@@ -30,7 +30,7 @@ Map Transfer::status() const {
         const auto part = parts[i].toMap();
         size += qMin(QFileInfo(part["tmp"].toString()).size(), part["size"].toLongLong());
     }
-    return {{"name", job.value("repo")},
+    Map result{{"name", job.value("repo")},
             {"quant", job.value("quant")},
             {"phase", phase},
             {"error", problem},
@@ -40,6 +40,11 @@ Map Transfer::status() const {
             {"index", index + 1},
             {"count", parts.size()},
             {"id", modelId()}};
+    if (job.contains("draftBase")) {
+        result["kind"] = "draft";
+        result["revision"] = job.value("draftPackage").toMap().value("revision");
+    }
+    return result;
 }
 void Transfer::detach() {
     if (reply) {
@@ -149,7 +154,7 @@ void Transfer::next() {
         fail("临时文件异常，请取消任务后重试");
         return;
     }
-    if (info.size() == size) {
+    if (info.size() == size || (job.contains("draftBase") && item.contains("localSource"))) {
         verify();
         return;
     }
@@ -242,16 +247,19 @@ void Transfer::verify() {
     auto item = parts[index].toMap();
     phase = "校验中";
     emit changed();
-    const QString tmp = item["tmp"].toString();
+    const bool draft = job.contains("draftBase") && job.value("componentOnly").toBool();
+    const bool reuse = draft && job.value("reuseDraft").toBool();
+    const auto source = draft ? item.value("localSource").toString() : QString();
+    const QString tmp = reuse ? source : item["tmp"].toString();
     auto *w = new QFutureWatcher<bool>(this);
-    connect(w, &QFutureWatcher<bool>::finished, this, [this, w, item, tmp] {
+    connect(w, &QFutureWatcher<bool>::finished, this, [this, w, item, tmp, reuse] {
         bool ok = w->result();
         w->deleteLater();
         if (interrupted->load())
             return;
         if (!ok) {
-            QFile::remove(tmp);
-            fail("文件哈希不匹配，已丢弃错误分片");
+            if (!reuse) QFile::remove(tmp);
+            fail(reuse ? "本地组件校验失败，已保留原关联" : "文件哈希不匹配，已丢弃错误分片");
             return;
         }
         done += item.value("size").toLongLong();
@@ -259,8 +267,12 @@ void Transfer::verify() {
         setProperty("updated", QVariant());
         next();
     });
-    w->setFuture(QtConcurrent::run([item, tmp, stop = interrupted] {
+    w->setFuture(QtConcurrent::run([item, tmp, source, reuse, stop = interrupted] {
+        // Reuse unchanged files without mutating the original package. Copy
+        // off the event loop and verify the staged bytes just like a download.
+        if (!source.isEmpty() && !reuse && !QFile::exists(tmp) && !QFile::copy(source,tmp)) return false;
         QFile f(tmp);
+        if (f.size()!=item.value("size").toLongLong()) return false;
         if (!f.open(QIODevice::ReadOnly))
             return false;
         if (item.value("gitBlob").toString().isEmpty()) {

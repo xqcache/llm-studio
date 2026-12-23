@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "DraftFiles.h"
 #include "Removal.h"
 #include "network/DownloadRoute.h"
 #include "engine/Registry.h"
@@ -116,7 +117,13 @@ void Library::saveDownloads() {
     List pending;
     for (auto v : transfer.tasks()) {
         const auto &model = v.value<Transfer *>()->job;
-        if (model.value("componentOnly").toBool()) continue;
+        if (model.value("componentOnly").toBool()) {
+            if (model.contains("draftBase"))
+                pending << Map{{"key",idOf(model)},{"draftBase",model.value("draftBase")},
+                               {"draftUpdate",DraftFiles::metadata(model.value("draftPackage").toMap())},
+                               {"downloadProxyOverride",model.value("downloadProxyOverride")}};
+            continue;
+        }
         if (!idOf(model).startsWith("hf-") && find(idOf(model)).isEmpty()) continue;
         Map record{{"model",downloadMetadata(model)},{"key",idOf(model)},{"draft",model.value("draft")}};
         if (model.contains("draftPackage"))
@@ -132,6 +139,11 @@ void Library::restoreDownloads() {
     const auto pending = read("config/downloads.json").value("pending").toList();
     for (const auto &entry : pending) {
         const auto record = entry.toMap();
+        if (record.contains("draftUpdate")) {
+            enqueueDraftUpdate(record.value("key").toString(),record.value("draftUpdate").toMap(),
+                               record.value("draftBase").toString(),record.value("downloadProxyOverride"));
+            continue;
+        }
         const auto parsed = parse(record.value("model").toMap());
         if (parsed.size() != 1) continue;
         auto model = parsed.first().toMap();
@@ -663,6 +675,18 @@ void Library::commit(Transfer &task, Map m, List staged, int retries) {
     const bool standalone = m.value("componentOnly").toBool();
     const auto package = m.take("draftPackage").toMap();
     const auto target = m.take("bindTarget").toMap();
+    const bool reuse = standalone && m.value("reuseDraft").toBool();
+    if (standalone && m.contains("draftBase")) {
+        const auto plan = DraftFiles::updatePlan(target,DraftFiles::metadata(package));
+        if (plan.value("base")!=m.value("draftBase")) {
+            task.complete(false,"组件清单或关联已变化，请重新检查");
+            return;
+        }
+    }
+    if (reuse) {
+        // Both files were verified where they are. Do not move or delete them.
+        staged.clear();
+    }
     if (!g.locked || ((!standalone || !target.isEmpty()) && restricted(id)) ||
         (!standalone && ModelRemoval::filesInUse(m)) ||
         (!target.isEmpty() && (find(id) != target || read("config/models.json").value("models").toList() != items))) {
@@ -717,7 +741,7 @@ void Library::commit(Transfer &task, Map m, List staged, int retries) {
         installed << dest;
     }
     QString manifest;
-    if (!package.isEmpty()) {
+    if (!reuse && !package.isEmpty()) {
         const auto relative = package.value("folder").toString() + "/studio-draft.json";
         manifest = dir + "/" + relative;
         QFile out(manifest);
@@ -741,7 +765,7 @@ void Library::commit(Transfer &task, Map m, List staged, int retries) {
             model["draft"] = package.value("folder");
             if (index >= 0) linked[index] = model;
             if (index < 0 || !write("config/models.json",{{"models",linked}})) {
-                QFile::remove(manifest);
+                if (!manifest.isEmpty()) QFile::remove(manifest);
                 rollback();
                 return;
             }

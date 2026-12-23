@@ -50,6 +50,7 @@ class Library : public QObject {
     bool cardsCoolingDown() const { return cards.coolingDown(); }
     Q_INVOKABLE void check(QString id);
     Q_INVOKABLE void verify(QString id);
+    bool enqueueDraftUpdate(const QString &id, const QVariantMap &metadata, const QString &base, const QVariant &proxy);
     bool enqueueUpdate(const QVariantMap &selected, const QString &base, const QVariant &proxy);
     bool enqueueVerified(const QVariantMap &selected, const QVariant &proxy);
     Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false, QString route = QString());
@@ -80,7 +81,7 @@ class Library : public QObject {
     // Isolated tests feed public-repository fixtures without contacting the hub.
     friend class DownloadTest;
     friend class StudioUi;
-    void startDraft(QVariantMap package, QVariantMap target, QString route = QString());
+    void startDraft(QVariantMap package, QVariantMap target, QString route = QString(), QVariantMap plan = {});
     void checkFiles(QString folder, QVariantMap package, std::function<void(bool)> done);
     QString notice, searchAuthor, searchTerm;
     void cacheResults();

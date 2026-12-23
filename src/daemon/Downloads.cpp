@@ -43,20 +43,32 @@ Map Downloads::command(const Map &req) {
         library = std::make_unique<Library>();
         QObject::connect(library.get(),&Library::message,library.get(),[this](QString message) { lastError=message; });
     }
-    if (action=="pull" || action=="update") {
+    const bool draft = action=="updateDraft";
+    if (action=="pull" || action=="update" || draft) {
         if (active() >= 3) return Ipc::error(3,"Three active transfers; retry later");
-        auto model = req.value("model").toMap();
+        const auto model = req.value("model").toMap();
+        const auto id = idOf(model);
+        const auto base = req.value("base").toString();
+        const auto proxy = req.value("proxy");
         lastError.clear();
-        const bool update = action=="update";
-        const bool queued = update
-            ? library->enqueueUpdate(model,req.value("base").toString(),req.value("proxy"))
-            : library->enqueueVerified(model,req.value("proxy"));
+        const bool update = action=="update" || draft;
+        bool queued;
+        if (draft)
+            queued = library->enqueueDraftUpdate(id,req.value("metadata").toMap(),base,proxy);
+        else if (update) queued = library->enqueueUpdate(model,base,proxy);
+        else queued = library->enqueueVerified(model,proxy);
         if (!queued) {
             if (!lastError.isEmpty()) return Ipc::error(3,lastError);
             return Ipc::error(3,update ? "Model changed or busy. Check again." : "Invalid, existing or conflicting model");
         }
-        failed.remove(idOf(model));
-        return {{"id",idOf(model)}};
+        failed.remove(id);
+        draftRevisions.remove(id);
+        if (draft) {
+            const auto revision = req.value("metadata").toMap().value("sha").toString();
+            draftRevisions.insert(id,revision);
+            return {{"id",id},{"kind","draft"},{"revision",revision}};
+        }
+        return {{"id",id}};
     }
     auto id = req.value("id").toString();
     List items;
@@ -68,17 +80,25 @@ Map Downloads::command(const Map &req) {
         else if (action=="resume" || action=="retry") {
             if (active()>=3) return Ipc::error(3,"Three active transfers");
             failed.remove(id);
+            const auto state = task->status();
+            if (state.value("kind")=="draft") draftRevisions.insert(id,state.value("revision").toString());
+            else draftRevisions.remove(id);
             task->resume();
         } else if (action=="cancel") {
             failed.remove(id);
             task->cancel();
             if (task->busy()) return Ipc::error(3,"Transfer cannot be canceled during verification");
+            draftRevisions.remove(id);
             return {{"id",id},{"phase","canceled"}};
         } else if (action!="status") return Ipc::error(2,"Invalid download operation");
         return failed.value(id,task->status());
     }
     if (action=="list") return {{"items",items}};
     if (action=="status" && failed.contains(id)) return failed.value(id);
-    if (action=="status" && !library->find(id).isEmpty()) return {{"id",id},{"phase","completed"}};
+    if (action=="status" && !library->find(id).isEmpty()) {
+        if (draftRevisions.contains(id))
+            return {{"id",id},{"phase","completed"},{"kind","draft"},{"revision",draftRevisions.value(id)}};
+        return {{"id",id},{"phase","completed"}};
+    }
     return Ipc::error(4,"Download not found");
 }

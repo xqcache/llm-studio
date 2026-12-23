@@ -44,7 +44,7 @@ modelisle search demo --json
 | --- | --- |
 | 检查工作目录和内存 | `version`、`doctor`、`doctor --fix`（创建缺少的目录） |
 | 配置 | `config list`、`config get KEY`、`config set models.proxy true或false`、`config set language zh-CN`（也支持 en-US 和 auto） |
-| 模型更新 | `check MODEL`、`check --all`、`check MODEL --draft`、`update MODEL [--dry-run] [--yes]` |
+| 模型更新 | `check MODEL`、`check --all`、`check MODEL --draft`、`update MODEL [--draft] [--dry-run] [--yes]` |
 | 本地模型 | `list`、`inspect MODEL`、`rm MODEL [--dry-run] [--yes]` |
 | 模型别名 | `alias set ID NAME`、`alias reset ID` |
 | 发现与选择 | `search TEXT [--author NAME] [--size 4B]`、`versions REPO`、`match REPO [--quant Q] [--id ID]` |
@@ -88,10 +88,15 @@ modelisle check --all --direct --table
 modelisle engine check --all --table
 modelisle check ID --draft --direct
 modelisle check --all --draft --direct
+modelisle update ID --draft --direct --dry-run
+modelisle update ID --draft --direct
+modelisle update --alias my-model --draft --direct -d
 ```
 
 - `check --all` 检查当前工作空间中 CLI 管理的语言模型和 DFlash2。相同仓库只请求一次元数据，共享的 DFlash2 只列一行。加 `--offline` 可仅依赖本地缓存。
-- `check ID --draft` 单独检查该模型关联的 DFlash2，也支持 `--alias NAME`。`check --all --draft` 只查草稿组件，包含未关联的组件。检查会比对 `config.json` 和 `model.safetensors`，缺少来源清单时显示「无法判断」。需要更新时，在桌面端「本地模型 → 主模型 → DFlash2」检查并确认更新。
+- `check ID --draft` 单独检查该模型关联的 DFlash2，也支持 `--alias NAME`。`check --all --draft` 只查草稿组件，包含未关联的组件。检查会比对 `config.json` 和 `model.safetensors`，缺少来源清单时显示「无法判断」。
+- `update ID --draft` 只更新这个主模型已关联的 DFlash2。命令先显示来源、变化文件和下载大小，确认后下载。可以用 `--dry-run` 预览，用 `--yes` 跳过确认。加 `--direct` 让查询和下载都直连。使用 `-d` 后可用 `modelisle download status ID` 查看进度。
+- 更新只下载有变化的文件。未变化的文件从本地复制，已有完整新版时直接校验复用。两个文件都通过校验后才切换关联，并输出组件目录。主模型权重、旧版组件和其他模型的关联保持不变。请先停止使用该模型的实例。没有关联或缺少可验证来源时会停止，不会自动猜测仓库。
 - `engine check --all` 并行检查当前平台已登记安装的推理工具，默认遵循系统代理。仅桌面端管理的图片生成模型和工具不在这两条批量命令的范围内。
 - 检查只获取版本和文件清单，不下载权重或安装包。`--all` 不能与单个 ID、别名或更新操作合用。加 `--json` 时，`items` 中的 `status` 为 `current`、`update`、`unknown` 或 `error`。部分检查失败仍会输出全部结果，并返回退出码 1。
 

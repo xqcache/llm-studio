@@ -1,5 +1,7 @@
 #include "Library.h"
 #include "DraftFiles.h"
+#include "Removal.h"
+#include "network/DownloadRoute.h"
 #include "engine/Registry.h"
 #include <QtConcurrent>
 
@@ -107,9 +109,24 @@ void Library::installDraft(QString route) {
     startDraft(preview,{},route);
 }
 
-void Library::startDraft(Map package, Map model, QString route) {
+bool Library::enqueueDraftUpdate(const QString &id, const Map &remote, const QString &base, const QVariant &proxy) {
+    const auto model = find(id);
+    const auto route = DownloadRoute::resolve(proxy);
+    if (model.isEmpty() || route.isEmpty() || waiting || transfer.contains(id)) return false;
+    if (!restoring && ModelRemoval::restricted(id)) {
+        emit message("请先停止使用该模型的实例");
+        return false;
+    }
+    const auto plan = DraftFiles::updatePlan(model,remote);
+    if (plan.value("base")!=base || !plan.value("available").toBool()) return false;
+    startDraft(plan.value("target").toMap(),model,route,plan);
+    return transfer.contains(id);
+}
+
+void Library::startDraft(Map package, Map model, QString route, Map plan) {
+    const bool reuse = plan.value("reuse").toBool();
     auto folder = package.value("folder").toString();
-    if (!model.isEmpty() && QFileInfo::exists(modelsRoot() + "/" + folder)) {
+    if (!reuse && !model.isEmpty() && QFileInfo::exists(modelsRoot() + "/" + folder)) {
         // Repair a partial or damaged package alongside the old files, never in place.
         folder += "-" + QUuid::createUuid().toString(QUuid::Id128).left(10);
         package["folder"] = folder;
@@ -122,14 +139,28 @@ void Library::startDraft(Map package, Map model, QString route) {
         package["files"] = files;
     }
     const QDir target(modelsRoot() + "/" + folder);
-    if (!validFolder(folder) || (target.exists() &&
+    if (!validFolder(folder) || (!reuse && target.exists() &&
         !target.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))) {
         emit message("目标组件目录已存在或路径无效，请先检查本地文件");
         return;
     }
-    transfer.begin({{"id",model.isEmpty() ? "draft-" + digest(folder) : idOf(model)},
-                    {"repo",package.value("repo")},{"quant","DFlash2"},{"bindTarget",model},
-                    {"componentOnly",true},{"draftPackage",package},{"downloadProxyOverride",route}},package.value("files").toList());
+    Map job{{"id",model.isEmpty() ? "draft-" + digest(folder) : idOf(model)},
+            {"repo",package.value("repo")},{"quant","DFlash2"},{"bindTarget",model},
+            {"componentOnly",true},{"draftPackage",package},{"downloadProxyOverride",route}};
+    auto files = package.value("files").toList();
+    if (!plan.isEmpty()) {
+        job["draftBase"] = plan.value("base");
+        job["reuseDraft"] = reuse;
+        const auto changes = plan.value("changedFiles").toStringList();
+        const auto source = reuse ? folder : model.value("draft").toString();
+        for (auto &entry : files) {
+            auto file = entry.toMap();
+            const auto name = file.value("path").toString().section('/',-1);
+            if (reuse || !changes.contains(name)) file["localSource"] = modelsRoot()+"/"+source+"/"+name;
+            entry = file;
+        }
+    }
+    enqueue(job,files);
 }
 
 void Library::bindDraft(QString id, QString folder) {

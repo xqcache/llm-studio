@@ -1,4 +1,5 @@
 #include "models/Library.h"
+#include "models/DraftFiles.h"
 #include "engine/Registry.h"
 #include <QtTest>
 using namespace Data;
@@ -481,6 +482,43 @@ class DownloadTest : public QObject {
         QCOMPARE(lib.find("first").value("draft"),update.value("folder"));
         QCOMPARE(lib.find("second").value("draft").toString(),folder);
         QCOMPARE(lib.drafts().size(),2);
+
+        // A CLI update must keep the other model on its previous package.
+        metadata["sha"] = QString(40,'e');
+        const QByteArray newConfig = "[]";
+        const auto configHash = QCryptographicHash::hash(QByteArray("blob 2") + '\0' + newConfig,QCryptographicHash::Sha1).toHex();
+        metadata["siblings"] = List{Map{{"rfilename","config.json"},{"size",2},{"blobId",QString::fromLatin1(configHash)}},
+                                    Map{{"rfilename","model.safetensors"},{"size",4},{"lfs",Map{{"sha256",digest("demo")}}}}};
+        const auto plan = DraftFiles::updatePlan(lib.find("first"),metadata);
+        const auto base = plan.value("base").toString();
+        const auto target = plan.value("target").toMap();
+        QCOMPARE(plan.value("bytes").toLongLong(),2);
+        QVERIFY(!lib.enqueueDraftUpdate("first",metadata,"stale","direct"));
+        const auto url = target["files"].toList().first().toMap()["url"].toString();
+        QFile part(path("cache/downloads/" + digest(url) + ".part"));
+        QVERIFY(part.open(QIODevice::WriteOnly));
+        part.write("xx");
+        part.close();
+        QVERIFY(lib.enqueueDraftUpdate("first",metadata,base,"direct"));
+        QTRY_COMPARE(lib.transfer.status()["phase"].toString(),QString("失败"));
+        QCOMPARE(lib.find("first")["draft"],update.value("folder"));
+        lib.transfer.cancel();
+        QVERIFY(part.open(QIODevice::WriteOnly));
+        part.write(newConfig);
+        part.close();
+        QVERIFY(lib.enqueueDraftUpdate("first",metadata,base,"direct"));
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.transfer.busy(),5000);
+        QCOMPARE(lib.find("first")["draft"],target.value("folder"));
+        QCOMPARE(lib.find("second")["draft"],folder);
+        QVERIFY(Library::draftReady(update.value("folder").toString()));
+        QVERIFY(Library::draftReady(folder));
+        auto reuse = DraftFiles::updatePlan(lib.find("second"),metadata);
+        QVERIFY(reuse.value("reuse").toBool());
+        QCOMPARE(reuse.value("bytes").toLongLong(),0);
+        QVERIFY(lib.enqueueDraftUpdate("second",metadata,reuse.value("base").toString(),"direct"));
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.transfer.busy(),5000);
+        QCOMPARE(lib.find("second")["draft"],target.value("folder"));
+        QCOMPARE(lib.drafts().size(),3);
         QCOMPARE(settings()["active"].toString(),"first");
         QCOMPARE(lib.models().size(),2);
     }

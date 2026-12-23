@@ -138,6 +138,7 @@ QString render(const QString &topic) {
         option("    --all","Check installed models and drafts","检查全部已安装模型和草稿组件");
         option("    --draft","Check only linked drafts, or all with --all","只查关联的 DFlash2，配合 --all 查全部组件");
     }
+    if (update) option("    --draft","Update only the linked DFlash2 draft","仅更新此模型关联的 DFlash2 草稿组件");
     if (topic=="engine check") option("    --all","Check all installed engines","检查全部已安装的推理工具");
     if (topic=="doctor") option("    --fix","Create missing directories","创建缺少的目录");
     if (topic=="search") {
@@ -183,7 +184,8 @@ QString render(const QString &topic) {
                           "仅匹配已安装的文件，保留原版本类型和量化。")
               << "" << tr("Examples","示例") << "  " + program + topic + " ID"
               << "  " + program + topic + " --alias my-model" + (update ? " --dry-run" : "");
-        if (!update) lines << "  " + program + "check --all --direct" << "  " + program + "check ID --draft";
+        if (update) lines << "  modelisle update ID --draft --direct";
+        else lines << "  " + program + "check --all --direct" << "  " + program + "check ID --draft";
     } else if (chatRemoval) {
         lines << "" << tr("Desktop and CLI share this history. Deletion cannot be undone.",
                           "桌面端和命令行共用会话历史。删除后不可恢复。");
