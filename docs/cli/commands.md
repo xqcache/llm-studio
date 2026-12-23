@@ -16,13 +16,17 @@ cmake --install build-cli --config Release --prefix ./stage
 
 Windows 使用同目录的 `llms.exe`。上述安装复用当前 Qt 运行环境。部署到另一台机器还需 Qt 动态库和插件。不要单独移动客户端，后台程序按同目录查找。
 
+## 查看帮助
+
+`llms --help` 按用途列出命令。用 `llms run -h` 或 `llms engine install --help` 查看具体选项，也可以写成 `llms help engine install`。帮助支持中文和英文，无需启动后台服务。
+
 ## 已接入的命令
 
 | 用途 | 命令 |
 | --- | --- |
 | 检查工作目录和内存 | `version`、`doctor`、`doctor --fix`（创建缺少的目录） |
 | 配置 | `config list`、`config get KEY`、`config set models.proxy true或false`、`config set language zh-CN`（也支持 en-US 和 auto） |
-| 本地模型 | `list`、`inspect MODEL` |
+| 本地模型 | `list`、`inspect MODEL`、`rm MODEL [--dry-run] [--yes]` |
 | 发现与选择 | `search TEXT [--author NAME] [--size 4B]`、`versions REPO`、`match REPO [--quant Q] [--id ID]` |
 | 下载 | `pull REPO [--quant Q] [--id ID] [--direct或--proxy] [--dry-run或--yes] [-d]` |
 | 任务 | `downloads`、`download status ID`（另有 pause、resume、retry、cancel） |
@@ -35,6 +39,19 @@ Windows 使用同目录的 `llms.exe`。上述安装复用当前 Qt 运行环境
 REPO 表示作者/仓库。MODEL 优先使用本地模型 ID，也可输入唯一别名、仓库或 GGUF 文件路径。使用 `run MODEL --dry-run` 可先查看模型文件、上下文与是否需要安装引擎，不启动服务或下载权重。首次 `run` 可通过关键词检索并在确认后部署，支持 `--quant`、`--direct`、`--proxy`、`--yes`。离线运行请用 `run --offline`，缺少模型或引擎时直接返回。元数据命令可用 `--offline` 只读缓存。工具安装、更新和回退在自动化时需要明确传入 `--yes`。建议先运行 `engine check` 和 `pull --dry-run` 查看来源、文件和路由。
 
 交互模式支持 `/clear` 和 `/exit`。完成的问答写入当前工作目录的 `data/studio.db`。使用 `--temporary` 关闭保存。单次提问、管道与 JSON 输出不记入聊天历史。历史列表展示最近 100 条会话。所有命令可加 `--json`。工作空间与单次代理见[配置](configuration.md)。详见[退出码](design.md)和[示例](examples.md)。
+
+## 移除本地模型
+
+先运行 `llms list`，把下面的 MODEL 替换为已登记的本地 GGUF 模型 ID 或唯一名称。命令也可写成 `llms remove` 或 `llms delete`。不接受任意文件路径。
+
+```sh
+llms rm MODEL --dry-run
+llms rm MODEL
+```
+
+第一条列出将移除的文件、大小和保留的共享组件。第二条在确认后移除登记，并将独占文件移到系统废纸篓或回收站。直接回车会取消。脚本和 `--json` 模式需要显式传入 `--yes` 才能执行删除。若系统回收站不可用，命令会返回文件暂存位置（JSON 字段 `retainedPath`）。
+
+移除操作保留对话历史和其他模型引用的文件。遇到同名模型请指定 ID。模型被占用时请先停止对应实例。桌面应用占用工作空间时可直接在「本地模型」中删除，或退出桌面应用后使用命令行。
 
 ## 当前范围
 

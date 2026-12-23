@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "Removal.h"
 #include "network/DownloadRoute.h"
 #include "engine/Registry.h"
 #ifdef Q_OS_WIN
@@ -11,19 +12,7 @@ namespace {
 const auto &mirror = Registry::modelEndpoint;
 QString filePath(const Map &f) { return f.value("path").toString(); }
 QString root() { return settings().value("models").toString(); }
-bool restricted(const QString &id) {
-    QLockFile active(path("run/model-"+digest(id)+".lock"));
-    active.setStaleLockTime(0);
-    if (QFileInfo::exists(path("run/model-"+digest(id)+".lock")) && !active.tryLock()) return true;
-    for (const auto &tool : Registry::tools) {
-        if (!QFileInfo::exists(path(tool.record())))
-            continue;
-        const auto running = read(tool.record()).value("key").toString();
-        if (running.isEmpty() || running == id)
-            return true;
-    }
-    return false;
-}
+using ModelRemoval::restricted;
 QString initial(const Map &m) {
     for (auto f : m.value("files").toList())
         if (f.toMap().value("role") == "weight")
@@ -470,75 +459,22 @@ bool Library::registered(const QString &rel, QString except) const {
     return false;
 }
 qint64 Library::bytesToRemove(QString id) const {
-    qint64 n = 0;
-    auto m = find(id);
-    for (auto v : m["files"].toList())
-        if (!registered(filePath(v.toMap()), id))
-            n += v.toMap()["size"].toLongLong();
-    return n;
+    return ModelRemoval::preview(items,id).bytes;
 }
 void Library::remove(QString id) {
-    Guard g;
-    const Map m = find(id);
-    if (!g.locked || restricted(id) || transfer.busy() || waiting || m.isEmpty() ||
-        m.value("managedExternally").toBool()) {
-        emit message("模型正在使用或注册表忙，未删除");
+    if (transfer.busy() || waiting) {
+        emit message(ModelRemoval::message(ModelRemoval::Error::Busy,true));
         return;
     }
-    const QString repo = m.value("repo").toString();
-    QStringList paths;
-    for (auto v : m.value("files").toList()) {
-        QString rel = filePath(v.toMap());
-        if (!safeRepo(repo) || !rel.startsWith(repo + "/") || !rel.endsWith(".gguf", Qt::CaseInsensitive) ||
-            !under(root(), rel)) {
-            emit message("文件路径不安全，已取消删除");
-            return;
-        }
-        if (!registered(rel, id) && QFileInfo::exists(root() + "/" + rel))
-            paths << root() + "/" + rel;
-    }
-    auto next = items;
-    next.removeAll(m);
-    auto prefs = settings();
-    auto previous = prefs;
-    if (prefs["active"] == id)
-        prefs["active"] = next.isEmpty() ? QString() : idOf(next.first().toMap());
-    // Stage renames next to the originals, then move the batch to Finder Trash.
-    const QString bin = root() + "/.ModelIsle-" + QUuid::createUuid().toString(QUuid::Id128);
-    if (!QDir().mkdir(bin)) {
-        emit message("无法创建删除暂存目录");
+    const auto plan = ModelRemoval::preview(items,id);
+    QString retained;
+    const auto error = ModelRemoval::apply(items,id,plan,retained);
+    if (error!=ModelRemoval::Error::None) {
+        emit message(ModelRemoval::message(error,true) + (retained.isEmpty() ? QString() : " · " + retained));
         return;
     }
-    QList<QPair<QString, QString>> moved;
-    auto undo = [&] {
-        for (auto [p, b] : moved)
-            QFile::rename(b, p);
-        QDir().rmdir(bin);
-        emit message("删除未完成，保留模型登记");
-    };
-    for (const QString &p : paths) {
-        const QString b = bin + "/" + QFileInfo(p).fileName();
-        if (!QFile::rename(p, b)) {
-            undo();
-            return;
-        }
-        moved.append({p, b});
-    }
-    if (!write("config/settings.json", prefs)) {
-        undo();
-        return;
-    }
-    if (!write("config/models.json", {{"models", next}})) {
-        write("config/settings.json", previous);
-        undo();
-        return;
-    }
-    items = next;
     updates.remove(id);
-    if (!QFile::moveToTrash(bin))
-        emit message("已移除登记，文件留在 " + bin);
-    else
-        emit message("模型已移到废纸篓，保留共享组件");
+    emit message(retained.isEmpty() ? "已移除模型，保留共享组件" : "已移除登记，文件留在 " + retained);
     emit changed();
 }
 // Reparse the file list at the IPC boundary. Never accept arbitrary URLs,

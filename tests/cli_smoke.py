@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 exe = Path(sys.argv[1]).resolve()
 
@@ -27,6 +28,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert cli("bad-command", code=2)["code"] == 2
     env["LLM_STUDIO_HOME"] = "relative-root"
     cli("doctor", code=1)
+    assert "llms run" in cli("run", "--help")["help"]
     env["LLM_STUDIO_HOME"] = str(exe)
     cli("doctor", code=1)
     env["LLM_STUDIO_HOME"] = str(root)
@@ -61,6 +63,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert cli("config", "set", "models.proxy", "false")["value"] is False
     assert json.loads(settings.read_text())["other"] == 42
     assert not cli("config", "get", "models.proxy")["value"]
+    for lang, title in (("zh-CN", "用法"), ("en-US", "Usage")):
+        cli("config", "set", "language", lang)
+        main = cli("--help")["help"]
+        assert main.startswith(title) and main == cli("-h")["help"] == cli()["help"]
+        assert "  rm " in main and "--tool-proxy" not in main
+        assert cli("engine", "install", "--help") == cli("help", "engine", "install")
+        assert "--proxy" in cli("engine", "install", "-h")["help"]
+        assert "--tool-proxy" in cli("run", "--help")["help"]
+        assert "--dry-run" in cli("rm", "demo", "--yes", "--help")["help"]
+        for topic in ("", "run", "serve", "engine", "engine install", "rm", "pull",
+                      "doctor", "daemon", "config", "gateway", "chat", "download"):
+            for line in cli(*topic.split(), "--help")["help"].splitlines():
+                assert sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
+                           for c in line) <= 80, line
+    cli("help", "missing", code=2)
+    cli("engine", "missing", "--help", code=2)
+    assert not (root / "run/llmsd.lock").exists()
     index = config / "models.json"
     index.write_text(json.dumps({"models": [{"id": "a", "repo": "org/test", "quant": "Q8_0"},
                                            {"id": "b", "repo": "org/test", "quant": "Q8_0"}]}))
@@ -68,6 +87,56 @@ with tempfile.TemporaryDirectory() as tmp:
     assert cli("inspect", "a")["id"] == "a"
     cli("inspect", "org/test", code=3)
     cli("inspect", "missing", code=4)
+    cli("rm", "org/test", "--yes", code=3)
+    cli("rm", "missing", code=4)
+    cli("rm", "--yes", code=2)
+
+    # Only synthetic files under the temporary workspace are registered.
+    repo = root / "models/org/test"
+    repo.mkdir(parents=True)
+    for filename in ("a.gguf", "b.gguf", "shared.gguf"):
+        (repo / filename).write_bytes(b"test")
+    shared = {"path": "org/test/shared.gguf", "role": "vision", "size": 4}
+    def record(key):
+        weight = {"path": f"org/test/{key}.gguf", "role": "weight", "size": 4}
+        return {"id": key, "alias": f"alias-{key}", "repo": "org/test", "files": [weight, shared]}
+
+    for bad in ("../a.gguf", "org/test/../a.gguf", "org/test/a.json", "org/test/dir.gguf"):
+        (repo / "dir.gguf").mkdir(exist_ok=True)
+        m = record("a")
+        m["files"][0]["path"] = bad
+        index.write_text(json.dumps({"models": [m]}))
+        cli("rm", "a", "--yes", code=3)
+    if os.name != "nt":
+        link = repo / "link.gguf"
+        link.symlink_to(repo / "a.gguf")
+        m = record("a")
+        m["files"][0]["path"] = "org/test/link.gguf"
+        index.write_text(json.dumps({"models": [m]}))
+        cli("rm", "a", "--yes", code=3)
+        assert link.is_symlink()
+    index.write_text(json.dumps({"models": [dict(record("a"), managedExternally=True)]}))
+    cli("rm", "a", "--yes", code=3)
+    index.write_text(json.dumps({"models": [record("a"), record("b")], "format": 1}))
+    settings.write_text(json.dumps({"active": "a", "other": 42}))
+    before = index.read_bytes()
+    plan = cli("rm", "alias-a", "--dry-run")
+    assert plan["bytes"] == 4 and plan["files"] == ["org/test/a.gguf"]
+    assert not plan["removed"] and plan["shared"] == ["org/test/shared.gguf"]
+    cli("rm", "a", code=5)
+    assert "help" in cli("rm", "a", "--yes", "--help")
+    assert index.read_bytes() == before and (repo / "a.gguf").is_file()
+    pending = config / "downloads.json"
+    pending.write_text(json.dumps({"pending": [record("a")]}))
+    cli("rm", "a", "--yes", code=3)
+    assert index.read_bytes() == before and (repo / "a.gguf").is_file()
+    pending.unlink()
+    result = cli("remove", "a", "--yes")
+    assert result["removed"] and not (repo / "a.gguf").exists()
+    assert (repo / "b.gguf").read_bytes() == (repo / "shared.gguf").read_bytes() == b"test"
+    assert json.loads(settings.read_text()) == {"active": "b", "other": 42}
+    assert json.loads(index.read_text()) == {"models": [record("b")], "format": 1}
+    cli("rm", "a", "--yes", code=4)
     settings.write_text("{")
     cli("config", "set", "models.proxy", "true", code=1)
     assert settings.read_text() == "{"

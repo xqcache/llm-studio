@@ -120,7 +120,16 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
             call("serve", str(weights), "-d", "--port", str(other.getsockname()[1]), code=3)
         assert call("run", repo, "--offline", "local")["answer"] == "local"
         assert call("run", identifier, "--offline", "more")["answer"] == "more"
+        call("rm", identifier, "--yes", code=3)
+        assert (root / "models" / repo / filename).read_bytes() == data
         call("stop", "--all")
+        for _ in range(50):
+            if not call("ps")["items"]:
+                break
+            time.sleep(.15)
+        direct = call("serve", str(root / "models" / repo / filename), "-d")
+        call("rm", identifier, "--yes", code=3)
+        call("stop", direct["id"])
         for _ in range(50):
             if not call("ps")["items"]:
                 break

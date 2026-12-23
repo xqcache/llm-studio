@@ -1,4 +1,5 @@
 #include "Instances.h"
+#include "models/Removal.h"
 #include "engine/Registry.h"
 #include "models/Match.h"
 using namespace Data;
@@ -140,11 +141,13 @@ Map Instances::launch(const Map &req) {
              {"context",ctx},{"temporary",temporary},{"state","starting"}};
     info["modelId"] = modelId.isEmpty() ? id : modelId;
     info["generation"] = QUuid::createUuid().toString(QUuid::Id128);
+    // Direct file launches have per-context IDs. Protect the underlying weight too.
+    const auto leaseKey = modelId.isEmpty() ? ModelRemoval::fileLeaseKey(weights) : modelId;
     QSharedPointer<QLockFile> lease;
     for (const auto &j : jobs)
-        if (j.child && j.info.value("modelId")==info.value("modelId")) lease=j.lease;
+        if (j.child && j.leaseKey==leaseKey) lease=j.lease;
     if (!lease) {
-        lease = QSharedPointer<QLockFile>::create(path("run/model-"+digest(info["modelId"].toString())+".lock"));
+        lease = QSharedPointer<QLockFile>::create(path("run/model-"+digest(leaseKey)+".lock"));
         lease->setStaleLockTime(0);
         if (!lease->tryLock()) return error(3,"Model in use");
     }
@@ -170,7 +173,7 @@ Map Instances::launch(const Map &req) {
         return error(1,"Engine failed to start");
     }
     auto &job = jobs[id];
-    job = {p,info,{},bytes,false,lease,engineLease};
+    job = {p,info,{},bytes,false,lease,engineLease,leaseKey};
     job.activity.start();
     connect(p,&QProcess::finished,this,[this,id,p] {
         auto &j = jobs[id];

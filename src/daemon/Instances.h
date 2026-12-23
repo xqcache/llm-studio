@@ -13,6 +13,7 @@ class Instances : public QObject {
         qint64 bytes = 0;
         bool probing = false;
         QSharedPointer<QLockFile> lease, engineLease;
+        QString leaseKey;
     };
     QMap<QString, Instance> jobs;
     QNetworkAccessManager loopback;

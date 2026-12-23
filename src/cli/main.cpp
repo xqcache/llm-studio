@@ -2,6 +2,7 @@
 #include "Client.h"
 #include "engine/Registry.h"
 #include "models/Match.h"
+#include "models/Removal.h"
 #include <QNetworkProxyFactory>
 #ifndef Q_OS_WIN
 #include <sys/stat.h>
@@ -64,42 +65,81 @@ static void config(QStringList args) {
     } else fail(2, "llms config list | get KEY | set KEY VALUE");
 }
 
-static void local(const QStringList &args) {
-    List rows;
-    auto entries = models();
-    QString needle = args.value(1);
+static Map resolveLocal(const List &entries, const QString &needle) {
+    Map match;
     for (const auto &item : entries) {
         auto m = item.toMap();
-        if (args[0] == "inspect" && !QStringList{idOf(m),m.value("alias").toString(),
-            m.value("repo").toString(),name(m)}.contains(needle, Qt::CaseInsensitive)) continue;
-        rows << summary(m);
+        if (idOf(m)==needle) return m;
     }
-    if (args[0] == "inspect") {
-        if (rows.isEmpty()) fail(4, tr("Model not found", "未找到本地模型"));
-        if (rows.size() > 1) fail(3, tr("Ambiguous model. Use its ID.", "匹配多个模型，请指定 ID"));
-        auto m = rows.first().toMap();
-        print(m, QString::fromUtf8(QJsonDocument::fromVariant(m).toJson()).trimmed());
-    } else table(rows, {"id","name","quant","editionLabel","bytes","alias"});
+    for (const auto &item : entries) {
+        const auto m = item.toMap();
+        if (!QStringList{idOf(m),m.value("alias").toString(),m.value("repo").toString(),name(m)}
+                 .contains(needle,Qt::CaseInsensitive)) continue;
+        if (!match.isEmpty()) fail(3,tr("Ambiguous model. Use its ID.", "匹配多个模型，请指定 ID"));
+        match = m;
+    }
+    if (match.isEmpty()) fail(4,tr("Model not found", "未找到本地模型"));
+    return match;
+}
+
+static void local(const QStringList &args) {
+    const auto entries = models();
+    if (args[0]=="inspect") {
+        const auto m = summary(resolveLocal(entries,args[1]));
+        print(m,QString::fromUtf8(QJsonDocument::fromVariant(m).toJson()).trimmed());
+    } else {
+        List rows;
+        for (const auto &item : entries) rows << summary(item.toMap());
+        table(rows,{"id","name","quant","editionLabel","bytes","alias"});
+    }
+}
+
+static void removeModel(QStringList args) {
+    const bool dry = args.removeAll("--dry-run")>0;
+    const bool yes = args.removeAll("--yes")>0;
+    if (args.size()!=1 || args.first().trimmed().isEmpty() || args.first().startsWith('-'))
+        fail(2,tr("Try 'llms rm --help'.","请运行 llms rm --help 查看用法。"));
+    auto entries = models();
+    const auto id = idOf(resolveLocal(entries,args.first()));
+    const auto plan = ModelRemoval::preview(entries,id);
+    if (plan.error!=ModelRemoval::Error::None) fail(3,ModelRemoval::message(plan.error,chinese));
+    Map report{{"id",id},{"bytes",plan.bytes},{"files",plan.files},{"shared",plan.shared},
+               {"dryRun",dry},{"removed",false}};
+    QStringList lines{tr("Remove local model ","移除本地模型 ") + id,
+                      tr("Move to Trash: ","移到废纸篓：") + QLocale().formattedDataSize(plan.bytes)};
+    for (const auto &file : plan.files) lines << "  " + file;
+    for (const auto &file : plan.shared) lines << tr("  Keep shared: ","  保留共享文件：") + file;
+    if (dry) return print(report,lines.join('\n'));
+    if (!yes) confirm(lines.join('\n'));
+
+    // Never wait for interactive input with a writer lock held.
+    if (!QDir().mkpath(path("run/studio-windows"))) fail(1,ModelRemoval::message(ModelRemoval::Error::Write,chinese));
+    QLockFile lock(path("run/studio.lock"));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock()) fail(3,tr("Workspace busy. Close the desktop app or finish active downloads.",
+                                 "工作空间正在使用，请退出桌面应用或等待下载完成。"));
+    readConfig("config/settings.json");
+    if (!readConfig("config/downloads.json").value("pending").toList().isEmpty())
+        fail(3,ModelRemoval::message(ModelRemoval::Error::Busy,chinese));
+    QString retained;
+    const auto error = ModelRemoval::apply(entries,id,plan,retained);
+    if (error!=ModelRemoval::Error::None)
+        fail(error==ModelRemoval::Error::Write ? 1 : 3, ModelRemoval::message(error,chinese) +
+             (retained.isEmpty() ? QString() : " · " + retained));
+    report["removed"] = true;
+    auto result = tr("Removed local model ","已移除本地模型 ") + id;
+    if (!retained.isEmpty()) {
+        report["retainedPath"] = retained;
+        result += tr("\nTrash unavailable. Files kept in ","\n废纸篓不可用，文件保留在 ") + retained;
+    }
+    print(report,result);
 }
 
 static int execute(QStringList args) {
     json = args.removeAll("--json") > 0;
     chinese = QLocale::system().language() == QLocale::Chinese;
     const QString cmd = args.value(0);
-    if (args.isEmpty() || cmd == "--help" || cmd == "help" || cmd == "-h") {
-        QString help = "ModelIsle CLI " STUDIO_VERSION "\n" + tr("Usage", "用法") + ": llms <command> [--json]\n"
-            "  version | doctor [--fix]\n  config list | get KEY | set KEY VALUE\n"
-            "  list | inspect MODEL | engine list | engine check|install|update|rollback ID [--yes] [--direct|--proxy URL]\n"
-            "  search TEXT [--author NAME] [--size 4B] | versions REPO | match REPO\n"
-            "  pull REPO [--quant Q] [--id ID] [--direct|--proxy URL] [--dry-run|--yes] [-d]\n"
-            "  downloads | download pause|resume|retry|cancel ID\n"
-            "  gateway start [--port PORT] | gateway status | gateway stop\n"
-            "  chat list | chat show ID\n"
-            "  daemon start|status|stop|restart | ps | status | stop ID | logs ID\n"
-            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT] [--ctx 4K] [--offline] [--direct|--proxy URL] [--tool-proxy URL] [--dry-run|--yes] [--temporary]";
-        print({{"help",help}},help);
-        return 0;
-    }
+    if (showHelp(args)) return 0;
     if (args.size() == 1 && (cmd == "--version" || cmd == "version")) {
         print({{"version",STUDIO_VERSION},{"protocol",1}}, "ModelIsle CLI " STUDIO_VERSION);
         return 0;
@@ -108,6 +148,7 @@ static int execute(QStringList args) {
                                             "工作目录不可用，请重新连接磁盘或将 MODELISLE_HOME 设为独立工作目录的绝对路径。"));
     const auto lang = read("config/settings.json").value("language").toString();
     if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
+    if (cmd=="rm" || cmd=="remove" || cmd=="delete") { removeModel(args.mid(1)); return 0; }
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));
     if (QStringList{"search","versions","match","pull","downloads","download"}.contains(cmd))
         return catalog(args);

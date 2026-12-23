@@ -1,6 +1,7 @@
 #pragma once
 #include <QStringList>
 namespace Cli {
+bool showHelp(QStringList args);
 int service(QStringList args);
 int catalog(QStringList args);
 QString prepareRun(const QString &input, const QString &engine, QStringList options, int &context);
