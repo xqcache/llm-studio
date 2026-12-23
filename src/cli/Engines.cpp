@@ -1,12 +1,72 @@
 #include "Client.h"
+#include "UpdateChecks.h"
 #include "DownloadProgress.h"
 #include "Routes.h"
 #include "daemon/Protocol.h"
 #include "engine/Tools.h"
 
 namespace Cli {
+namespace {
+void waitForTools(Tools &tools) {
+    if (!tools.property("busy").toBool()) return;
+    QEventLoop loop;
+    QObject::connect(&tools,&Tools::changed,&loop,[&]{
+        if (!tools.property("busy").toBool()) loop.quit();
+    });
+    loop.exec();
+}
+
+void selectChannel(Tools &tools, int index) {
+#ifdef Q_OS_WIN
+    const auto row = tools.engines().at(index).toMap();
+    const int installed = row.value("installedChoice",-1).toInt();
+    if (installed >= 0) return tools.variant(index,installed);
+    const auto targets = row.value("minCuda").toList();
+    for (int i=0;i<targets.size();++i) if (targets[i].toInt()==0) tools.variant(index,i);
+#else
+    Q_UNUSED(tools)
+    Q_UNUSED(index)
+#endif
+}
+
+int checkAllEngines(const QString &route) {
+    Tools tools;
+    const auto entries = tools.engines();
+    QList<int> installed;
+    for (int i=0;i<entries.size();++i) {
+        const auto entry = entries.at(i).toMap();
+        if (entry.value("current").toString().isEmpty()) continue;
+        installed << i;
+        if (entry.value("custom").toBool()) continue;
+        selectChannel(tools,i);
+        if (!json) send(stderr,(tr("Checking ","正在检查 ") + idOf(entry) + "…\n").toUtf8());
+        tools.check(i,route);
+    }
+    waitForTools(tools);
+    const auto checked = tools.engines();
+    List results;
+    for (int i : installed) {
+        const auto row = checked.at(i).toMap();
+        Map item{{"kind","engine"},{"id",idOf(row)},{"current",row.value("current")},{"route",route},
+                 {"directory",QDir::toNativeSeparators(row.value("directory").toString())}};
+        if (row.value("custom").toBool()) item["reason"] = tr("Unmanaged installation","外部管理");
+        else if (row.value("version").toString().isEmpty()) {
+            const auto *job = row.value("task").value<Tools *>();
+            item["error"] = job->property("status").toString();
+        } else {
+            item["version"] = row.value("version");
+            item["available"] = row.value("available");
+        }
+        results << item;
+    }
+    return reportChecks(results,true);
+}
+} // namespace
+
 int engines(QStringList args, const QString &preface, bool quiet) {
     const auto route = takeRoute(args,true);
+    if (args==QStringList{"check","--all"}) return checkAllEngines(route);
+    if (args.contains("--all")) fail(2,tr("--all is only valid with engine check","--all 仅用于单独检查全部工具"));
     bool yes = args.removeAll("--yes")>0;
     const auto action = args.value(0);
     if (args.size()!=2 || !QStringList{"check","install","update","rollback"}.contains(action))
@@ -23,23 +83,11 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     if (action=="install" && !before.isEmpty()) fail(3,"Already installed. Use engine update");
     if ((action=="update" || rollback) && before.isEmpty()) fail(4,"Engine not installed");
     if (action!="check" && row()["custom"].toBool()) fail(3,"Cannot replace unmanaged installation");
-    auto wait = [&] {
-        if (!tools.property("busy").toBool()) return;
-        QEventLoop loop;
-        QObject::connect(&tools,&Tools::changed,&loop,[&]{
-            if (!tools.property("busy").toBool()) loop.quit();
-        });
-        loop.exec();
-    };
-#ifdef Q_OS_WIN
-    // Select the CPU fallback when available and no device has been verified.
-    const auto targets = row()["minCuda"].toList();
-    for (int i=0;i<targets.size();++i) if (targets[i].toInt()==0) tools.variant(index,i);
-#endif
+    selectChannel(tools,index);
     if (!rollback) {
         if (!json) send(stderr,tr("Checking for updates…\n","正在检查更新…\n").toUtf8());
         tools.check(index,route);
-        wait();
+        waitForTools(tools);
     }
     auto meta = row();
     const auto target = meta[rollback?"backup":"version"].toString();
@@ -87,7 +135,7 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     if (!json) send(stderr, (rollback ? tr("Rolling back…\n","正在回退…\n")
                                       : tr("Preparing download…\n","正在准备下载…\n")).toUtf8());
     tools.install(index,rollback,route);
-    wait();
+    waitForTools(tools);
     if (row()["current"].toString()!=target) fail(1,tools.property("status").toString());
     result["current"] = target;
     const auto summary = args[1] + " " + (before.isEmpty() ? target : before + " → " + target);

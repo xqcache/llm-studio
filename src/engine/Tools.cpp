@@ -80,6 +80,14 @@ List Tools::engines() const {
         m["choice"] = task->variants.value(spec.id);
         m["active"] = task->activeRow == l.size();
         m["current"] = read(dir + "/studio-release.json").value("version");
+#ifdef STUDIO_HEADLESS
+        // Match the installed Windows release channel before falling back to CPU.
+        const auto installed = m["current"].toString();
+        const auto options = channels.value(spec.id);
+        int choice = options.indexOf(installed.section(' ',-1));
+        if (spec.id == "atomic" && !installed.isEmpty()) choice = installed.endsWith("-r5") ? 0 : 1;
+        m["installedChoice"] = choice;
+#endif
         m["backup"] = read("run/backups/" + spec.id + "/studio-release.json").value("version");
         m["available"] = !m.value("version").toString().isEmpty() && m["version"] != m["current"];
         m["hint"] = spec.id == "atomic" ? "含 Strata Control 接口。r5 的 Qwen4 仅支持文本。" :

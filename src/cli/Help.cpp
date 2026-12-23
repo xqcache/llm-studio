@@ -13,13 +13,12 @@ struct Entry {
 // One entry supplies both the command index and the first line of its manual.
 const Entry commands[] = {
     {"", "", "Models", "模型管理"},
-    {"model", "COMMAND", "Manage local models and updates", "管理模型和检查更新"},
     {"search", "TEXT", "Search model repositories", "搜索模型仓库"},
     {"versions", "REPO", "List quantizations and edition IDs", "列出量化版本和版本 ID"},
     {"match", "REPO", "Recommend a version for this device", "匹配适合本机的版本"},
     {"pull", "REPO", "Download a model", "下载模型"},
     {"list", "", "List local models and author IDs", "列出本地模型和作者 ID"},
-    {"check", "MODEL", "Check for changed model files", "检查模型文件更新"},
+    {"check", "(MODEL | --alias NAME | --all)", "Check for changed model files", "检查模型文件更新"},
     {"update", "MODEL", "Update changed model files", "更新有变化的模型文件"},
     {"inspect", "MODEL", "Show local model details", "查看本地模型详情"},
     {"alias", "COMMAND", "Set or reset a local CLI alias", "设置或恢复本地模型别名"},
@@ -49,7 +48,7 @@ const Entry actions[] = {
     {"alias set", "ID NAME", "Assign a custom alias", "指定自定义别名"},
     {"alias reset", "ID", "Restore the automatic alias", "恢复自动别名"},
     {"engine list", "", "List available engines and local versions", "列出支持的工具和本地版本"},
-    {"engine check", "ID", "Check for updates", "检查工具更新"},
+    {"engine check", "(ID | --all)", "Check for updates", "检查工具更新"},
     {"engine install", "ID", "Install an inference engine", "安装推理工具"},
     {"engine update", "ID", "Update an inference engine", "更新推理工具"},
     {"engine rollback", "ID", "Restore the previous version", "回退到上一版本"},
@@ -91,9 +90,9 @@ QString commandName(const QStringList &args) {
     return cmd=="remove" || cmd=="delete" ? QStringLiteral("rm") : cmd;
 }
 
-QString render(const QString &topic, bool grouped = false) {
+QString render(const QString &topic) {
     QStringList lines;
-    const auto program = grouped ? QStringLiteral("modelisle model ") : QStringLiteral("modelisle ");
+    const auto program = QStringLiteral("modelisle ");
     const auto usage = tr("Usage: ", "用法：") + program;
     if (topic.isEmpty()) {
         lines << usage + "[OPTION]... COMMAND [ARG]..."
@@ -114,11 +113,6 @@ QString render(const QString &topic, bool grouped = false) {
               << tr(entry->en,entry->zh);
         if (args == "COMMAND") {
             lines << "" << tr("Commands", "子命令");
-            if (topic=="model") {
-                for (const auto &command : commands)
-                    if (modelCommand(command.name))
-                        lines << row((QString(command.name)+" "+command.arguments).trimmed(),tr(command.en,command.zh));
-            }
             for (const auto &action : actions) {
                 const QString name = action.name;
                 if (!name.startsWith(topic + " ")) continue;
@@ -140,6 +134,11 @@ QString render(const QString &topic, bool grouped = false) {
     const bool metadata = versions || topic=="search" || modelVersion;
     if (run || topic=="serve" || topic=="inspect" || topic=="rm" || modelVersion)
         option("    --alias NAME","Select a local model by alias instead of ID","使用本地模型别名代替 ID");
+    if (topic=="check") {
+        option("    --all","Check installed models and drafts","检查全部已安装模型和草稿组件");
+        option("    --draft","Check only linked drafts, or all with --all","只查关联的 DFlash2，配合 --all 查全部组件");
+    }
+    if (topic=="engine check") option("    --all","Check all installed engines","检查全部已安装的推理工具");
     if (topic=="doctor") option("    --fix","Create missing directories","创建缺少的目录");
     if (topic=="search") {
         option("    --author NAME","Filter by author","按作者筛选");
@@ -179,14 +178,12 @@ QString render(const QString &topic, bool grouped = false) {
     if (topic.isEmpty()) {
         lines << "" << tr("Try 'modelisle COMMAND --help' for details, e.g. 'modelisle run --help'.",
                           "运行 modelisle 命令 --help 查看详细用法，例如 modelisle run --help。");
-    } else if (topic=="model") {
-        lines << "" << tr("Examples","示例") << "  modelisle model check ID"
-              << "  modelisle model update --alias my-model --dry-run";
     } else if (modelVersion) {
         lines << "" << tr("Match installed files only. Keep the current edition and quantization.",
                           "仅匹配已安装的文件，保留原版本类型和量化。")
               << "" << tr("Examples","示例") << "  " + program + topic + " ID"
               << "  " + program + topic + " --alias my-model" + (update ? " --dry-run" : "");
+        if (!update) lines << "  " + program + "check --all --direct" << "  " + program + "check ID --draft";
     } else if (chatRemoval) {
         lines << "" << tr("Desktop and CLI share this history. Deletion cannot be undone.",
                           "桌面端和命令行共用会话历史。删除后不可恢复。");
@@ -218,6 +215,8 @@ QString render(const QString &topic, bool grouped = false) {
         if (pull) lines << "" << tr("Example", "示例") << "  " + program + "pull owner/repo --quant Q4_K_M --dry-run";
     } else if (topic=="config set") {
         lines << "" << "  modelisle config set language zh-CN" << "  modelisle config set models.proxy false";
+    } else if (topic=="engine check") {
+        lines << "" << tr("Example","示例") << "  modelisle engine check --all";
     } else if (topic=="engine") {
         lines << "" << tr("Try 'modelisle engine install --help' for installation options.",
                           "运行 modelisle engine install --help 查看安装选项。");
@@ -226,28 +225,18 @@ QString render(const QString &topic, bool grouped = false) {
 }
 } // namespace
 
-bool modelCommand(const QString &name) {
-    static const QStringList names{"list","inspect","alias","rm","remove","delete","pull",
-                                   "search","versions","match","check","update"};
-    return names.contains(name);
-}
-
 QString usageHelp(QStringList args) {
     args.removeAll("--json");
     args.removeAll("--table");
-    const bool grouped = args.value(0)=="model" && modelCommand(args.value(1));
-    if (grouped) args.removeFirst();
     const auto topic = commandName(args);
     const auto action = topic + " " + args.value(1);
-    if (findEntry(action)) return render(action,grouped);
-    return findEntry(topic) ? render(topic,grouped) : QString();
+    if (findEntry(action)) return render(action);
+    return findEntry(topic) ? render(topic) : QString();
 }
 
 bool showHelp(QStringList args) {
     const bool explicitHelp = args.value(0)=="help";
     if (explicitHelp) args.removeFirst();
-    const bool grouped = args.value(0)=="model" && modelCommand(args.value(1));
-    if (grouped) args.removeFirst();
     const auto *cmd = findEntry(commandName(args));
     const bool group = cmd && QByteArrayView(cmd->arguments) == "COMMAND";
     if (!args.isEmpty() && !explicitHelp && !args.contains("--help") && !args.contains("-h")
@@ -263,7 +252,7 @@ bool showHelp(QStringList args) {
     const auto *entry = findEntry(topic);
     if (entry && QByteArrayView(entry->arguments)=="COMMAND" && args.size()>1 && !args[1].startsWith('-'))
         topic += " " + args[1];
-    const auto help = render(topic,grouped);
+    const auto help = render(topic);
     print({{"help",help}},help);
     return true;
 }

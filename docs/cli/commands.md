@@ -44,13 +44,13 @@ modelisle search demo --json
 | --- | --- |
 | 检查工作目录和内存 | `version`、`doctor`、`doctor --fix`（创建缺少的目录） |
 | 配置 | `config list`、`config get KEY`、`config set models.proxy true或false`、`config set language zh-CN`（也支持 en-US 和 auto） |
-| 模型管理 | `model` 后接 list、inspect、search、versions、match、pull、check、update、alias 或 rm |
+| 模型更新 | `check MODEL`、`check --all`、`check MODEL --draft`、`update MODEL [--dry-run] [--yes]` |
 | 本地模型 | `list`、`inspect MODEL`、`rm MODEL [--dry-run] [--yes]` |
 | 模型别名 | `alias set ID NAME`、`alias reset ID` |
 | 发现与选择 | `search TEXT [--author NAME] [--size 4B]`、`versions REPO`、`match REPO [--quant Q] [--id ID]` |
 | 下载 | `pull REPO [--quant Q] [--id ID] [--direct或--proxy] [--dry-run或--yes] [-d]` |
 | 任务 | `downloads`、`download status ID`（另有 pause、resume、retry、cancel） |
-| 工具 | `engine list`、`engine check ID`、`engine install ID`、`engine update ID`、`engine rollback ID` |
+| 工具 | `engine list`、`engine check ID`、`engine check --all`、`engine install ID`、`engine update ID`、`engine rollback ID` |
 | 对话 | `run MODEL [PROMPT] [--ctx 4K] [--offline] [--temporary]`、`chat list`、`chat show ID`、`chat rm ID`、`chat clear` |
 | 实例 | `serve MODEL [-d] [--port PORT] [--ctx 4K]`、`ps`、`logs ID`、`stop ID`、`stop --all` |
 | 后台进程 | `daemon start`、`daemon status`、`daemon restart`、`daemon stop` |
@@ -62,24 +62,38 @@ REPO 表示作者/仓库。MODEL 优先使用本地模型 ID，也可输入唯�
 
 ## 管理和更新本地模型
 
-直接运行 `modelisle model` 查看模型管理命令。原有短命令仍可用，例如 `modelisle list` 与 `modelisle model list` 输出相同。
+模型操作直接使用顶层命令，推理工具由 `engine` 管理。
 
 ```sh
-modelisle model list --table
-modelisle model inspect ID
-modelisle model check ID --direct
-modelisle model update ID --direct --dry-run
-modelisle model update ID --direct
+modelisle list --table
+modelisle inspect ID
+modelisle check ID --direct
+modelisle update ID --direct --dry-run
+modelisle update ID --direct
 ```
 
 把 `ID` 换成本地模型 ID，也可以用 `--alias my-model`。示例中的 `--direct` 同时让本次检查和权重下载直连。省略时沿用模型下载设置。
 
 - `check` 刷新仓库元数据，对比本地登记的 SHA-256、文件大小和磁盘大小。只改说明或新增其他量化不会提示更新。此检查不会重新计算本地大文件的哈希。
 - `update` 会重新检查，列出改动的文件和下载大小，确认后只下载变化的部分。`--dry-run` 仅预览，脚本中用 `--yes` 明确确认。`check --offline` 和 `update --offline --dry-run` 只看缓存，可能滞后。
-- 支持有可验证仓库来源的本地 GGUF 模型。保留原来的模型 ID、量化、已选视觉投影、别名和配置。上游文件改名或分片布局不匹配时会停止，请用 `modelisle model versions 作者/仓库` 核对。更新前先停止使用该模型的实例。桌面端占用工作空间时，可在「本地模型」中检查更新并选择「更新分片」。
+- 支持有可验证仓库来源的本地 GGUF 模型。保留原来的模型 ID、量化、已选视觉投影、别名和配置。上游文件改名或分片布局不匹配时会停止，请用 `modelisle versions 作者/仓库` 核对。更新前先停止使用该模型的实例。桌面端占用工作空间时，可在「本地模型」中检查更新并选择「更新分片」。
 - 下载文件通过校验后才会切换，上一版保存在工作空间的 `run/backups/models/ID`。备份需要原文件完整且文件系统支持同盘硬链接。
 
-前台下载或更新完成后列出实际模型目录和主权重路径。使用 `-d` 在后台执行时，可用 `modelisle download status ID` 查询结果。随时可用 `modelisle model inspect ID --json` 查看 `directory`、`weightPath` 和全部已登记且存在的文件路径 `filePaths`。多分片主权重的 `weightPath` 指向首个分片。
+前台下载或更新完成后列出实际模型目录和主权重路径。使用 `-d` 在后台执行时，可用 `modelisle download status ID` 查询结果。随时可用 `modelisle inspect ID --json` 查看 `directory`、`weightPath` 和全部已登记且存在的文件路径 `filePaths`。多分片主权重的 `weightPath` 指向首个分片。
+
+## 批量检查与 DFlash2
+
+```sh
+modelisle check --all --direct --table
+modelisle engine check --all --table
+modelisle check ID --draft --direct
+modelisle check --all --draft --direct
+```
+
+- `check --all` 检查当前工作空间中 CLI 管理的语言模型和 DFlash2。相同仓库只请求一次元数据，共享的 DFlash2 只列一行。加 `--offline` 可仅依赖本地缓存。
+- `check ID --draft` 单独检查该模型关联的 DFlash2，也支持 `--alias NAME`。`check --all --draft` 只查草稿组件，包含未关联的组件。检查会比对 `config.json` 和 `model.safetensors`，缺少来源清单时显示「无法判断」。需要更新时，在桌面端「本地模型 → 主模型 → DFlash2」检查并确认更新。
+- `engine check --all` 并行检查当前平台已登记安装的推理工具，默认遵循系统代理。仅桌面端管理的图片生成模型和工具不在这两条批量命令的范围内。
+- 检查只获取版本和文件清单，不下载权重或安装包。`--all` 不能与单个 ID、别名或更新操作合用。加 `--json` 时，`items` 中的 `status` 为 `current`、`update`、`unknown` 或 `error`。部分检查失败仍会输出全部结果，并返回退出码 1。
 
 ## 下载进度与安装路径
 

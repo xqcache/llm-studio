@@ -74,13 +74,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "--proxy" in cli("engine", "install", "-h")["help"]
         assert "--tool-proxy" in cli("run", "--help")["help"]
         assert "--dry-run" in cli("rm", "demo", "--yes", "--help")["help"]
-        assert cli("model") == cli("model", "-h")
-        assert cli("model", "list") == cli("list")
-        assert cli("model", "alias") == cli("model", "alias", "--help")
-        assert cli("model", "update", "-h") == cli("help", "model", "update")
-        assert "--direct" in cli("model", "check", "--help")["help"]
-        assert "--dry-run" in cli("model", "update", "--help")["help"]
-        for topic in ("model", "model check", "model update", "model alias set", "", "run", "serve", "engine", "engine install", "rm", "pull",
+        assert "  model " not in main
+        assert cli("update", "-h") == cli("help", "update")
+        assert "--direct" in cli("check", "--help")["help"]
+        assert "--draft" in cli("check", "--help")["help"]
+        for cmd in (["check"], ["engine", "check"]):
+            assert "--all" in cli(*cmd, "--help")["help"]
+        assert "--dry-run" in cli("update", "--help")["help"]
+        for topic in ("check", "update", "alias set", "", "run", "serve", "engine", "engine check", "engine install", "rm", "pull",
                       "doctor", "daemon", "config", "gateway", "chat", "download"):
             for line in cli(*topic.split(), "--help")["help"].splitlines():
                 assert sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
@@ -89,11 +90,16 @@ with tempfile.TemporaryDirectory() as tmp:
         assert cli(group) == cli(group, "-h")
     for topic, missing in (("config set", ["language"]), ("alias set", ["a"]),
                            ("gateway start", ["--port"]), ("run", ["--alias"]),
-                           ("model check", []), ("model update", ["--alias"]), ("model alias set", ["a"]),
+                           ("check", []), ("update", ["--alias"]), ("check", ["--draft"]),
                            ("rm", []), ("engine install", []), ("chat show", [])):
         args = topic.split()
         assert cli(*args, *missing, code=2)["help"] == cli(*args, "--help")["help"]
-    cli("model", "daemon", "start", code=2)
+    cli("model", "list", code=2)
+    assert cli("check", "--all", "--offline")["items"] == []
+    assert cli("engine", "check", "--all")["items"] == []
+    for invalid in ("check --all a --offline", "check --all --alias a --offline", "update --all --offline",
+                    "engine check --all llama", "engine update --all"):
+        cli(*invalid.split(), code=2)
     cli("help", "missing", code=2)
     cli("engine", "missing", "--help", code=2)
     assert not (root / "run/llmsd.lock").exists()
@@ -130,6 +136,51 @@ with tempfile.TemporaryDirectory() as tmp:
     assert narrow[1].endswith("35B   12345678")
 
     index = config / "models.json"
+
+    # Two models share a single draft. A revision-only change is not an update.
+    folder = "_shared/DFlash2/pkg-test"
+    package = root / "models" / folder
+    package.mkdir(parents=True)
+    (package / "config.json").write_bytes(b"{}")
+    (package / "model.safetensors").write_bytes(b"test")
+    sha = hashlib.sha256(b"test").hexdigest()
+    files = [{"path": folder + "/config.json", "size": 2, "gitBlob": "a"*40},
+             {"path": folder + "/model.safetensors", "size": 4, "sha256": sha}]
+    manifest = dict(repo="fixture/draft", folder=folder, revision="1"*40, files=files)
+    (package / "studio-draft.json").write_text(json.dumps(manifest))
+    linked = [{"id": key, "draft": folder} for key in ("a", "b")]
+    index.write_text(json.dumps({"models": linked}))
+    url = "https://hf-mirror.com/api/models/fixture/draft?blobs=true"
+    source = cache.parent / ("cli-" + hashlib.sha256(url.encode()).hexdigest() + ".json")
+    blobs = [{"rfilename": "config.json", "size": 2, "blobId": "a"*40},
+             {"rfilename": "model.safetensors", "lfs": {"size": 4, "sha256": sha}}]
+    remote = dict(id="fixture/draft", sha="2"*40, siblings=blobs)
+    source.write_text(json.dumps(remote))
+    items = cli("check", "--all", "--draft", "--offline")["items"]
+    assert len(items) == 1 and items[0]["linkedModels"] == ["a", "b"] and items[0]["status"] == "current", items
+    blobs[0]["blobId"] = "b"*40
+    source.write_text(json.dumps(remote))
+    cli("alias", "set", "a", "demo")
+    draft = cli("check", "--draft", "--alias", "demo", "--offline")["items"][0]
+    assert draft["changedFiles"] == ["config.json"] and draft["status"] == "update"
+    cli("alias", "reset", "a")
+    blobs[1]["lfs"]["sha256"] = "c"*64
+    source.write_text(json.dumps(remote))
+    legacy_dir = package.parent / "legacy"
+    legacy_dir.mkdir()
+    (legacy_dir / "model.safetensors").write_bytes(b"test")
+    items = cli("check", "--all", "--offline")["items"]
+    assert len(items) == 4 and [m["status"] for m in items].count("unknown") == 3
+    assert next(m for m in items if m["status"] == "update")["bytes"] == 6
+    assert any("DFlash2" in line for line in plain("check", "--all", "--offline", "--table"))
+    # A failed repository must not mask the rest of the results.
+    index.write_text(json.dumps({"models": linked + [{"id": "c", "repo": "missing/fixture"}]}))
+    result = subprocess.run([str(exe), "check", "--all", "--offline", "--json"], env=env,
+                            capture_output=True, timeout=10, encoding="utf-8")
+    assert result.returncode == 1 and not result.stderr, result
+    assert {m["status"] for m in json.loads(result.stdout)["items"]} == {"unknown", "error", "update"}
+    assert (package / "model.safetensors").read_bytes() == b"test"
+
     index.write_text(json.dumps({"models": [{"id": "a", "family": "中文模型", "quant": "Q8_0"},
                                            {"id": "b", "family": "Cafe\u0301\t", "quant": "Q4_K_M"}]}))
     assert cli("list")["items"][0]["author"] == ""

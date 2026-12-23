@@ -1,5 +1,7 @@
 #include "Routes.h"
 #include "Client.h"
+#include "UpdateChecks.h"
+#include "models/DraftFiles.h"
 #include "ModelNames.h"
 #include "DownloadProgress.h"
 #include "daemon/Protocol.h"
@@ -124,6 +126,146 @@ struct Deployment {
     QString context;
 };
 
+static Map checkedModelPlan(const Map &local, const List &variants) {
+    const auto plan = modelUpdate(local,variants);
+    if (plan.isEmpty())
+        fail(3,tr("Cannot match the exact file set. Review 'modelisle versions'.",
+                  "无法精确匹配分片和组件，请用 modelisle versions 核对。"));
+    return plan;
+}
+
+static List draftPackages(const List &models, bool includeUnlinked) {
+    QMap<QString,QStringList> links;
+    for (const auto &entry : models) {
+        const auto model = entry.toMap();
+        const auto folder = model.value("draft").toString();
+        if (!folder.isEmpty()) links[folder] << idOf(model);
+    }
+    if (includeUnlinked && under(home(),"models/"+DraftFiles::prefix.chopped(1))) {
+        const QDir dir(path("models/"+DraftFiles::prefix));
+        for (const auto &name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
+            const auto folder = DraftFiles::prefix + name;
+            if (!DraftFiles::validFolder(folder)) continue;
+            if (!links.contains(folder) && (dir.exists(name+"/studio-draft.json") || dir.exists(name+"/model.safetensors")))
+                links.insert(folder,{});
+        }
+    }
+    List packages;
+    for (auto it=links.cbegin(); it!=links.cend(); ++it) {
+        const auto folder = it.key();
+        auto local = under(home(),"models/"+folder) ? DraftFiles::manifest(folder) : Map{};
+        local["folder"] = folder;
+        local["linkedModels"] = it.value();
+        // Only the local manifest can identify the source of a shared package.
+        local["id"] = folder.section('/',-1);
+        packages << local;
+    }
+    return packages;
+}
+
+static void checkDraft(Map &row, const Map &local, const Map &remote) {
+    const auto folder = local.value("folder").toString();
+    const auto repo = local.value("repo").toString();
+    const auto package = DraftFiles::package(remote,repo,folder);
+    if (package.isEmpty()) fail(3,tr("No verifiable draft files","上游组件清单不完整"));
+    QMap<QString,Map> files;
+    for (const auto &v : local.value("files").toList()) {
+        const auto f = v.toMap();
+        files.insert(f.value("path").toString(),f);
+    }
+    QStringList changes;
+    qint64 bytes = 0;
+    for (const auto &v : package.value("files").toList()) {
+        const auto f = v.toMap();
+        const auto rel = f.value("path").toString();
+        const auto saved = files.value(rel);
+        const auto hash = saved.value("sha256").toString();
+        const auto blob = saved.value("gitBlob").toString();
+        if (!DraftFiles::hexHash(hash,64) &&
+            !(rel.endsWith("/config.json") && hash.isEmpty() && DraftFiles::hexHash(blob,40)))
+            fail(3,tr("Incomplete local draft manifest","本地组件清单不完整"));
+        const auto size = f.value("size").toLongLong();
+        const QFileInfo disk(path("models/"+rel));
+        if (!disk.isFile() || disk.size()!=size || saved.value("size").toLongLong()!=size ||
+            hash!=f.value("sha256").toString() || (hash.isEmpty() && blob!=f.value("gitBlob").toString())) {
+            changes << rel.section('/',-1);
+            bytes += size;
+        }
+    }
+    row["changedFiles"] = changes;
+    row["bytes"] = bytes;
+    row["available"] = !changes.isEmpty();
+}
+
+static int checkModels(QStringList args, bool offline, const QString &route) {
+    const bool all = args.removeOne("--all");
+    const bool draftsOnly = args.removeOne("--draft");
+    if (!all && !draftsOnly) fail(2,tr("Expected --all or --draft","请指定 --all 或 --draft"));
+    if (all && !args.isEmpty()) fail(2,tr("Use --all without a model ID or alias","--all 不能与其他模型参数同时使用"));
+    auto selection = models();
+    if (!all) {
+        const auto selector = takeSelector(args);
+        if (!args.isEmpty()) fail(2,tr("Unexpected arguments","参数有误"));
+        selection = {ModelNames().resolve(selection,selector)};
+    }
+    const auto drafts = draftPackages(selection,all);
+    if (!all && drafts.isEmpty()) fail(4,tr("No draft linked to this model","此模型未关联草稿组件"));
+    const auto weights = draftsOnly ? List{} : selection;
+    const auto entries = weights + drafts;
+    // Group by repository so that quantizations and shared components reuse one
+    // fresh response. Release the potentially large file listing after each group.
+    QMap<QString,QList<int>> groups;
+    List rows;
+    for (int i=0; i<entries.size(); ++i) {
+        const auto local = entries.at(i).toMap();
+        const bool draft = i>=weights.size();
+        const auto repo = local.value("repo").toString();
+        Map row{{"id",idOf(local)},{"kind",draft ? "draft" : "model"},{"repo",repo},
+                {"current",local.value("revision")},{"offline",offline},{"route",route}};
+        if (draft) {
+            row["linkedModels"] = local.value("linkedModels");
+            row["folder"] = local.value("folder");
+        } else row["quant"] = local.value("quant");
+        if (!safeRepo(repo) || local.value("managedExternally").toBool())
+            row["reason"] = draft ? tr("Missing draft manifest","缺少组件来源清单")
+                                  : tr("No managed repository","无受管仓库");
+        else groups[repo] << i;
+        rows << row;
+    }
+    if (offline && !json) send(stderr,tr("Using cached metadata\n","依据离线缓存检查\n").toUtf8());
+    int checked = 0;
+    for (auto it=groups.cbegin(); it!=groups.cend(); ++it) {
+        const auto repo = it.key();
+        if (!json && !offline)
+            send(stderr,QString("[%1/%2] %3\n").arg(++checked).arg(groups.size()).arg(repo).toUtf8());
+        Map remote;
+        QString error;
+        try {
+            remote = metadata(QUrl(Registry::modelEndpoint+"api/models/"+repo+"?blobs=true"),offline,route,true).object().toVariantMap();
+            if (remote.value("id")!=repo || !DraftFiles::hexHash(remote.value("sha").toString(),40))
+                fail(1,tr("Invalid repository metadata","仓库元数据无效"));
+        } catch (const Failure &e) { error = e.message; }
+        const auto variants = it.value().first()<weights.size() ? parse(remote) : List{};
+        for (int i : it.value()) {
+            auto row = rows.at(i).toMap();
+            const auto local = entries.at(i).toMap();
+            if (!error.isEmpty()) row["error"] = error;
+            else try {
+                row["revision"] = remote.value("sha");
+                if (i>=weights.size()) checkDraft(row,local,remote);
+                else {
+                    const auto plan = checkedModelPlan(local,variants);
+                    row["changedFiles"] = plan.value("names");
+                    row["available"] = !plan.value("names").toStringList().isEmpty();
+                    row["bytes"] = plan.value("size");
+                }
+            } catch (const Failure &e) { row["reason"] = e.message; }
+            rows[i] = row;
+        }
+    }
+    return reportChecks(rows);
+}
+
 static int updateModel(QStringList args, bool apply, bool offline, const QString &route) {
     const bool dry = apply && args.removeAll("--dry-run");
     const bool yes = apply && args.removeAll("--yes");
@@ -140,10 +282,7 @@ static int updateModel(QStringList args, bool apply, bool offline, const QString
     const auto url = QUrl(Registry::modelEndpoint+"api/models/"+repo+"?blobs=true");
     const auto remote = metadata(url,offline,route,true).object();
     if (remote["id"].toString()!=repo) fail(1,tr("Unexpected repository","返回的仓库与本地登记不符"));
-    const auto plan = modelUpdate(local,parse(remote.toVariantMap()));
-    if (plan.isEmpty())
-        fail(3,tr("No exact verifiable file set. Review 'modelisle versions' before choosing a version.",
-                  "无法精确匹配已安装的分片和组件，请用 modelisle versions 重新核对版本。"));
+    const auto plan = checkedModelPlan(local,parse(remote.toVariantMap()));
     const auto updated = plan.value("model").toMap();
     const auto names = plan.value("names").toStringList();
     const auto bytes = plan.value("size").toLongLong();
@@ -162,7 +301,7 @@ static int updateModel(QStringList args, bool apply, bool offline, const QString
         lines << tr("%1 file(s) to update","有 %1 个文件可更新").arg(names.size())
                  +" · "+QLocale::c().formattedDataSize(bytes)+" · "+route;
         lines << names;
-        if (!apply) lines << "modelisle model update "+id+(route=="direct" ? " --direct" : "");
+        if (!apply) lines << "modelisle update "+id+(route=="direct" ? " --direct" : "");
     }
     const auto text = lines.join('\n') + where;
     if (!apply || dry || names.isEmpty()) {
@@ -195,6 +334,8 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     }
     const bool offline = args.removeAll("--offline")>0;
     const auto route = takeRoute(args,false);
+    if (cmd=="check" && (args.contains("--all") || args.contains("--draft")))
+        return checkModels(args,offline,route);
     if (cmd=="check" || cmd=="update") return updateModel(args,cmd=="update",offline,route);
     if (cmd=="search") {
         auto author = take(args,"--author");
@@ -282,7 +423,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
         if (local.contains(id)) {
             plan += tr("\nAlready registered locally","\n已在本地登记");
             plan += addLocation(match,ModelNames().resolve(models(),{id,false}));
-            if (pulling) plan += "\nmodelisle model check " + id;
+            if (pulling) plan += "\nmodelisle check " + id;
         }
         print(match,plan);
         return 0;

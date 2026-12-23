@@ -175,10 +175,6 @@ static int execute(QStringList args) {
     if (wantTable && json)
         fail(2, tr("Choose either --table or --json.", "--table 和 --json 只能选一个。"));
     if (showHelp(args)) return 0;
-    if (args.value(0)=="model") {
-        args.removeFirst();
-        if (!modelCommand(args.value(0))) fail(2,tr("Unknown model command","未知模型子命令"));
-    }
     const QString cmd = args.value(0);
     bordered = wantTable;
     if (args.size() == 1 && (cmd == "--version" || cmd == "version")) {
