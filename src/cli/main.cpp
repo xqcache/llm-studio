@@ -1,0 +1,133 @@
+#include "Console.h"
+#include "engine/Registry.h"
+#include "models/Match.h"
+#include <QNetworkProxyFactory>
+#ifndef Q_OS_WIN
+#include <sys/stat.h>
+#endif
+
+namespace Cli {
+static QStringList directories() {
+    return {"models", "engines", "data", "run/logs", "cache/downloads", "cache/metadata",
+            "config/profiles", "run/studio-windows"};
+}
+
+static void doctor(bool fix) {
+    QStringList missing;
+    for (const auto &sub : directories()) {
+        auto dir = path(sub);
+        if (fix && !QDir().mkpath(dir)) fail(1, tr("Cannot create ", "无法创建 ") + dir);
+        if (!QFileInfo(dir).isDir() || !QFileInfo(dir).isWritable()) missing << sub;
+    }
+    const auto device = Match::deviceFor({});
+    Map report{{"version", STUDIO_VERSION}, {"platform", QSysInfo::productType()},
+               {"arch", QSysInfo::currentCpuArchitecture()}, {"home",home()}, {"ramGiB", device.ram},
+               {"unifiedMemory",device.unified}, {"missing",missing}, {"ready",missing.isEmpty()}};
+    QStringList lines{"LLM Studio " STUDIO_VERSION, QSysInfo::prettyProductName()+" · "+QSysInfo::currentCpuArchitecture(),
+                      "RAM  " + QString::number(device.ram, 'f', 1) + " GiB", "LLM  " + home()};
+    lines << (missing.isEmpty() ? tr("Directories ready", "目录就绪") :
+              tr("Missing or unwritable directories (doctor --fix): ", "缺少目录或无写权限 (doctor --fix)：") + missing.join(", "));
+    print(report, lines.join('\n'));
+}
+
+static void config(QStringList args) {
+    const QString file = "config/settings.json";
+    Map prefs = readConfig(file);
+    auto lang = prefs.value("language", "auto").toString();
+    if (lang != "auto") chinese = lang.startsWith("zh");
+    const auto verb = args.value(0);
+    if (verb == "set" && args.size() == 3) {
+        const auto key = args[1], value = args[2];
+        if (!QDir().mkpath(path("run")) || !QDir().mkpath(path("config/profiles")))
+            fail(1, tr("Cannot create settings directory", "无法创建设置目录"));
+        QLockFile lock(path("run/studio.lock"));
+        lock.setStaleLockTime(0);
+        if (!lock.tryLock()) fail(3, tr("Workspace busy", "工作目录正忙"));
+        prefs = readConfig(file);
+        if (key == "models.proxy" && (value == "true" || value == "false"))
+            prefs["modelDownloadProxy"] = value == "true";
+        else if (key == "language" && QStringList{"auto","zh-CN","en-US"}.contains(value))
+            prefs["language"] = value;
+        else fail(2, "config set models.proxy true|false / language auto|zh-CN|en-US");
+        if (!write(file, prefs)) fail(1, tr("Cannot save settings", "无法保存设置"));
+        print({{"key",key},{"value",prefs.value(key == "language" ? "language" : "modelDownloadProxy")}},key+" = "+value);
+        return;
+    }
+    Map values{{"language",lang},{"home",home()},{"models.proxy",prefs.value("modelDownloadProxy",true)},
+               {"models.path",path("models")},{"engines.path",path("engines")}};
+    if (verb == "get" && args.size() == 2) {
+        auto key = args[1];
+        if (!values.contains(key)) fail(4, tr("Unknown setting", "设置不存在"));
+        print({{"key",key},{"value",values[key]}}, values[key].toString());
+    } else if (args == QStringList{"list"}) {
+        QStringList lines;
+        for (auto i = values.cbegin(); i != values.cend(); ++i) lines << i.key()+" = "+i.value().toString();
+        print(values,lines.join('\n'));
+    } else fail(2, "llms config list | get KEY | set KEY VALUE");
+}
+
+static void local(const QStringList &args) {
+    List rows;
+    auto entries = models();
+    QString needle = args.value(1);
+    for (const auto &item : entries) {
+        auto m = item.toMap();
+        if (args[0] == "inspect" && !QStringList{idOf(m),m.value("alias").toString(),
+            m.value("repo").toString(),name(m)}.contains(needle, Qt::CaseInsensitive)) continue;
+        rows << summary(m);
+    }
+    if (args[0] == "inspect") {
+        if (rows.isEmpty()) fail(4, tr("Model not found", "未找到本地模型"));
+        if (rows.size() > 1) fail(3, tr("Ambiguous model. Use its ID.", "匹配多个模型，请指定 ID"));
+        auto m = rows.first().toMap();
+        print(m, QString::fromUtf8(QJsonDocument::fromVariant(m).toJson()).trimmed());
+    } else table(rows, {"id","name","quant","editionLabel","bytes","alias"});
+}
+
+static int execute(QStringList args) {
+    json = args.removeAll("--json") > 0;
+    chinese = QLocale::system().language() == QLocale::Chinese;
+    const QString cmd = args.value(0);
+    if (args.isEmpty() || cmd == "--help" || cmd == "help" || cmd == "-h") {
+        QString help = "llms " STUDIO_VERSION "\n" + tr("Usage", "用法") + ": llms <command> [--json]\n"
+            "  version | doctor [--fix]\n  config list | get KEY | set KEY VALUE\n"
+            "  list | inspect MODEL | engine list";
+        print({{"help",help}},help);
+        return 0;
+    }
+    if (args.size() == 1 && (cmd == "--version" || cmd == "version")) {
+        print({{"version",STUDIO_VERSION},{"protocol",1}}, "llms " STUDIO_VERSION);
+        return 0;
+    }
+    if (!initializeHome()) fail(1, "LLM_STUDIO_HOME");
+    const auto lang = read("config/settings.json").value("language").toString();
+    if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
+    if (cmd == "doctor" && (args.size() == 1 || args.mid(1) == QStringList{"--fix"}))
+        doctor(args.contains("--fix"));
+    else if (cmd == "config") config(args.mid(1));
+    else if ((cmd == "list" && args.size() == 1) || (cmd == "inspect" && args.size() == 2 && !args[1].isEmpty())) local(args);
+    else if (args == QStringList{"engine","list"}) {
+        List rows;
+        for (auto &spec : Registry::tools) {
+            auto version = read(spec.directory()+"/studio-release.json").value("version").toString();
+            if (version.isEmpty()) version = read(spec.directory()+"/release.json").value("version").toString();
+            rows << Map{{"id",spec.id},{"name",spec.display},{"version",version},{"directory",path(spec.directory())}};
+        }
+        table(rows, {"id","name","version","directory"});
+    } else fail(2, tr("Invalid command or arguments. See llms --help", "命令或参数无效，请查看 llms --help"));
+    return 0;
+}
+}
+int main(int argc,char **argv) {
+#ifndef Q_OS_WIN
+    umask(0077);
+#endif
+    QCoreApplication app(argc,argv);
+    QNetworkProxyFactory::setUseSystemConfiguration(true);
+    try {
+        return Cli::execute(app.arguments().mid(1));
+    } catch (const Cli::Failure &e) {
+        Cli::send(stderr, Cli::json ? Cli::encode({{"error",e.message},{"code",e.code}}) : e.message.toUtf8() + '\n');
+        return e.code;
+    }
+}

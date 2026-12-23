@@ -1,0 +1,18 @@
+add_executable(llms main.cpp)
+target_link_libraries(llms PRIVATE studio-core)
+set_target_properties(llms PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+add_custom_command(TARGET llms POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:llms>"
+        "$<TARGET_FILE_DIR:llms>/llm-studio${CMAKE_EXECUTABLE_SUFFIX}" VERBATIM)
+if(NOT STUDIO_BUILD_GUI)
+    install(TARGETS llms RUNTIME DESTINATION bin)
+    install(PROGRAMS "$<TARGET_FILE_DIR:llms>/llm-studio${CMAKE_EXECUTABLE_SUFFIX}" DESTINATION bin)
+endif()
+if(BUILD_TESTING)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME cli_smoke COMMAND "${Python3_EXECUTABLE}" -IB
+            "${PROJECT_SOURCE_DIR}/tests/cli_smoke.py" "$<TARGET_FILE:llms>")
+        set_tests_properties(cli_smoke PROPERTIES TIMEOUT 45)
+    endif()
+endif()

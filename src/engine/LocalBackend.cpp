@@ -182,16 +182,7 @@ bool localCommand(const LocalBackend &backend, QProcess &process, QString &error
 
 }
 
-QString LocalBackend::home() {
-    if (const auto dir = qEnvironmentVariable("LLM_STUDIO_HOME"); !dir.isEmpty())
-        return QDir(dir).absolutePath();
-    auto dir = QDir(QCoreApplication::applicationDirPath());
-    do {
-        if (dir.exists("models") && (dir.exists("config") || dir.exists("llm-studio")))
-            return dir.absolutePath();
-    } while (dir.cdUp());
-    return QDir::homePath() + "/LLM";
-}
+QString LocalBackend::home() { return Data::home(); }
 
 QString LocalBackend::runtime() { return home() + "/run/studio-windows"; }
 

@@ -9,6 +9,7 @@ struct Device {
     bool unified = false, directories = false;
     double budget() const;
 };
+Device deviceFor(const Data::Map &resources = {});
 Data::Map language(const Device &device, const Data::List &variants);
 Data::Map picture(const Device &device, const Data::List &entries);
 Data::Map tool(const Device &device, const Data::List &tools, const Data::Map &model,

@@ -1,7 +1,6 @@
 #include "Data.h"
 #include "engine/Registry.h"
 #ifdef Q_OS_WIN
-#include "engine/LocalBackend.h"
 #include <cstdlib>
 #else
 #include <sys/file.h>
@@ -50,7 +49,16 @@ bool saveHome(const QString &folder) {
 }
 
 #ifdef Q_OS_WIN
-QString home() { return LocalBackend::home(); }
+QString home() {
+    if (const auto dir = qEnvironmentVariable("LLM_STUDIO_HOME"); !dir.isEmpty())
+        return QDir(dir).absolutePath();
+    auto dir = QDir(QCoreApplication::applicationDirPath());
+    do {
+        if (dir.exists("models") && (dir.exists("config") || dir.exists("llm-studio")))
+            return dir.absolutePath();
+    } while (dir.cdUp());
+    return QDir::homePath() + "/LLM";
+}
 QString path(const QString &r) {
     return r.startsWith("config/") ? home() + "/config/windows/" + r.mid(7) : home() + "/" + r;
 }
