@@ -20,6 +20,8 @@ macOS 桌面包内的命令在 `/Applications/ModelIsle.app/Contents/Helpers/mod
 
 `modelisle list` 的 `author` 列显示模型仓库的作者或组织 ID。缺少来源时展示 `-`，JSON 中返回空字符串。`id` 仍是本地模型 ID。
 
+`modelisle list` 的 `size` 列按 KiB、MiB、GiB 等单位显示主权重大小，不含视觉投影和草稿模型。旧登记缺少总大小时，按权重分片汇总。大小无法确定时显示 `-`。`modelisle list --json` 保留整数 `bytes`，便于脚本计算。
+
 ## 查看帮助
 
 `modelisle --help` 按用途列出命令。用 `modelisle run -h` 或 `modelisle engine install --help` 查看具体选项，也可以写成 `modelisle help engine install`。帮助支持中文和英文，无需启动后台服务。

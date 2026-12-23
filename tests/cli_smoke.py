@@ -147,6 +147,29 @@ with tempfile.TemporaryDirectory() as tmp:
         weight = {"path": f"org/test/{key}.gguf", "role": "weight", "size": 4}
         return {"id": key, "alias": f"alias-{key}", "repo": "org/test", "files": [weight, shared]}
 
+    # Old imports lack aggregate bytes. Count only weights, including every shard.
+    shards = [{"role": "weight", "size": 4 * 2**30},
+              {"role": "weight", "size": 2**29}, shared]
+    index.write_text(json.dumps({"models": [
+        {"id": "split", "files": shards},
+        {"id": "stored", "bytes": 3 * 2**19},
+        {"id": "stat", "files": [{"role": "weight", "path": "org/test/a.gguf"}]},
+        {"id": "missing", "files": [shards[0], {"role": "weight", "path": "org/test/no.gguf"}]},
+        {"id": "partial", "parts": 3, "files": shards},
+    ]}))
+    original = index.read_bytes()
+    for flags in ((), ("--table",)):
+        lines = plain("list", *flags)
+        header = lines[1] if flags else lines[0]
+        assert "size" in header and "bytes" not in header
+        assert any("4.50 GiB" in line for line in lines)
+        assert any("1.50 MiB" in line for line in lines)
+    items = cli("list")["items"]
+    assert [m.get("bytes") for m in items] == [9 * 2**29, 3 * 2**19, 4, None, None]
+    assert all("size" not in m for m in items)
+    assert cli("inspect", "split")["bytes"] == 9 * 2**29
+    assert index.read_bytes() == original
+
     for bad in ("../a.gguf", "org/test/../a.gguf", "org/test/a.json", "org/test/dir.gguf"):
         (repo / "dir.gguf").mkdir(exist_ok=True)
         m = record("a")

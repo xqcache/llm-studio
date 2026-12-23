@@ -4,6 +4,7 @@
 #include "models/Match.h"
 #include "models/Removal.h"
 #include <QNetworkProxyFactory>
+#include <limits>
 #ifndef Q_OS_WIN
 #include <sys/stat.h>
 #endif
@@ -82,15 +83,52 @@ static Map resolveLocal(const List &entries, const QString &needle) {
     return match;
 }
 
+// Older imports only recorded sizes per shard. Match the catalog's weight-only total.
+static qint64 localWeightBytes(const Map &model) {
+    const auto recorded = model.value("bytes").toLongLong();
+    if (recorded > 0) return recorded;
+
+    qint64 total = 0;
+    int parts = 0;
+    for (const auto &item : model.value("files").toList()) {
+        const auto file = item.toMap();
+        if (file.value("role") != "weight") continue;
+        auto size = file.value("size").toLongLong();
+        if (size <= 0) {
+            const auto rel = file.value("path").toString();
+            if (!under(home(), "models/" + rel)) return 0;
+            const QFileInfo info(path("models/" + rel));
+            if (!info.isFile()) return 0;
+            size = info.size();
+        }
+        if (size <= 0 || size > std::numeric_limits<qint64>::max() - total) return 0;
+        total += size;
+        ++parts;
+    }
+    return parts == model.value("parts", parts).toInt() ? total : 0;
+}
+
+static Map localSummary(const Map &model) {
+    auto row = summary(model);
+    const auto bytes = localWeightBytes(model);
+    if (bytes > 0) row["bytes"] = bytes;
+    return row;
+}
+
 static void local(const QStringList &args) {
     const auto entries = models();
     if (args[0]=="inspect") {
-        const auto m = summary(resolveLocal(entries,args[1]));
+        const auto m = localSummary(resolveLocal(entries,args[1]));
         print(m,QString::fromUtf8(QJsonDocument::fromVariant(m).toJson()).trimmed());
     } else {
         List rows;
-        for (const auto &item : entries) rows << summary(item.toMap());
-        table(rows,{"id","name","author","quant","editionLabel","bytes","alias"});
+        for (const auto &item : entries) {
+            auto row = localSummary(item.toMap());
+            const auto bytes = row.value("bytes").toLongLong();
+            if (!json && bytes > 0) row["size"] = QLocale::c().formattedDataSize(bytes, 2);
+            rows << row;
+        }
+        table(rows,{"id","name","author","quant","editionLabel","size","alias"});
     }
 }
 
