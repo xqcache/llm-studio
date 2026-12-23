@@ -1,14 +1,44 @@
-# 命令参考
+# LLM Studio 终端手册
 
-开发分支按里程碑实现。以本机构建的 llms --help 为准。下列为目标命令分组，尚未全部可用。
+此页描述开发分支。命令为 `llms`，同目录提供 `llm-studio` 别名和 `llmsd` 后台程序。CLI 支持无桌面构建，无需 QML。目标平台为 Ubuntu x64、Windows x64 和 Apple Silicon macOS。
 
-| 分组 | 命令 |
+## 从源码构建
+
+需要 CMake 3.24+、C++20、Qt 6 的 Core、Network、Concurrent、Sql 和 SQLite 插件。测试及工具安装器使用 Python 3。保持 Qt 工具链和库路径与本机一致。可向 CMake 传入 `-DCMAKE_PREFIX_PATH=...`。
+
+```sh
+cmake -S . -B build-cli -DSTUDIO_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build-cli --config Release --parallel
+ctest --test-dir build-cli -C Release --output-on-failure
+cmake --install build-cli --config Release --prefix ./stage
+./stage/bin/llms --help
+```
+
+Windows 使用同目录的 `llms.exe`。上述安装复用当前 Qt 运行环境。部署到另一台机器还需 Qt 动态库和插件。不要单独移动客户端，后台程序按同目录查找。
+
+## 已接入的命令
+
+| 用途 | 命令 |
 | --- | --- |
-| 环境 | version、doctor、config、disk、clean、backup、db |
-| 模型 | search、list、versions、match、pull、import、export、alias、inspect、create |
-| 下载与工具 | downloads、download、engine、outdated、pin、update、rollback |
-| 服务 | daemon、serve、ps、status、stop、restart、logs、energy |
-| 工作台 | run、chat、ocr、image |
-| 扩展 | remote、mcp、agent、kb、key、privacy |
+| 检查工作目录和内存 | `version`、`doctor`、`doctor --fix`（创建缺少的目录） |
+| 配置 | `config list`、`config get KEY`、`config set models.proxy true或false`、`config set language zh-CN`（也支持 en-US 和 auto） |
+| 本地模型 | `list`、`inspect MODEL` |
+| 发现与选择 | `search TEXT [--author NAME] [--size 4B]`、`versions REPO`、`match REPO [--quant Q] [--id ID]` |
+| 下载 | `pull REPO [--quant Q] [--id ID] [--direct或--proxy] [--dry-run或--yes] [-d]` |
+| 任务 | `downloads`、`download status ID`（另有 pause、resume、retry、cancel） |
+| 工具 | `engine list`、`engine check ID`、`engine install ID`、`engine update ID`、`engine rollback ID` |
+| 对话 | `run MODEL [PROMPT] [--ctx 4K] [--offline] [--temporary]`、`chat list`、`chat show ID` |
+| 实例 | `serve MODEL [-d] [--port PORT] [--ctx 4K]`、`ps`、`logs ID`、`stop ID`、`stop --all` |
+| 后台进程 | `daemon start`、`daemon status`、`daemon restart`、`daemon stop` |
+| 本机推理入口 | `gateway start [--port 11435]`、`gateway status`、`gateway stop` |
 
-[输入输出约定](design.md) · [配置](configuration.md) · [示例](examples.md)
+REPO 表示作者/仓库。MODEL 优先使用本地模型 ID，也可输入唯一别名、仓库或 GGUF 文件路径。首次 `run` 可通过关键词检索并在确认后部署，支持 `--quant`、`--direct`、`--proxy`、`--yes`。离线运行请用 `run --offline`，缺少模型或引擎时直接返回。元数据命令可用 `--offline` 只读缓存。工具安装、更新和回退在自动化时需要明确传入 `--yes`。建议先运行 `engine check` 和 `pull --dry-run` 查看来源、文件和路由。
+
+交互模式支持 `/clear` 和 `/exit`。完成的问答写入当前工作目录的 `data/studio.db`。使用 `--temporary` 关闭保存。单次提问、管道与 JSON 输出不记入聊天历史。历史列表展示最近 100 条会话。所有命令可加 `--json`。详见[退出码](design.md)和[示例](examples.md)。
+
+## 当前范围
+
+- 工具管理复用各平台已有安装器。后台启动和对话目前接入 llama.cpp，查找工作目录中的安装或 PATH 中的 llama-server。其他引擎的运行适配、自动加速选择及真机验证仍在进行。
+- 后台服务只管理自己启动的实例。旧桌面端仍独立运行，写入配置、安装和下载时通过锁避免同时写模型库。遇到冲突时请先确认另一端的任务。不要移动正在使用的工作目录。
+- 网关默认关闭，只提供已启动实例的文本推理，不下载或自动唤醒模型。仅在可信本机使用，不要将端口转发到公网。
+- [后续阶段](../development/roadmap.md)包含图像、OCR、TUI、离线导出、Studiofile 和扩展工具。

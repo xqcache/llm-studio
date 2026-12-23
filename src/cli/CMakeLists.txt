@@ -3,7 +3,9 @@ target_compile_definitions(llms PRIVATE STUDIO_HEADLESS)
 set(script_root "${PROJECT_SOURCE_DIR}/scripts")
 qt_add_resources(llms cli_scripts PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES
     "${script_root}/windows-tools.py" "${script_root}/update-tool.py" "${script_root}/splash-control.py")
-target_link_libraries(llms PRIVATE studio-core)
+find_package(Qt6 CONFIG REQUIRED COMPONENTS Sql HINTS ${studio_qt_hints})
+target_sources(llms PRIVATE ../core/History.cpp ../energy/Energy.cpp)
+target_link_libraries(llms PRIVATE studio-core Qt6::Sql)
 set_target_properties(llms PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_custom_command(TARGET llms POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:llms>"

@@ -11,7 +11,14 @@ int Downloads::active() const {
     return count;
 }
 void Downloads::release() {
-    if (library && !library->transfer.busy()) {
+    if (library && !active()) {
+        // Library reopens persisted jobs as paused. Keep terminal diagnostics
+        // for watchers without blocking desktop access while nothing runs.
+        for (auto &v : library->transfer.tasks()) {
+            auto *t = v.value<Transfer *>();
+            const auto state = t->status();
+            if (state.value("phase")=="失败") failed.insert(t->modelId(),state);
+        }
         library.reset();
         lock.reset();
     }
@@ -42,24 +49,27 @@ Map Downloads::command(const Map &req) {
         lastError.clear();
         if (!library->enqueueVerified(model,req.value("proxy")))
             return Ipc::error(3,lastError.isEmpty() ? "Invalid, existing or conflicting model" : lastError);
+        failed.remove(idOf(model));
         return {{"id",idOf(model)}};
     }
     auto id = req.value("id").toString();
     List items;
     for (const auto &v : library->transfer.tasks()) {
         auto *task = v.value<Transfer *>();
-        if (action=="list") { items << task->status(); continue; }
+        if (action=="list") { items << failed.value(task->modelId(),task->status()); continue; }
         if (id!=task->modelId()) continue;
         if (action=="pause") task->pause();
         else if (action=="resume" || action=="retry") {
             if (active()>=3) return Ipc::error(3,"Three active transfers");
+            failed.remove(id);
             task->resume();
         } else if (action=="cancel") {
+            failed.remove(id);
             task->cancel();
             if (task->busy()) return Ipc::error(3,"Transfer cannot be canceled during verification");
             return {{"id",id},{"phase","canceled"}};
         } else if (action!="status") return Ipc::error(2,"Invalid download operation");
-        return task->status();
+        return failed.value(id,task->status());
     }
     if (action=="list") return {{"items",items}};
     if (action=="status" && !library->find(id).isEmpty()) return {{"id",id},{"phase","completed"}};

@@ -36,7 +36,7 @@ target_include_directories(studio-core PUBLIC src)
 target_link_libraries(studio-core PUBLIC Qt6::Core Qt6::Network Qt6::Concurrent)
 target_compile_definitions(studio-core PUBLIC STUDIO_VERSION="${STUDIO_VERSION}")
 if(STUDIO_BUILD_DAEMON)
-    add_executable(llmsd src/daemon/main.cpp src/daemon/Instances.cpp src/daemon/Downloads.cpp
+    add_executable(llmsd src/daemon/main.cpp src/daemon/Gateway.cpp src/daemon/Instances.cpp src/daemon/Downloads.cpp
         src/models/Library.cpp src/models/Drafts.cpp src/models/Discovery.cpp src/models/VersionCache.cpp)
     target_compile_definitions(llmsd PRIVATE STUDIO_HEADLESS)
     target_link_libraries(llmsd PRIVATE studio-core)

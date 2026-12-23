@@ -1,17 +1,36 @@
-# 目标工作流
+# 使用示例
 
-以下示例用于验收设计，可执行范围见 [命令参考](commands.md)。
+## 在本机验证
 
 ```sh
 llms doctor --json
+llms doctor --fix
+llms engine list
 llms list
-llms search "example"
-llms versions owner/repository
-llms pull owner/repository --direct --dry-run
-llms serve assistant -d
-llms ps
-git diff | llms run assistant "总结变更"
-llms stop assistant
+llms run /path/to/model.gguf --offline "给出一句问候"
 ```
 
-生产脚本应指定唯一模型，检查退出码。离线机器使用已导入的本机文件，避免把私密输入发往外部模型。
+替换文件路径，并确认已安装 llama-server。要隔离现有数据，可在运行前设置 `LLM_STUDIO_HOME` 指向单独的工作目录。
+
+## 先查看文件再下载
+
+```sh
+llms versions owner/repository --direct
+llms pull owner/repository --quant Q4_K_M --dry-run --direct
+```
+
+将占位仓库替换为实际名称。如果同一量化有多个版本，使用 `versions` 返回的 `--id` 选择。确认后移除 `--dry-run`，在终端按提示操作。加 `-d` 可在后台下载。查看 `llms downloads` 获取任务 ID。新目录默认直连，工具检查和安装仍使用系统代理。
+
+## 复用实例
+
+```sh
+llms serve MODEL_ID -d
+llms ps --json
+git diff | llms run MODEL_ID --offline "总结变更"
+llms gateway start
+curl --noproxy '*' http://127.0.0.1:11435/v1/models
+llms gateway stop
+llms stop INSTANCE_ID
+```
+
+MODEL_ID 来自 `llms list`，INSTANCE_ID 来自 `llms ps`。请等待实例进入 ready 状态。使用相同模型和上下文时会复用已有实例。只用 `run` 创建的实例默认空闲五分钟后停止。

@@ -347,6 +347,16 @@ bool append(const QString &engine, const QString &model, const QString &id,
             {id,prompt,image,id,answer});
     });
 }
+bool recentChats(List &out) {
+    out.clear();
+    if (!QFileInfo::exists(path("data/studio.db"))) return true;
+    return run([&](DB db) {
+        auto q = sql(db,"SELECT id,engine,model,updated,title FROM chat_sessions ORDER BY updated DESC LIMIT 100");
+        while (q.next())
+            out << Map{{"id",q.value(0)},{"engine",q.value(1)},{"model",q.value(2)},
+                       {"updated",q.value(3)},{"title",q.value(4)}};
+    },false);
+}
 List chats(const QString &engine, const QString &model) {
     List out;
     run([&](DB db) {

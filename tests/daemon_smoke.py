@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import socket
+import http.client
 
 exe = Path(sys.argv[1]).resolve()
 
@@ -28,6 +29,35 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         pid = call("daemon", "start")["pid"]
         assert call("daemon", "start")["pid"] == pid
         assert call("ps")["items"] == []
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = str(listener.getsockname()[1])
+            call("gateway", "start", "--port", port, code=3)
+
+        def api(method, path, payload=None, status=200, **headers):
+            http = http.client.HTTPConnection("127.0.0.1", int(port), timeout=6)
+            try:
+                http.request(method, path, json.dumps(payload) if payload else None,
+                             {"Content-Type": "application/json", **headers})
+                resp = http.getresponse()
+                data = resp.read()
+                assert resp.status == status, (resp.status, data)
+                return data
+            finally:
+                http.close()
+
+        assert call("gateway", "start", "--port", port)["running"]
+        assert json.loads(api("GET", "/health"))["status"] == "ok"
+        assert not json.loads(api("GET", "/v1/models"))["data"]
+        api("GET", "/health", status=403, Host="invalid.example")
+        api("GET", "/health", status=403, Origin="https://invalid.example")
+        api("POST", "/shutdown", status=404)
+        chat = "/v1/chat/completions"
+        body = {"model": "fixture", "stream": True, "messages": [{"role": "user", "content": "hello"}]}
+        api("POST", chat, body, status=404)
+        call("daemon", "stop", code=3)
+        assert not call("gateway", "stop")["running"]
         call("serve", "missing", "-d", code=4)
         assert call("daemon", "restart")["running"]
         # A complete .part must be rehashed and published without any network.
@@ -60,7 +90,7 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         assert (root / "models" / repo / filename).read_bytes() == data
         assert call("inspect", identifier)["id"] == identifier
         assert call("downloads")["items"] == []
-        if sys.platform.startswith("linux"):
+        if sys.platform != "win32":
             weights = root / "fixture.gguf"
             weights.write_bytes(b"fake")
             engine = root / "engines/llama.cpp/llama-server"
@@ -99,9 +129,41 @@ http.server.HTTPServer(('127.0.0.1',int(sys.argv[sys.argv.index('--port')+1])),H
             assert call("serve", str(weights), "-d")["reused"]
             assert call("run", str(weights), "hello")["answer"] == "hello"
             assert call("run", str(weights), stdin="input")["answer"] == "input"
+            assert call("chat", "list")["items"] == []
+            assert not (root / "data/studio.db").exists()
+            import pty
+
+            def interact(*flags):
+                master, slave = pty.openpty()
+                try:
+                    proc = subprocess.Popen([str(exe), "run", str(weights), "--offline", *flags],
+                                            env=env, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    os.write(master, b"one\n/clear\ntwo\n/exit\n")
+                    out, err = proc.communicate(timeout=12)
+                    assert proc.returncode == 0 and out == b"one\ntwo\n", (out, err)
+                finally:
+                    os.close(master)
+                    os.close(slave)
+
+            interact("--temporary")
+            assert call("chat", "list")["items"] == []
+            interact()
+            sessions = call("chat", "list")["items"]
+            assert len(sessions) == 2
+            for row in sessions:
+                turns = call("chat", "show", row["id"])["items"]
+                assert [m["role"] for m in turns] == ["user", "assistant"]
+                assert all(m["content"] == row["title"] for m in turns)
             second = call("serve", str(weights), "--ctx", "8K", "-d")
             assert second["port"] != first["port"]
             assert len(call("ps")["items"]) == 2
+            call("gateway", "start", "--port", port)
+            assert call("gateway", "status")["running"]
+            assert first["id"] in {row["id"] for row in json.loads(api("GET", "/v1/models"))["data"]}
+            api("POST", chat, body, status=409)
+            data = api("POST", chat, dict(body, model=first["id"]))
+            assert b"hello" in data and b"[DONE]" in data
+            call("gateway", "stop")
             call("daemon", "stop", code=3)
             call("stop", "--all")
             for _ in range(50):
@@ -110,6 +172,7 @@ http.server.HTTPServer(('127.0.0.1',int(sys.argv[sys.argv.index('--port')+1])),H
                 time.sleep(.15)
             assert not call("ps")["items"]
     finally:
+        call("gateway", "stop")
         if call("ps")["items"]:
             call("stop", "--all")
             time.sleep(1)

@@ -1,5 +1,6 @@
 #include "Console.h"
 #include "Client.h"
+#include "core/History.h"
 #include "daemon/Protocol.h"
 #include <QtNetwork>
 #include <csignal>
@@ -98,7 +99,7 @@ bool terminal() {
 #endif
 }
 
-void chat(const Map &info, QString prompt) {
+void chat(const Map &info, QString prompt, bool temporary) {
     const auto id = idOf(info);
     QNetworkAccessManager net;
     net.setProxy(QNetworkProxy::NoProxy);
@@ -106,6 +107,13 @@ void chat(const Map &info, QString prompt) {
     QTextStream input(stdin);
     input.setEncoding(QStringConverter::Utf8);
     bool interactive = prompt.isEmpty() && terminal() && !json;
+    QString session = QUuid::createUuid().toString();
+    const auto engine = info.value("engine").toString();
+    auto key = info.value("modelId").toString();
+#ifdef Q_OS_WIN
+    key = engine + "-" + key;
+#endif
+    key += "/" + info.value("model").toString();
     if (!terminal()) {
         const auto piped = input.readAll();
         if (!piped.isEmpty()) prompt += (prompt.isEmpty()?QString():"\n")+piped;
@@ -116,7 +124,7 @@ void chat(const Map &info, QString prompt) {
             send(stderr,"> ");
             prompt = input.readLine();
             if (prompt.isNull() || prompt=="/exit") break;
-            if (prompt=="/clear") { messages = {}; continue; }
+            if (prompt=="/clear") { messages = {}; session = QUuid::createUuid().toString(); continue; }
             if (prompt.trimmed().isEmpty()) continue;
         }
         checked(Ipc::call({{"op","touch"},{"id",id}}));
@@ -161,6 +169,9 @@ void chat(const Map &info, QString prompt) {
         if (!complete) fail(1,"Incomplete chat stream");
         if (json) print({{"model",info.value("model")},{"answer",answer}},{});
         else send(stdout,"\n");
+        if (interactive && !temporary && !answer.isEmpty() &&
+            !History::append(engine,key,session,prompt,answer,false))
+            send(stderr, tr("Could not save chat.\n","无法保存对话。\n").toUtf8());
         messages.append(QJsonObject{{"role","assistant"},{"content",answer}});
     } while (interactive);
 }
@@ -170,6 +181,32 @@ void ensureDaemon() { start(true); }
 
 int service(QStringList args) {
     const auto verb = args.takeFirst();
+    if (verb=="gateway") {
+        const auto action = args.isEmpty() ? QString() : args.takeFirst();
+        const auto port = action=="start" ? option(args,"--port","11435").toInt() : 11435;
+        if (!args.isEmpty() || port<1024 || port>65535 ||
+            !QStringList{"start","status","stop"}.contains(action))
+            fail(2,"llms gateway start [--port PORT] | status | stop");
+        if (action=="start") ensureDaemon();
+        auto result = Ipc::call({{"op","gateway"},{"action",action},{"port",port}});
+        if (result.value("code").toInt()==4 && action!="start") result={{"running",false},{"port",0}};
+        checked(result);
+        print(result,result.value("running").toBool() ?
+              "http://127.0.0.1:"+result.value("port").toString()+"/v1" : "Gateway stopped");
+        return 0;
+    }
+    if (verb=="chat") {
+        List rows;
+        if (args==QStringList{"list"}) {
+            if (!History::recentChats(rows)) fail(1,"Cannot read chat history");
+            table(rows,{"id","engine","model","updated","title"});
+        } else if (args.size()==2 && args.first()=="show") {
+            if (QFileInfo::exists(path("data/studio.db"))) rows = History::messages(args.last());
+            if (rows.isEmpty()) fail(4,"No matching conversation");
+            table(rows,{"role","content"});
+        } else fail(2,"llms chat list | show ID");
+        return 0;
+    }
     if (verb=="daemon" && args.size()==1) { control(args.first()); return 0; }
     if ((verb=="ps" || verb=="status") && args.isEmpty()) {
         if (verb=="status") { control(verb); return 0; }
@@ -201,6 +238,7 @@ int service(QStringList args) {
     }
     if (verb!="serve" && verb!="run") fail(2,"llms --help");
     const bool run = verb=="run";
+    const bool temporary = run && args.removeAll("--temporary") > 0;
     const bool detached = !run && args.removeAll("-d")>0;
     const bool autoContext = !args.contains("--ctx");
     QString ctx = option(args,"--ctx","4096").toUpper();
@@ -248,7 +286,7 @@ int service(QStringList args) {
         }
         if (canceled) return 130;
         if (info["state"]!="ready") fail(1,"Model not ready. See llms logs "+id);
-        chat(info,prompt);
+        chat(info,prompt,temporary);
     } else {
         print(info,id+"  http://127.0.0.1:"+info["port"].toString()+"/v1  "+info["state"].toString());
         if (detached || info["reused"].toBool()) return 0;

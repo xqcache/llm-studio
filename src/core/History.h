@@ -16,6 +16,7 @@ bool changes(const QString &engine, qint64 &revision, List &sessions);
 void sample(const QString &engine, const QString &model, const Map &metrics);
 bool append(const QString &engine, const QString &model, const QString &id,
             const QString &prompt, const QString &answer, bool image);
+bool recentChats(List &out);
 List chats(const QString &engine, const QString &model);
 List messages(const QString &id);
 List pictures(const QString &kind);

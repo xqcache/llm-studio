@@ -1,5 +1,5 @@
 #include "Protocol.h"
-#include "Instances.h"
+#include "Gateway.h"
 #include "Downloads.h"
 #include <QLocalServer>
 #include <QNetworkProxyFactory>
@@ -36,6 +36,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     Instances instances;
+    Gateway gateway(instances);
     Downloads downloads;
     QElapsedTimer idle;
     idle.start();
@@ -43,7 +44,7 @@ int main(int argc, char **argv) {
     QObject::connect(&timer, &QTimer::timeout, &app, [&] {
         instances.tick();
         downloads.release();
-        if (instances.busy() || downloads.busy()) idle.restart();
+        if (instances.busy() || downloads.busy() || gateway.running()) idle.restart();
         if (argc > 1 && idle.hasExpired(60000)) app.quit();
     });
     timer.start(1000);
@@ -51,13 +52,14 @@ int main(int argc, char **argv) {
         if (req.value("protocol").toInt() != Ipc::version) return Ipc::error(2,"Protocol mismatch");
         auto op = req.value("op").toString();
         if (op == "shutdown") {
-            if (instances.busy() || downloads.busy()) return Ipc::error(3,"Stop managed instances first");
+            if (instances.busy() || downloads.busy() || gateway.running()) return Ipc::error(3,"Stop instances and gateway or pause transfers first");
             server.close();
             QTimer::singleShot(100, &app, &QCoreApplication::quit);
         }
         if (op == "status" || op == "shutdown")
             return {{"running",op=="status"},{"pid",app.applicationPid()},{"version",STUDIO_VERSION},
                     {"instances",instances.list()}};
+        if (op == "gateway") return gateway.command(req);
         if (op == "download") {
             const auto result = downloads.command(req);
             downloads.release();

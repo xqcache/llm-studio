@@ -6,6 +6,7 @@ class Downloads {
     std::unique_ptr<QLockFile> lock;
     std::unique_ptr<Library> library;
     QString lastError;
+    QHash<QString,Data::Map> failed;
     int active() const;
   public:
     bool busy() const { return active() != 0; }

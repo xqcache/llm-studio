@@ -96,8 +96,10 @@ static int execute(QStringList args) {
             "  search TEXT [--author NAME] [--size 4B] | versions REPO | match REPO\n"
             "  pull REPO [--quant Q] [--id ID] [--direct|--proxy] [--dry-run|--yes] [-d]\n"
             "  downloads | download pause|resume|retry|cancel ID\n"
+            "  gateway start [--port PORT] | gateway status | gateway stop\n"
+            "  chat list | chat show ID\n"
             "  daemon start|status|stop|restart | ps | status | stop ID | logs ID\n"
-            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT] [--ctx 4K] [--offline|--direct|--proxy] [--yes]";
+            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT] [--ctx 4K] [--offline|--direct|--proxy] [--yes] [--temporary]";
         print({{"help",help}},help);
         return 0;
     }
@@ -112,7 +114,7 @@ static int execute(QStringList args) {
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));
     if (QStringList{"search","versions","match","pull","downloads","download"}.contains(cmd))
         return catalog(args);
-    if (QStringList{"daemon","ps","status","serve","run","stop","logs"}.contains(cmd))
+    if (QStringList{"gateway","daemon","ps","status","serve","run","stop","logs","chat"}.contains(cmd))
         return service(args);
     if (cmd == "doctor" && (args.size() == 1 || args.mid(1) == QStringList{"--fix"}))
         doctor(args.contains("--fix"));

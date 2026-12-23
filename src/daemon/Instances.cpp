@@ -66,7 +66,7 @@ Map Instances::launch(const Map &req) {
     auto adapter = adapters.value(engine);
     if (!adapter) return error(4,"No daemon adapter for requested engine");
     auto model = req.value("model").toString();
-    QString weights, vision;
+    QString weights, vision, modelId;
     qint64 bytes = 0;
     int count = 0;
     const auto file = req.value("file").toString();
@@ -88,6 +88,7 @@ Map Instances::launch(const Map &req) {
             selected = m;
         }
         if (selected.isEmpty()) return error(4,"No matching local model");
+        modelId = idOf(selected);
         model = selected.value("alias").toString();
         if (model.isEmpty()) model = idOf(selected);
         for (const auto &part : selected.value("files").toList()) {
@@ -130,6 +131,7 @@ Map Instances::launch(const Map &req) {
     if (!test.listen(QHostAddress::LocalHost,quint16(port))) return error(3,"Requested port unavailable");
     Map info{{"model",model},{"engine",engine},{"port",test.serverPort()},{"id",id},
              {"context",ctx},{"temporary",temporary},{"state","starting"}};
+    info["modelId"] = modelId.isEmpty() ? id : modelId;
     const auto launch = adapter(weights,vision,info);
     if (launch.program.isEmpty()) return error(4,"Engine executable missing");
     auto *p = new QProcess(this);

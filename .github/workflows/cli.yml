@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: cli-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   headless:
+    concurrency:
+      group: cli-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
