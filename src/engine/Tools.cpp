@@ -117,7 +117,7 @@ List Tools::engines() const {
         if (!current.isEmpty()) m["modelEntry"] = QVariantMap{{"id",spec.id}};
         if (m.contains("url"))
             m["packages"] = QVariantList{QVariantMap{{"name",QUrl(m["url"].toString()).fileName() +
-                (m.contains("size") ? " · " + QString::number(m["size"].toDouble()/1048576.,'f',1) + " MiB" : QString())}}};
+                (m.value("size").toLongLong() > 0 ? " · " + QString::number(m["size"].toDouble()/1048576.,'f',1) + " MiB" : QString())}}};
         m["current"] = current;
         m["backup"] = installedVersion("run/backups/" + spec.id);
         m["available"] = llama ? m.value("version").toString().mid(1).toInt() > current.mid(1).toInt() :
@@ -358,6 +358,10 @@ void Tools::cancel() {
 }
 void Tools::downloadError(QString error) {
     stopReply();
+#ifdef STUDIO_HEADLESS
+    // The CLI has no pause/resume UI. End the operation and report the original error.
+    archive.reset();
+#else
     if (archive) {
         paused = true;
         status = error;
@@ -365,6 +369,7 @@ void Tools::downloadError(QString error) {
         emit message(error);
         return;
     }
+#endif
 #ifdef Q_OS_WIN
     helperError = error;
     installer->kill();
@@ -420,6 +425,9 @@ void Tools::requestPackage() {
         if (r->error() != QNetworkReply::NoError) return downloadError(ToolNetwork::error(r));
         if (!r->property("started").toBool() || !archive->flush())
             return downloadError("安装包为空或写入失败");
+        // Publish the final write even for small or chunked responses.
+        bytes = total = archive->size();
+        emit progressChanged();
         rate.stop();
         archive->close();
 #ifdef Q_OS_WIN
@@ -471,7 +479,9 @@ void Tools::stage(ToolSpec spec, QString archive, bool rollback) {
 #ifdef Q_OS_LINUX
     const auto python = QStandardPaths::findExecutable("python3");
 #else
-    const auto python = path(Registry::defaultTool().python);
+    auto python = path(Registry::defaultTool().python);
+    // Apple's /usr/bin/python3 may lack tarfile's secure data filter.
+    if (!QFileInfo(python).isExecutable()) python = QStandardPaths::findExecutable("python3");
 #endif
     p->start(QFileInfo(python).isExecutable() ? python : "/usr/bin/python3",
              {"-I", "-B", "-c", QString::fromUtf8(helper.readAll()), spec.id, archive,

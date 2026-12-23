@@ -1,4 +1,5 @@
 #include "Client.h"
+#include "DownloadProgress.h"
 #include "Routes.h"
 #include "daemon/Protocol.h"
 #include "engine/Tools.h"
@@ -36,6 +37,7 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     for (int i=0;i<targets.size();++i) if (targets[i].toInt()==0) tools.variant(index,i);
 #endif
     if (!rollback) {
+        if (!json) send(stderr,tr("Checking for updates…\n","正在检查更新…\n").toUtf8());
         tools.check(index,route);
         wait();
     }
@@ -44,9 +46,13 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     if (target.isEmpty()) fail(1,rollback ? "Backup unavailable" : tools.property("status").toString());
     Map result{{"route",route},{"id",args[1]},{"current",before},{"version",target},{"source",Registry::tools[index].release},
                {"packages",meta["packages"]},{"available",meta["available"]}};
+    const auto directory = QDir::toNativeSeparators(meta["directory"].toString());
+    const auto location = tr("Install directory: ","安装目录：") + directory;
+    result["directory"] = directory;
     QString plan = args[1]+" · "+target+" · "+Registry::tools[index].release+" · "+route;
     for (const auto &v : meta["packages"].toList()) plan += "\n"+v.toMap().value("name").toString();
     if (action=="check" || (!rollback && !meta["available"].toBool())) {
+        if (!before.isEmpty()) plan += "\n" + location;
         print(result,plan);
         return 0;
     }
@@ -61,11 +67,32 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     if ((state.contains("error") && state.value("code").toInt()!=4) || !state.value("instances").toList().isEmpty())
         fail(3,"Check running instances before modifying tools");
     if (before!=row()["current"].toString()) fail(3,"Installed version changed");
+    auto *job = meta["task"].value<Tools *>();
+    DownloadProgress progress;
+    bool downloading = false;
+    QObject observer;
+    QObject::connect(job, &Tools::progressChanged, &observer, [&] {
+        if (json) return;
+        if (job->downloading()) {
+            downloading = true;
+            const auto total = job->totalBytes() > 0 ? job->totalBytes() : meta["size"].toLongLong();
+            progress.update(job->downloadedBytes(), total, job->speed());
+        } else if (downloading) {
+            downloading = false;
+            progress.finish();
+            if (job->property("busy").toBool())
+                send(stderr,tr("Verifying SHA-256 and installing…\n","正在校验 SHA-256 并安装…\n").toUtf8());
+        }
+    });
+    if (!json) send(stderr, (rollback ? tr("Rolling back…\n","正在回退…\n")
+                                      : tr("Preparing download…\n","正在准备下载…\n")).toUtf8());
     tools.install(index,rollback,route);
     wait();
     if (row()["current"].toString()!=target) fail(1,tools.property("status").toString());
     result["current"] = target;
-    if (!quiet) print(result,tools.property("status").toString());
+    const auto summary = args[1] + " " + (before.isEmpty() ? target : before + " → " + target);
+    if (!quiet) print(result,summary + "\n" + location);
+    else if (!json) send(stderr,(location + "\n").toUtf8());
     return 0;
 }
 }

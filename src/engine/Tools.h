@@ -27,6 +27,8 @@ class Tools : public QObject {
     QString platform() const;
     QVariantList engines() const;
     double progress() const;
+    qint64 downloadedBytes() const { return bytes; }
+    qint64 totalBytes() const { return total; }
     double speed() const { return rate.value; }
     Q_INVOKABLE void check(int row, QString route = QString());
     Q_INVOKABLE void interruptForExit();

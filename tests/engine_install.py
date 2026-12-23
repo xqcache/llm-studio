@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -33,3 +34,15 @@ with tempfile.TemporaryDirectory() as directory:
     assert update("b2") == "b2"
     assert update("rollback") == "b1"
     assert update("rollback") == "b2"
+
+    if len(sys.argv) > 1:
+        # Exercise real CLI result formatting without checking an external release.
+        env = dict(os.environ, MODELISLE_HOME=str(root), LLM_STUDIO_HOME=str(root))
+        cmd = [sys.argv[1], "engine", "rollback", "llama", "--yes"]
+        result = subprocess.run(cmd, capture_output=True, env=env, timeout=15, text=True, check=True)
+        assert "b2 → b1" in result.stdout and str(engine) in result.stdout, result
+        assert result.stderr and "100%" not in result.stderr, result
+        result = subprocess.run(cmd + ["--json"], capture_output=True, env=env, timeout=15, text=True, check=True)
+        status = json.loads(result.stdout)
+        assert status["current"] == "b2" and status["directory"] == str(engine), result
+        assert not result.stderr, result

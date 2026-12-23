@@ -22,7 +22,7 @@ if(BUILD_TESTING)
         set_tests_properties(cli_smoke PROPERTIES TIMEOUT 45)
         if(UNIX)
             add_test(NAME engine_install COMMAND "${Python3_EXECUTABLE}" -IB
-                "${PROJECT_SOURCE_DIR}/tests/engine_install.py")
+                "${PROJECT_SOURCE_DIR}/tests/engine_install.py" "$<TARGET_FILE:modelisle>")
         endif()
         if(STUDIO_BUILD_DAEMON)
             add_executable(daemon_fixture ../../tests/daemon_fixture.cpp)

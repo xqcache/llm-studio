@@ -1,5 +1,6 @@
 #include "Routes.h"
 #include "Client.h"
+#include "DownloadProgress.h"
 #include "daemon/Protocol.h"
 #include "engine/Registry.h"
 #include "models/Match.h"
@@ -54,16 +55,23 @@ Map request(Map data) {
 }
 
 void watch(const QString &id, bool quiet=false) {
+    DownloadProgress progress;
+    QString lastPhase;
     for (;;) {
         auto row = request({{"action","status"},{"id",id}});
         auto phase = row["phase"].toString();
+        if (phase != lastPhase) {
+            progress.finish();
+            lastPhase = phase;
+            if (!json && phase=="校验中") send(stderr,tr("Verifying…\n","正在校验…\n").toUtf8());
+            if (!json && phase=="安装中") send(stderr,tr("Installing…\n","正在安装…\n").toUtf8());
+            if (!json && phase=="准备中") send(stderr,tr("Preparing download…\n","正在准备下载…\n").toUtf8());
+        }
         if (phase=="completed") { if (!quiet) print(row, id+" · "+phase); return; }
         if (phase=="失败") fail(1,row["error"].toString());
         if (phase=="已暂停") { if (quiet) fail(3,"Paused"); print(row,id+" · "+phase); return; }
-        if (!json) {
-            auto format = [](const QVariant &x){return QLocale().formattedDataSize(x.toLongLong());};
-            send(stderr,("\r"+phase+"  "+format(row["done"])+" / "+format(row["total"])+"  "+format(row["speed"])+"/s    ").toUtf8());
-        }
+        if (phase=="下载中")
+            progress.update(row["done"].toLongLong(),row["total"].toLongLong(),row["speed"].toDouble());
         QThread::msleep(500);
     }
 }
