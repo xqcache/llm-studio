@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
     settings = config / "settings.json"
     settings.write_text('{"privateToken":"never-print","other":42}')
     assert "privateToken" not in cli("config", "list")
-    assert cli("config", "get", "models.proxy")["value"] is True
+    assert cli("config", "get", "models.proxy")["value"] is False
     assert cli("config", "set", "models.proxy", "false")["value"] is False
     assert json.loads(settings.read_text())["other"] == 42
     assert not cli("config", "get", "models.proxy")["value"]

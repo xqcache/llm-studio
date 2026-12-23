@@ -110,9 +110,10 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
         return 0;
     }
     const bool offline = args.removeAll("--offline")>0;
-    const bool direct = args.removeAll("--direct")>0;
+    const bool forceDirect = args.removeAll("--direct")>0;
     const bool proxy = args.removeAll("--proxy")>0;
-    if (direct && proxy) fail(2,"Choose --direct or --proxy");
+    if (forceDirect && proxy) fail(2,"Choose --direct or --proxy");
+    const bool direct = forceDirect || (!proxy && !modelProxy(readConfig("config/settings.json")));
     if (cmd=="search") {
         auto author = take(args,"--author");
         auto scale = take(args,"--size");
@@ -182,7 +183,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     }
     selected["files"]=files;
     selected.remove("projectors");
-    const bool useProxy = proxy || (!direct && settings().value("modelDownloadProxy",true).toBool());
+    const bool useProxy = !direct;
     match["id"]=id;
     match["installed"]=local.contains(id);
     match["files"]=files;
@@ -215,7 +216,8 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
     const bool offline = options.contains("--offline");
     const bool yes = options.removeAll("--yes");
     const bool pipe = options.removeAll("--non-interactive");
-    const bool direct = options.contains("--direct");
+    const bool direct = options.contains("--direct") ||
+        (!options.contains("--proxy") && !modelProxy(readConfig("config/settings.json")));
     const bool file = QFileInfo(input).isFile();
     if (!file && (input.endsWith(".gguf",Qt::CaseInsensitive) || QDir::isAbsolutePath(input) || input.startsWith('.')))
         fail(4,"Missing local file");

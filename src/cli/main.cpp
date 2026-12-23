@@ -54,7 +54,7 @@ static void config(QStringList args) {
         print({{"key",key},{"value",prefs.value(key == "language" ? "language" : "modelDownloadProxy")}},key+" = "+value);
         return;
     }
-    Map values{{"language",lang},{"home",home()},{"models.proxy",prefs.value("modelDownloadProxy",true)},
+    Map values{{"language",lang},{"home",home()},{"models.proxy",modelProxy(prefs)},
                {"models.path",path("models")},{"engines.path",path("engines")}};
     if (verb == "get" && args.size() == 2) {
         auto key = args[1];
@@ -105,7 +105,8 @@ static int execute(QStringList args) {
         print({{"version",STUDIO_VERSION},{"protocol",1}}, "llms " STUDIO_VERSION);
         return 0;
     }
-    if (!initializeHome()) fail(1, "LLM_STUDIO_HOME");
+    if (!initializeHome(true)) fail(1, tr("Workspace unavailable. Reconnect the drive or set LLM_STUDIO_HOME explicitly.",
+                                            "工作目录不可用，请重新连接磁盘或显式指定 LLM_STUDIO_HOME。"));
     const auto lang = read("config/settings.json").value("language").toString();
     if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));

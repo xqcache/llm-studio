@@ -44,7 +44,13 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         rows = call("versions", repo, "--offline")["items"]
         assert len(rows) == 1
         identifier = rows[0]["id"]
+        assert not call("pull", repo, "--dry-run", "--offline")["proxy"]
+        call("config", "set", "models.proxy", "false")
+        assert call("pull", repo, "--dry-run", "--proxy", "--offline")["proxy"]
+        assert not call("config", "get", "models.proxy")["value"]
+        call("config", "set", "models.proxy", "true")
         assert not call("pull", repo, "--dry-run", "--direct", "--offline")["proxy"]
+        call("config", "set", "models.proxy", "false")
         call("pull", repo, "--offline", code=5)
         call("pull", repo, "--direct", code=5)
         download = f"https://hf-mirror.com/{repo}/resolve/{rev}/{filename}"
@@ -65,7 +71,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b'{"data":[{"id":"fixture"}]}')
+        alias = sys.argv[sys.argv.index('--alias')+1]
+        self.wfile.write(json.dumps({'data':[{'id':alias}]}).encode())
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         self.send_response(200)

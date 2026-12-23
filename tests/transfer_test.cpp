@@ -301,6 +301,7 @@ class DownloadTest : public QObject {
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));
         const auto url = QString("http://127.0.0.1:%1/").arg(server.serverPort());
         Transfer model, tool;
+        QVERIFY(write("config/settings.json", {{"modelDownloadProxy",true}}));
         model.begin({{"id","image"},{"picture",true}}, {Map{{"url",url+"image"},{"size",4}}});
         QCOMPARE(model.net.proxy().type(), QNetworkProxy::DefaultProxy);
         QTRY_VERIFY(server.hasPendingConnections());

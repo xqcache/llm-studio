@@ -18,14 +18,21 @@ bool homeOverridden() { return externalHome; }
 
 // Resolve once before the first lock. Detached helpers inherit this exact root,
 // even if the user has already selected a different folder for the next launch.
-bool initializeHome() {
+bool modelProxy(const Map &prefs, const QVariant &overrideValue) {
+    const auto value = overrideValue.isValid() ? overrideValue : prefs.value("modelDownloadProxy");
+    return value.typeId() == QMetaType::Bool && value.toBool();
+}
+
+bool initializeHome(bool requireSaved) {
     QString root = qEnvironmentVariable("LLM_STUDIO_HOME");
     externalHome = !root.isEmpty();
     if (!externalHome) {
         root = savedHome();
         if (root.isEmpty()) root = home();
-        else if (root != defaultHome() && (!QFileInfo(root).isDir() || !QFileInfo(root).isWritable()))
+        else if (root != defaultHome() && (!QFileInfo(root).isDir() || !QFileInfo(root).isWritable())) {
+            if (requireSaved) return false;
             root = defaultHome();
+        }
     }
     root = QDir::cleanPath(QDir(root).absolutePath());
 #ifdef Q_OS_WIN

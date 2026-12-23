@@ -18,7 +18,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc > 1 && app.arguments().mid(1) != QStringList{"--auto"}) return 2;
-    if (!initializeHome() || !QDir().mkpath(path("run/logs"))) return 1;
+    if (!initializeHome(true) || !QDir().mkpath(path("run/logs"))) return 1;
     QLockFile lock(path("run/llmsd.lock"));
     lock.setStaleLockTime(0);
     if (!lock.tryLock()) return 3;

@@ -286,7 +286,7 @@ void Studio::finishMove(bool trash) {
 }
 
 void Studio::setModelDownloadProxy(bool enabled) {
-    if (prefs.value("modelDownloadProxy", true).toBool() == enabled) return;
+    if (modelProxy(prefs) == enabled) return;
     {
         Guard guard;
         if (!guard.locked || movingHome()) {

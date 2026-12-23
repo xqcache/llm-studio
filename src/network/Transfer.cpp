@@ -177,7 +177,7 @@ void Transfer::next() {
         ToolNetwork::configure(net);
         ToolNetwork::prepare(r);
     } else {
-        const auto route = job.value("downloadProxyOverride", settings().value("modelDownloadProxy", true)).toBool()
+        const auto route = modelProxy(settings(), job.value("downloadProxyOverride"))
                                ? QNetworkProxy::DefaultProxy : QNetworkProxy::NoProxy;
         if (net.proxyFactory() || net.proxy().type() != route) {
             net.clearConnectionCache();

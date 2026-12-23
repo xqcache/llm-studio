@@ -8,7 +8,7 @@ Option {
     property bool compact: false
     label: compact ? "使用系统代理" : "模型下载使用系统代理"
     toggle: true
-    value: studio.settings.modelDownloadProxy !== false
+    value: studio.settings.modelDownloadProxy === true
     Layout.preferredWidth: compact ? 142 : 205
     Layout.minimumWidth: Layout.preferredWidth
     onEdited: enabled => studio.setModelDownloadProxy(enabled)
