@@ -81,6 +81,13 @@ http.server.HTTPServer(('127.0.0.1',int(sys.argv[sys.argv.index('--port')+1])),H
                 other.bind(("127.0.0.1", 0))
                 other.listen()
                 call("serve", str(weights), "-d", "--port", str(other.getsockname()[1]), code=3)
+            assert call("run", repo, "--offline", "local")["answer"] == "local"
+            assert call("run", identifier, "--offline", "more")["answer"] == "more"
+            call("stop", "--all")
+            for _ in range(50):
+                if not call("ps")["items"]:
+                    break
+                time.sleep(.15)
             first = call("serve", str(weights), "-d")
             assert call("serve", str(weights), "-d")["reused"]
             assert call("run", str(weights), "hello")["answer"] == "hello"

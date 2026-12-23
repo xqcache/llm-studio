@@ -3,5 +3,8 @@
 namespace Cli {
 int service(QStringList args);
 int catalog(QStringList args);
+QString prepareRun(const QString &input, const QString &engine, QStringList options, int &context);
 void ensureDaemon();
+void confirm(const QString &plan);
+int engines(QStringList args, const QString &preface = {}, bool quiet = false);
 }

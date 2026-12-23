@@ -15,6 +15,9 @@ cp "$4" "$stage/$app/Contents/MacOS/llm-energy"
 # the native macOS plugins we actually use (SQLite only, no multimedia).
 bundle="$stage/$app/Contents"
 set -- "-executable=$bundle/MacOS/llm-energy"
+for helper in llms llmsd; do
+    if [ -x "$bundle/MacOS/$helper" ]; then set -- "$@" "-executable=$bundle/MacOS/$helper"; fi
+done
 for module in Qt/labs/folderlistmodel QML QtQml QtQml/Models QtQml/WorkerScript QtQuick QtQuick/Window \
               QtQuick/Dialogs QtQuick/Dialogs/quickimpl QtQuick/Layouts QtQuick/Templates QtQuick/Controls QtQuick/Controls/impl \
               QtQuick/Controls/Basic QtQuick/Controls/Basic/impl; do
@@ -53,7 +56,10 @@ printf '[Paths]\nPrefix = .\nPlugins = PlugIns\nQmlImports = Resources/qml\n' > 
 # Resources/qml is sealed as data by codesign --deep, so sign its binaries first.
 find "$bundle/Resources/qml" -name '*.dylib' -exec /usr/bin/codesign --force --sign - {} +
 find "$bundle/Resources/qml" -name '*.dylib' -exec /usr/bin/codesign --verify --strict {} +
-/usr/bin/codesign --force --sign - "$bundle/MacOS/llm-energy"
+for helper in llm-energy llms llmsd; do
+    if [ -x "$bundle/MacOS/$helper" ]; then /usr/bin/codesign --force --sign - "$bundle/MacOS/$helper"; fi
+done
+if [ -x "$bundle/MacOS/llms" ]; then ln -sf llms "$bundle/MacOS/llm-studio"; fi
 /usr/bin/codesign --force --deep --sign - "$stage/$app"
 /usr/bin/codesign --verify --deep --strict "$stage/$app"
 if [ -e "$out/$app" ]; then

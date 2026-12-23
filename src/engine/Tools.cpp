@@ -1,7 +1,9 @@
 #include "Tools.h"
 #include "network/ToolNetwork.h"
 #include "LlamaRelease.h"
+#ifndef STUDIO_HEADLESS
 #include <QDesktopServices>
+#endif
 #ifdef Q_OS_WIN
 #include "LocalBackend.h"
 #endif
@@ -38,6 +40,8 @@ Tools::Tools(QObject *p) : QObject(p) {
 QString Tools::platform() const {
 #ifdef Q_OS_WIN
     return "GitHub Releases  ·  Windows x64";
+#elif defined(Q_OS_LINUX)
+    return "GitHub Releases  ·  Linux x64";
 #else
     return "官方稳定版本  ·  macOS ARM64";
 #endif
@@ -45,7 +49,7 @@ QString Tools::platform() const {
 double Tools::progress() const { return total > 0 ? double(bytes) / total : 0; }
 List Tools::engines() const {
     List l;
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && !defined(STUDIO_HEADLESS)
     const auto backends = LocalBackend::configured();
 #endif
     for (const auto &spec : specs) {
@@ -80,6 +84,9 @@ List Tools::engines() const {
         m["hint"] = spec.id == "atomic" ? "含 Strata Control 接口。r5 的 Qwen4 仅支持文本。" :
                     spec.id == "strata" ? "本地启动 Qwen4 双分片 GGUF，使用 Strata Control 和 mmproj。" :
                     "下载 llama-server 及运行库，按模型设置 GPU 卸载和 KV 精度。";
+#ifdef STUDIO_HEADLESS
+        m["custom"] = QFileInfo::exists(path(dir)) && m["current"].toString().isEmpty();
+#else
         for (const auto &backend : backends) {
             if (backend.toolId() != spec.id)
                 continue;
@@ -91,12 +98,17 @@ List Tools::engines() const {
             }
             break;
         }
+#endif
 #else
         auto current = installedVersion(spec.directory());
         const bool llama = spec.id == "llama";
         m["supportsDraft"] = spec.id == "splash";
         if (spec.id == "splash") m["minContextK"] = 1;
+#ifdef Q_OS_LINUX
+        m["choices"] = QStringList{"CPU · x64"};
+#else
         m["choices"] = QStringList{llama ? "Metal / CPU · ARM64" : "Apple Silicon"};
+#endif
         m["choice"] = 0;
         m["active"] = task->activeRow == l.size();
         m["custom"] = QFileInfo::exists(path(spec.directory())) && (current.isEmpty() ||
@@ -161,9 +173,11 @@ void Tools::notes(int row) {
     if (row != workerRow) return;
     if (row < 0 || row >= specs.size())
         return;
+#ifndef STUDIO_HEADLESS
     auto s = specs[row];
     auto ver = releases[s.id].value("tag").toString();
     QDesktopServices::openUrl(QUrl(s.release + (ver.isEmpty() ? "" : "tag/" + ver)));
+#endif
 }
 void Tools::check(int row) {
     if (row < 0 || row >= specs.size()) return;
@@ -190,7 +204,7 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
     else if (!pinned.isEmpty()) url = url.resolved(QUrl("tags/" + pinned));
     busy = true;
     status = readMarker ? "正在校验稳定版构建编号…" : pinned.isEmpty() ?
-             "正在查询官方稳定版本…" : "正在核对 macOS ARM64 构建 " + pinned + "…";
+             "正在查询官方稳定版本…" : "正在核对平台构建 " + pinned + "…";
     emit changed();
     QNetworkRequest req(url);
     req.setTransferTimeout(20000);
@@ -234,7 +248,7 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
             }
             auto match = LlamaRelease::asset(spec,document.object(),pinned);
             if (match.isEmpty()) {
-                finish("未找到可验证的 " + (pinned.isEmpty() ? QString("稳定版构建信息") : pinned + " macOS ARM64 发布包"));
+                finish("未找到可验证的 " + (pinned.isEmpty() ? QString("稳定版构建信息") : pinned + " 当前平台发布包"));
                 return;
             }
             acceptLlama(spec, match, marker);
@@ -446,7 +460,11 @@ void Tools::stage(ToolSpec spec, QString archive, bool rollback) {
     p->setWorkingDirectory(home());
     QFile helper(":/scripts/update-tool.py");
     helper.open(QIODevice::ReadOnly);
+#ifdef Q_OS_LINUX
+    const auto python = QStandardPaths::findExecutable("python3");
+#else
     const auto python = path(Registry::defaultTool().python);
+#endif
     p->start(QFileInfo(python).isExecutable() ? python : "/usr/bin/python3",
              {"-I", "-B", "-c", QString::fromUtf8(helper.readAll()), spec.id, archive,
                                  rollback ? "rollback" : releases[spec.id]["version"].toString(),
@@ -466,7 +484,7 @@ void Tools::acceptLlama(ToolSpec spec, Map match, const Map &marker) {
         match["hint"] = "官方稳定版 " + marker.value("tag").toString() + " 指定的构建 " + build;
     }
     releases[spec.id] = match;
-    finish("已核对 macOS ARM64 发布包 " + build);
+    finish("已核对 当前平台发布包 " + build);
 }
 
 void Tools::llamaPage(ToolSpec spec, QString tag, Map marker) {

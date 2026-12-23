@@ -27,6 +27,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not root.exists()
     assert cli("doctor", "--fix")["ready"]
     assert cli("list")["items"] == []
+    cli("engine", "check", "unsupported", code=4)
+    cli("run", "not-installed", "--offline", "hello", code=4)
+    cli("run", "model", "--direct", "--proxy", code=2)
     tools = cli("engine", "list")["items"]
     assert "llama" in {t["id"] for t in tools}
     if sys.platform.startswith("linux"):

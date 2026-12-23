@@ -31,7 +31,7 @@ inline const QList<ToolSpec> tools = {
      "ggml-org/llama.cpp", "qrc:/qml/engines/LocalOptions.qml", {}, {}}};
 #elif defined(Q_OS_LINUX)
     {"llama", "llama.cpp", "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
-     "https://github.com/ggml-org/llama.cpp/releases/", "llama.cpp", "ggml-org/llama.cpp", {}, {}, {}}};
+     "https://github.com/ggml-org/llama.cpp/releases/", "ubuntu-x64.tar.gz", "ggml-org/llama.cpp", {}, "/usr/bin/python3", {}}};
 #else
     {"splash", "Splash", "https://api.github.com/repos/incoai/splash/releases/latest",
      "https://github.com/incoai/splash/releases/", "arm64-macos26.tar.gz", "GitHub Releases",

@@ -202,7 +202,15 @@ int service(QStringList args) {
     if (verb!="serve" && verb!="run") fail(2,"llms --help");
     const bool run = verb=="run";
     const bool detached = !run && args.removeAll("-d")>0;
+    const bool autoContext = !args.contains("--ctx");
     QString ctx = option(args,"--ctx","4096").toUpper();
+    QStringList flags;
+    if (run) {
+        for (const auto flag : {"--yes","--direct","--proxy","--offline"})
+            if (args.removeAll(flag)) flags << flag;
+        if (flags.contains("--direct") && flags.contains("--proxy")) fail(2,"Conflicting routes");
+        if (args.contains("--quant")) flags << "--quant" << option(args,"--quant");
+    }
     const auto port = option(args,"--port","0");
     const auto engine = option(args,"--engine","llama");
     auto prompt = run ? option(args,"--prompt") : QString();
@@ -213,10 +221,17 @@ int service(QStringList args) {
         !QRegularExpression("^[0-9]{1,5}$").match(port).hasMatch()) fail(2,"Invalid context or port");
     if (k) tokens *= 1024;
     if (args.isEmpty() || args.first().startsWith('-')) fail(2,"Expected model ID or GGUF file");
-    const auto model = args.takeFirst();
+    auto model = args.takeFirst();
     if (run && args.size()==1 && prompt.isNull() && !args.first().startsWith('-')) prompt = args.takeFirst();
     if (!args.isEmpty()) fail(2,"Unexpected arguments");
     if (run && json && prompt.isEmpty() && terminal()) fail(2,"Provide --prompt with --json");
+    if (tokens < 512 || port.toInt() > 65535) fail(2,"Invalid port or context");
+    if (run) {
+        if (!terminal() && !flags.contains("--yes")) flags << "--non-interactive";
+        int context = autoContext ? 0 : int(tokens);
+        model = prepareRun(model,engine,flags,context);
+        tokens = context;
+    }
     start(true);
     Map req{{"op","start"},{"engine",engine},{"context",tokens},{"port",port.toInt()},{"temporary",run}};
     if (QFileInfo(model).isFile()) req["file"]=QFileInfo(model).absoluteFilePath();

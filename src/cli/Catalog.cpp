@@ -59,13 +59,13 @@ Map request(Map data) {
     return result;
 }
 
-void watch(const QString &id) {
+void watch(const QString &id, bool quiet=false) {
     for (;;) {
         auto row = request({{"action","status"},{"id",id}});
         auto phase = row["phase"].toString();
-        if (phase=="completed") { print(row, id+" · "+phase); return; }
+        if (phase=="completed") { if (!quiet) print(row, id+" · "+phase); return; }
         if (phase=="失败") fail(1,row["error"].toString());
-        if (phase=="已暂停") { print(row,id+" · "+phase); return; }
+        if (phase=="已暂停") { if (quiet) fail(3,"Paused"); print(row,id+" · "+phase); return; }
         if (!json) {
             auto format = [](const QVariant &x){return QLocale().formattedDataSize(x.toLongLong());};
             send(stderr,("\r"+phase+"  "+format(row["done"])+" / "+format(row["total"])+"  "+format(row["speed"])+"/s    ").toUtf8());
@@ -74,6 +74,8 @@ void watch(const QString &id) {
     }
 }
 
+} // namespace
+
 void confirm(const QString &plan) {
 #ifdef Q_OS_WIN
     bool tty = _isatty(_fileno(stdin));
@@ -81,13 +83,19 @@ void confirm(const QString &plan) {
     bool tty = isatty(STDIN_FILENO);
 #endif
     if (!tty || json) fail(5,tr("Confirm with --yes after --dry-run","请先 --dry-run 查看方案，再使用 --yes 确认"));
-    send(stderr,(plan+tr("\nDownload? [y/N] ","\n确认下载？[y/N] ")).toUtf8());
+    send(stderr,(plan+tr("\nContinue? [y/N] ","\n确认继续？[y/N] ")).toUtf8());
     auto answer = QTextStream(stdin).readLine().trimmed().toLower();
     if (answer!="y" && answer!="yes") fail(5,tr("Canceled","已取消"));
 }
-}
 
-int catalog(QStringList args) {
+struct Deployment {
+    QString plan;
+    Map model;
+    bool installed = false, proxy = false;
+    QString context;
+};
+
+static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     const auto cmd = args.takeFirst();
     if (cmd=="downloads" || cmd=="download") {
         if (cmd=="downloads" && args.isEmpty()) {
@@ -183,6 +191,10 @@ int catalog(QStringList args) {
     match["source"]=Registry::modelEndpoint;
     lines << Registry::modelEndpoint+" · "+QLocale().formattedDataSize(total)+(useProxy?" · system proxy":" · direct");
     auto plan = lines.join('\n');
+    if (deploy) {
+        *deploy = {plan,selected,local.contains(id),useProxy,match["context"].toString()};
+        return 0;
+    }
     if (!pulling || dry || local.contains(id)) {
         if (local.contains(id)) plan += tr("\nAlready registered locally","\n已在本地登记");
         print(match,plan);
@@ -194,5 +206,81 @@ int catalog(QStringList args) {
     if (detached) print(result,id);
     else watch(id);
     return 0;
+}
+
+int catalog(QStringList args) { return executeCatalog(args); }
+
+QString prepareRun(const QString &input, const QString &engine, QStringList options, int &context) {
+    if (engine!="llama") fail(4,"No daemon adapter for requested engine");
+    const bool offline = options.contains("--offline");
+    const bool yes = options.removeAll("--yes");
+    const bool pipe = options.removeAll("--non-interactive");
+    const bool direct = options.contains("--direct");
+    const bool file = QFileInfo(input).isFile();
+    if (!file && (input.endsWith(".gguf",Qt::CaseInsensitive) || QDir::isAbsolutePath(input) || input.startsWith('.')))
+        fail(4,"Missing local file");
+    QString model = input;
+    QString query = input;
+    if (!safeRepo(input)) query.replace(':','-');
+    const int qi = options.indexOf("--quant");
+    QStringList local;
+    for (const auto &v : models()) {
+        auto m = v.toMap();
+        if (qi>=0 && m["quant"].toString().compare(options.value(qi+1),Qt::CaseInsensitive)) continue;
+        if (QStringList{idOf(m),m["alias"].toString(),m["repo"].toString(),m["family"].toString(),
+            m["repo"].toString().section('/',-1)}.contains(query,Qt::CaseInsensitive)) local << idOf(m);
+    }
+    Deployment deploy;
+    if (!file && local.size()>1) fail(3,"Multiple local editions. Specify an ID from llms list");
+    if (!file && !local.isEmpty()) model = local.first();
+    if (!file && local.isEmpty()) {
+        if (offline) fail(4,"No matching local model");
+        if (!safeRepo(query)) {
+            QUrl url(Registry::modelEndpoint+"api/models");
+            QUrlQuery params;
+            params.addQueryItem("search",query);
+            params.addQueryItem("filter","gguf");
+            params.addQueryItem("limit","10");
+            url.setQuery(params);
+            QStringList repos;
+            for (auto item : metadata(url,false,direct).array()) {
+                auto repo = item.toObject()["id"].toString();
+                if (safeRepo(repo)) repos << repo;
+            }
+            if (repos.isEmpty()) fail(4,"No repository found");
+            if (repos.size()>1) {
+                if (json || yes || pipe) fail(3,"Specify a repository: "+repos.join(", "));
+                for (int i=0;i<repos.size();++i)
+                    send(stderr,(QString::number(i+1)+"  "+repos[i]+"\n").toUtf8());
+                send(stderr,tr("Select repository number: ","选择仓库编号：").toUtf8());
+                int index = QTextStream(stdin).readLine().trimmed().toInt()-1;
+                if (index<0 || index>=repos.size()) fail(3,"Specify a repository");
+                query = repos[index];
+            } else query = repos.first();
+        }
+        executeCatalog(QStringList{"pull",query}+options,&deploy);
+        model = idOf(deploy.model);
+        if (context==0 && deploy.context.endsWith('K')) context=deploy.context.chopped(1).toInt()*1024;
+    }
+    if (!context) context=4096;
+    auto program = path(Registry::find(engine)->directory()+"/llama-server");
+#ifdef Q_OS_WIN
+    program += ".exe";
+#endif
+    const bool install = !QFileInfo(program).isExecutable() && QStandardPaths::findExecutable("llama-server").isEmpty();
+    const bool pull = !deploy.model.isEmpty() && !deploy.installed;
+    const auto plan = deploy.plan+"\n"+engine+" · context "+QString::number(context)+"\n";
+    if (install) {
+        if (offline) fail(4,"No local engine in offline mode");
+        auto args = QStringList{"install",engine};
+        if (yes) args << "--yes";
+        engines(args,plan,true);
+    } else if (pull && !yes) confirm(plan);
+    if (pull) {
+        ensureDaemon();
+        request({{"action","pull"},{"model",deploy.model},{"proxy",deploy.proxy}});
+        watch(model,true);
+    }
+    return model;
 }
 }

@@ -92,12 +92,12 @@ static int execute(QStringList args) {
     if (args.isEmpty() || cmd == "--help" || cmd == "help" || cmd == "-h") {
         QString help = "llms " STUDIO_VERSION "\n" + tr("Usage", "用法") + ": llms <command> [--json]\n"
             "  version | doctor [--fix]\n  config list | get KEY | set KEY VALUE\n"
-            "  list | inspect MODEL | engine list\n"
+            "  list | inspect MODEL | engine list | engine check|install|update|rollback ID [--yes]\n"
             "  search TEXT [--author NAME] [--size 4B] | versions REPO | match REPO\n"
             "  pull REPO [--quant Q] [--id ID] [--direct|--proxy] [--dry-run|--yes] [-d]\n"
             "  downloads | download pause|resume|retry|cancel ID\n"
             "  daemon start|status|stop|restart | ps | status | stop ID | logs ID\n"
-            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT]";
+            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT] [--ctx 4K] [--offline|--direct|--proxy] [--yes]";
         print({{"help",help}},help);
         return 0;
     }
@@ -108,6 +108,7 @@ static int execute(QStringList args) {
     if (!initializeHome()) fail(1, "LLM_STUDIO_HOME");
     const auto lang = read("config/settings.json").value("language").toString();
     if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
+    if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));
     if (QStringList{"search","versions","match","pull","downloads","download"}.contains(cmd))
         return catalog(args);
     if (QStringList{"daemon","ps","status","serve","run","stop","logs"}.contains(cmd))

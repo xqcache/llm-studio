@@ -59,6 +59,9 @@ Map Instances::command(const Map &req) {
 }
 
 Map Instances::launch(const Map &req) {
+    QLockFile installing(path("run/cli-tools.lock"));
+    installing.setStaleLockTime(0);
+    if (!installing.tryLock()) return error(3,"Installation in progress");
     const auto engine = req.value("engine","llama").toString();
     auto adapter = adapters.value(engine);
     if (!adapter) return error(4,"No daemon adapter for requested engine");

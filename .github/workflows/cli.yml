@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, macos-latest, windows-2022]
+        os: [ubuntu-22.04, ubuntu-24.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
@@ -27,6 +27,9 @@ jobs:
           version: '6.8.3'
           cache: true
           modules: ${{ runner.os == 'Linux' && 'qtimageformats' || 'qtpdf qtimageformats' }}
+      - name: Select an SDK compatible with Qt 6.8
+        if: runner.os == 'macOS'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
       - name: Configure without desktop modules
         run: cmake -S . -B build -DSTUDIO_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
       - run: cmake --build build --config Release --parallel 3
@@ -36,5 +39,5 @@ jobs:
       - name: Verify existing desktop target still links
         if: runner.os != 'Linux'
         run: |
-          cmake -S . -B desktop -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DSTUDIO_BUILD_GUI=ON
+          cmake -S . -B desktop -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS_RELEASE=${{ runner.os == 'Windows' && '/Od /DNDEBUG /MP4' || '-O1 -DNDEBUG' }}" -DBUILD_TESTING=OFF -DSTUDIO_BUILD_GUI=ON
           cmake --build desktop --config Release --target studio --parallel 3

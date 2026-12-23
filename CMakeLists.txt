@@ -111,6 +111,17 @@ if(APPLE)
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:energy_meter>" "$<TARGET_FILE_DIR:studio>/llm-energy"
         DEPENDS energy_meter VERBATIM)
     add_dependencies(studio studio_meter)
+    set(studio_helpers)
+    foreach(helper llms llmsd)
+        if(TARGET ${helper})
+            list(APPEND studio_helpers ${helper})
+            add_custom_target(studio_embed_${helper}
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:studio>"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${helper}>" "$<TARGET_FILE_DIR:studio>/${helper}"
+                DEPENDS ${helper} VERBATIM)
+            add_dependencies(studio studio_embed_${helper})
+        endif()
+    endforeach()
     # Deploy a fresh bundle separately from the linker output and installed app.
     set(studio_dist "${CMAKE_CURRENT_BINARY_DIR}/release" CACHE PATH "Packaged macOS application directory")
     set(studio_package "${studio_dist}/LLM Studio.app/Contents/MacOS/LLM Studio")
@@ -120,7 +131,7 @@ if(APPLE)
         "$<TARGET_FILE:Qt6::macdeployqt>" "$<TARGET_BUNDLE_DIR:studio>" "$<TARGET_FILE:energy_meter>")
     add_custom_command(OUTPUT "${studio_package}"
         COMMAND ${studio_deploy} "${studio_dist}"
-        DEPENDS studio energy_meter "${package_script}" resources/images/Studio.icns
+        DEPENDS studio energy_meter ${studio_helpers} "${package_script}" resources/images/Studio.icns
         COMMENT "Deploying and signing LLM Studio.app"
         VERBATIM)
     add_custom_target(macos_app ALL DEPENDS "${studio_package}")
@@ -143,6 +154,15 @@ if(APPLE)
     install(CODE "${studio_install_code}")
 else()
     install(TARGETS studio RUNTIME DESTINATION .)
+    foreach(helper llms llmsd)
+        if(TARGET ${helper})
+            add_dependencies(studio ${helper})
+            install(TARGETS ${helper} RUNTIME DESTINATION .)
+        endif()
+    endforeach()
+    if(TARGET llms)
+        install(PROGRAMS "$<TARGET_FILE_DIR:llms>/llm-studio${CMAKE_EXECUTABLE_SUFFIX}" DESTINATION .)
+    endif()
 endif()
 if(BUILD_TESTING)
   find_package(Qt6 REQUIRED COMPONENTS Test)

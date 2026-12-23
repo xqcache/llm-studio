@@ -18,7 +18,12 @@ BASE = Path(__file__).resolve().parent.parent if "__file__" in globals() else Pa
 def exchange(a, b):
     # APFS swaps the two directories atomically, including on power loss.
     libc = ctypes.CDLL(None, use_errno=True)
-    if libc.renamex_np(os.fsencode(a), os.fsencode(b), 0x00000002):
+    if sys.platform.startswith("linux"):
+        # Exchange within a filesystem using AT_FDCWD and RENAME_EXCHANGE.
+        result = libc.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2)
+    else:
+        result = libc.renamex_np(os.fsencode(a), os.fsencode(b), 0x00000002)
+    if result:
         raise OSError(ctypes.get_errno(), "无法交换版本目录")
 
 
@@ -32,7 +37,8 @@ def update(name, archive, version, expected):
     program = engines / ("llama.cpp" if name == "llama" else name)
     backup = BASE / "run/backups" / name
     backup.parent.mkdir(exist_ok=True)
-    with (BASE / "run/splash.lock").open("a+b") as lock, tempfile.TemporaryDirectory(dir=BASE) as scratch:
+    lock_file = "llama.lock" if sys.platform.startswith("linux") else "splash.lock"
+    with (BASE / "run" / lock_file).open("a+b") as lock, tempfile.TemporaryDirectory(dir=BASE) as scratch:
         # Downloads run independently. Serialize the short-lived installer transactions.
         deadline = time.monotonic() + 120
         while True:
