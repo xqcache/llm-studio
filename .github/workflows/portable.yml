@@ -73,6 +73,10 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
           Copy-Item "$($crt.FullName)\*.dll" portable
+          # Keep the CLI in bin so its name cannot collide with the desktop executable.
+          windeployqt --release --no-plugins --no-translations --no-compiler-runtime "$PWD/portable/bin/modelisle.exe"
+          Copy-Item "$($crt.FullName)\*.dll" portable/bin
+          Set-Content -Encoding ascii portable/bin/qt.conf "[Paths]`nPrefix = ..`nPlugins = ."
           $plugins = qtpaths --query QT_INSTALL_PLUGINS
           foreach ($dll in 'platforms/qwindows','platforms/qoffscreen','tls/qschannelbackend','sqldrivers/qsqlite','imageformats/qjpeg','imageformats/qtiff','imageformats/qwebp','imageformats/qsvg') {
             $target = "portable/$dll.dll"
@@ -87,6 +91,8 @@ jobs:
           $env:LLM_STUDIO_SHOTS = "$env:RUNNER_TEMP/shots"
           New-Item -ItemType Directory $env:LLM_STUDIO_SHOTS | Out-Null
           $env:QT_FORCE_STDERR_LOGGING = '1'
+          & "$PWD/portable/bin/modelisle.exe" --version
+          & "$PWD/portable/bin/modelisled.exe" --version
           $process = Start-Process $exe -Wait -PassThru -RedirectStandardError "$env:RUNNER_TEMP/portable.log"
           Get-Content "$env:RUNNER_TEMP/portable.log"
           if ($process.ExitCode -ne 0 -or (Get-ChildItem "$env:LLM_STUDIO_SHOTS/*.png").Count -ne 11 -or !(Test-Path "$env:MODELISLE_HOME/data/studio.db")) { throw "Portable startup failed ($($process.ExitCode))" }

@@ -1,6 +1,6 @@
 # ModelIsle 终端手册
 
-此页描述开发分支。命令为 `llms`，单独安装 CLI 时同时提供 `modelisle` 和 `llm-studio` 别名。后台程序为 `llmsd`。CLI 支持无桌面构建，无需 QML。目标平台为 Ubuntu x64、Windows x64 和 Apple Silicon macOS。
+此页描述开发分支。命令为 `modelisle`。后台程序为 `modelisled`。CLI 支持无桌面构建，无需 QML。目标平台为 Ubuntu x64、Windows x64 和 Apple Silicon macOS。
 
 ## 从源码构建
 
@@ -11,23 +11,27 @@ cmake -S . -B build-cli -DSTUDIO_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release -DBUIL
 cmake --build build-cli --config Release --parallel
 ctest --test-dir build-cli -C Release --output-on-failure
 cmake --install build-cli --config Release --prefix ./stage
-./stage/bin/llms --help
+./stage/bin/modelisle --help
 ```
 
-Windows 使用同目录的 `llms.exe`。上述安装复用当前 Qt 运行环境。部署到另一台机器还需 Qt 动态库和插件。不要单独移动客户端，后台程序按同目录查找。
+Windows 使用同目录的 `modelisle.exe`。上述安装复用当前 Qt 运行环境。部署到另一台机器还需 Qt 动态库和插件。不要单独移动客户端，后台程序按同目录查找。
+
+macOS 桌面包内的命令在 `/Applications/ModelIsle.app/Contents/Helpers/modelisle`。Windows 桌面便携版使用 `bin\modelisle.exe`。旧脚本请把 `llms` 或 `llm-studio` 替换为 `modelisle`，把 `llmsd` 替换为 `modelisled`。原有工作空间和后台通信地址保持不变。
+
+`modelisle list` 的 `author` 列显示模型仓库的作者或组织 ID。缺少来源时展示 `-`，JSON 中返回空字符串。`id` 仍是本地模型 ID。
 
 ## 查看帮助
 
-`llms --help` 按用途列出命令。用 `llms run -h` 或 `llms engine install --help` 查看具体选项，也可以写成 `llms help engine install`。帮助支持中文和英文，无需启动后台服务。
+`modelisle --help` 按用途列出命令。用 `modelisle run -h` 或 `modelisle engine install --help` 查看具体选项，也可以写成 `modelisle help engine install`。帮助支持中文和英文，无需启动后台服务。
 
 ## 输出格式
 
 列表默认按列对齐，长名称在窄终端中续行。`--table` 显示带边框的表格，单条记录按字段和值分列。`--json` 输出供脚本读取的 JSON。两个选项互斥，均可放在命令前或命令后。
 
 ```sh
-llms search demo
-llms search demo --table
-llms search demo --json
+modelisle search demo
+modelisle search demo --table
+modelisle search demo --json
 ```
 
 `run` 默认逐字输出，使用 `--table` 或 `--json` 时会等本次回答完成后一起输出。
@@ -54,11 +58,11 @@ REPO 表示作者/仓库。MODEL 优先使用本地模型 ID，也可输入唯�
 
 ## 移除本地模型
 
-先运行 `llms list`，把下面的 MODEL 替换为已登记的本地 GGUF 模型 ID 或唯一名称。命令也可写成 `llms remove` 或 `llms delete`。不接受任意文件路径。
+先运行 `modelisle list`，把下面的 MODEL 替换为已登记的本地 GGUF 模型 ID 或唯一名称。命令也可写成 `modelisle remove` 或 `modelisle delete`。不接受任意文件路径。
 
 ```sh
-llms rm MODEL --dry-run
-llms rm MODEL
+modelisle rm MODEL --dry-run
+modelisle rm MODEL
 ```
 
 第一条列出将移除的文件、大小和保留的共享组件。第二条在确认后移除登记，并将独占文件移到系统废纸篓或回收站。直接回车会取消。脚本和 `--json` 模式需要显式传入 `--yes` 才能执行删除。若系统回收站不可用，命令会返回文件暂存位置（JSON 字段 `retainedPath`）。

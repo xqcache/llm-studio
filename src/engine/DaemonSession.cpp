@@ -13,11 +13,7 @@ DaemonSession::DaemonSession() {
 }
 DaemonSession::~DaemonSession() { cancel(); }
 bool DaemonSession::available() const {
-    auto path = QCoreApplication::applicationDirPath()+"/llmsd";
-#ifdef Q_OS_WIN
-    path += ".exe";
-#endif
-    return QFileInfo(path).isExecutable();
+    return QFileInfo(Ipc::daemonPath()).isExecutable();
 }
 void DaemonSession::refresh() {
     if (checking || pendingAction) return;

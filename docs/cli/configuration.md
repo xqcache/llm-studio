@@ -1,21 +1,21 @@
 # 工作空间与下载设置
 
-桌面端、`llms` 和 `llmsd` 在启动时依次检查 `MODELISLE_HOME`、旧变量 `LLM_STUDIO_HOME`、偏好设置保存的目录，再使用默认的 `~/LLM`。Windows 还会识别应用上级已有的便携目录。指定独立工作目录的绝对路径，避免使用文件系统根目录或用户主目录。
+桌面端、`modelisle` 和 `modelisled` 在启动时依次检查 `MODELISLE_HOME`、旧变量 `LLM_STUDIO_HOME`、偏好设置保存的目录，再使用默认的 `~/LLM`。Windows 还会识别应用上级已有的便携目录。指定独立工作目录的绝对路径，避免使用文件系统根目录或用户主目录。
 
 macOS 和 Linux
 
 ```sh
 export MODELISLE_HOME="$HOME/ModelIsleData"
-llms doctor --json
-llms doctor --fix
+modelisle doctor --json
+modelisle doctor --fix
 ```
 
 Windows PowerShell
 
 ```powershell
 $env:MODELISLE_HOME = 'D:\ModelIsleData'
-llms doctor --json
-llms doctor --fix
+modelisle doctor --json
+modelisle doctor --fix
 ```
 
 `doctor` 只检查，`--fix` 创建缺失的子目录。模型和组件在 `models/`，推理工具在 `engines/`，受管理的 Python 等运行依赖在 `runtimes/`。配置、缓存、运行文件与 SQLite 历史分别在 `config/`、`cache/`、`run/` 和 `data/`。更改变量不会复制文件。外置目录不可用时，CLI 停止并提示重新连接或指定新的目录。

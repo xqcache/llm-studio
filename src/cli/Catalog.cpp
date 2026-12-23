@@ -107,7 +107,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
             ensureDaemon();
             auto result = request({{"action",args[0]},{"id",args[1]}});
             print(result,args[1]+" · "+result["phase"].toString());
-        } else fail(2,"llms download status|pause|resume|cancel|retry ID");
+        } else fail(2,"modelisle download status|pause|resume|cancel|retry ID");
         return 0;
     }
     const bool offline = args.removeAll("--offline")>0;
@@ -115,7 +115,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     if (cmd=="search") {
         auto author = take(args,"--author");
         auto scale = take(args,"--size");
-        if (args.size()!=1 || args[0].startsWith('-')) fail(2,"llms search TEXT [--author AUTHOR] [--size SCALE]");
+        if (args.size()!=1 || args[0].startsWith('-')) fail(2,"modelisle search TEXT [--author AUTHOR] [--size SCALE]");
         QUrl url(Registry::modelEndpoint+"api/models");
         QUrlQuery query;
         query.addQueryItem("search",args[0]);
@@ -234,7 +234,7 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
             m["repo"].toString().section('/',-1)}.contains(query,Qt::CaseInsensitive)) local << idOf(m);
     }
     Deployment deploy;
-    if (!file && local.size()>1) fail(3,"Multiple local editions. Specify an ID from llms list");
+    if (!file && local.size()>1) fail(3,"Multiple local editions. Specify an ID from modelisle list");
     if (!file && !local.isEmpty()) model = local.first();
     if (!file && local.isEmpty()) {
         if (offline) fail(4,"No matching local model");

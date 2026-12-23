@@ -9,7 +9,7 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     bool yes = args.removeAll("--yes")>0;
     const auto action = args.value(0);
     if (args.size()!=2 || !QStringList{"check","install","update","rollback"}.contains(action))
-        fail(2,"llms engine check|install|update|rollback ID [--yes]");
+        fail(2,"modelisle engine check|install|update|rollback ID [--yes]");
     int index = 0;
     while (index < Registry::tools.size() && Registry::tools[index].id!=args[1]) ++index;
     if (index==Registry::tools.size()) fail(4,tr("Engine not available on this platform","当前平台不提供该引擎"));

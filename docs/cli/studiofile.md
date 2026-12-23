@@ -18,7 +18,7 @@ system: |
   请简洁回答问题。
 ```
 
-计划通过 llms create assistant -f Studiofile 注册，llms inspect assistant --studiofile 导出。复用已有权重，解析时拒绝任意脚本、命令替换、未知版本及路径越界。导出不含本机路径、密钥和对话。
+计划通过 modelisle create assistant -f Studiofile 注册，modelisle inspect assistant --studiofile 导出。复用已有权重，解析时拒绝任意脚本、命令替换、未知版本及路径越界。导出不含本机路径、密钥和对话。
 
 仓库与量化类型只用于查找候选。匹配多个版本时返回冲突并列出差异，要求按唯一版本标识重选。禁止按大小或列表顺序猜测。解析成功后，锁文件逐项保存来源仓库、完整提交 revision、相对路径、组件角色、分片顺序、字节数和可校验的 SHA-256。跨仓库依赖单独固定版本。最终标识由规范化清单计算，任一依赖变化都会生成新标识。
 

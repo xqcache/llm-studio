@@ -5,6 +5,8 @@
 namespace Ipc {
 inline constexpr int version = 1;
 inline constexpr int maxFrame = 65536;
+// Keep the v1 endpoint and run/llmsd.lock stable across executable renames.
+// An older running daemon must remain reachable and retain its exclusive lock.
 inline QString endpoint() {
 #ifdef Q_OS_WIN
     return "llms-" + Data::digest(Data::home().toCaseFolded()).left(32);

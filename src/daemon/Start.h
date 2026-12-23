@@ -5,15 +5,28 @@
 #endif
 
 namespace Ipc {
+inline QString daemonPath() {
+    const auto dir = QCoreApplication::applicationDirPath();
+#ifdef Q_OS_MACOS
+    if (dir.endsWith(".app/Contents/MacOS"))
+        return QDir::cleanPath(dir + "/../Helpers/modelisled");
+#endif
+#ifdef Q_OS_WIN
+    const QString name = "/modelisled.exe";
+#else
+    const QString name = "/modelisled";
+#endif
+    // The desktop install places the headless tools in bin, separate from the GUI.
+    if (!QFileInfo::exists(dir + name) && QFileInfo::exists(dir + "/bin" + name))
+        return dir + "/bin" + name;
+    return dir + name;
+}
+
 inline Data::Map ensure(bool automatic) {
     auto report = call({{"op","status"}});
     if (report.value("code").toInt() != 4) return report;
-    QString binary = QCoreApplication::applicationDirPath() + "/llmsd";
-#ifdef Q_OS_WIN
-    binary += ".exe";
-#endif
     QProcess daemon;
-    daemon.setProgram(binary);
+    daemon.setProgram(daemonPath());
     if (automatic) daemon.setArguments({"--auto"});
     daemon.setStandardInputFile(QProcess::nullDevice());
     daemon.setStandardOutputFile(QProcess::nullDevice());
@@ -27,7 +40,7 @@ inline Data::Map ensure(bool automatic) {
         a->startupInfo->dwFlags &= ~STARTF_USESTDHANDLES;
     });
 #endif
-    if (!daemon.startDetached()) return error(1,"Cannot start llmsd");
+    if (!daemon.startDetached()) return error(1,"Cannot start modelisled");
     for (int i=0;i<60;++i) {
         QThread::msleep(50);
         report = call({{"op","status"}});

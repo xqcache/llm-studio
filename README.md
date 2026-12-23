@@ -10,7 +10,7 @@
 
 [CLI 手册](docs/cli/commands.md) · [本机调用示例](docs/cli/examples.md) · [开发路线](docs/development/roadmap.md)
 
-可独立编译 `llms` 与后台服务 `llmsd`，在终端检查环境、管理 GGUF 下载、运行模型和流式对话。当前启动适配器为 llama.cpp。命令行功能仍在开发中，现有便携版不包含本次变更。
+可独立编译 `modelisle` 与后台服务 `modelisled`，在终端检查环境、管理 GGUF 下载、运行模型和流式对话。当前启动适配器为 llama.cpp。命令行功能仍在开发中，现有便携版不包含本次变更。
 
 ## 功能与运行截图
 

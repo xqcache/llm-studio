@@ -1,6 +1,6 @@
 # 推理网关
 
-开发版用 `llms gateway start` 启用，统一入口为 http://127.0.0.1:11435/v1，允许改端口，保留已有直连地址。GET /health 返回服务状态，GET /v1/models 返回可路由模型，POST /v1/chat/completions 转发对话与 SSE，按能力扩展 embeddings 和 images/generations。
+开发版用 `modelisle gateway start` 启用，统一入口为 http://127.0.0.1:11435/v1，允许改端口，保留已有直连地址。GET /health 返回服务状态，GET /v1/models 返回可路由模型，POST /v1/chat/completions 转发对话与 SSE，按能力扩展 embeddings 和 images/generations。
 
 按注册模型标识或唯一别名路由，禁止客户端提供上游 URL。保留工具调用字段，不在网关执行模型输出。客户端取消时中断上游请求。未知模型返回 404，资源冲突返回 409，后端不可用返回 503。
 

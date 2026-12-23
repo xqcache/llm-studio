@@ -11,8 +11,8 @@ import unicodedata
 exe = Path(sys.argv[1]).resolve()
 
 
-def cli(*args, code=0, binary=exe):
-    p = subprocess.run([str(binary), *args, "--json"], env=env, capture_output=True,
+def cli(*args, code=0):
+    p = subprocess.run([str(exe), *args, "--json"], env=env, capture_output=True,
                        timeout=10, encoding="utf-8")
     assert p.returncode == code, (args, p.returncode, p.stderr, p.stdout)
     assert not (p.stdout if code else p.stderr), p
@@ -24,12 +24,12 @@ with tempfile.TemporaryDirectory() as tmp:
     env = dict(os.environ, LLM_STUDIO_HOME=str(root))
     env.pop("DISPLAY", None)
     env.pop("MODELISLE_HOME", None)
-    assert cli("version") == cli("--version", binary=exe.with_name("llm-studio" + exe.suffix))
-    assert cli("version") == cli("--version", binary=exe.with_name("modelisle" + exe.suffix))
+    assert exe.stem == "modelisle"
+    assert cli("version") == cli("--version")
     assert cli("bad-command", code=2)["code"] == 2
     env["LLM_STUDIO_HOME"] = "relative-root"
     cli("doctor", code=1)
-    assert "llms run" in cli("run", "--help")["help"]
+    assert "modelisle run" in cli("run", "--help")["help"]
     env["LLM_STUDIO_HOME"] = str(exe)
     cli("doctor", code=1)
     env["LLM_STUDIO_HOME"] = str(root)
@@ -116,15 +116,20 @@ with tempfile.TemporaryDirectory() as tmp:
     index = config / "models.json"
     index.write_text(json.dumps({"models": [{"id": "a", "family": "中文模型", "quant": "Q8_0"},
                                            {"id": "b", "family": "Cafe\u0301\t", "quant": "Q4_K_M"}]}))
+    assert cli("list")["items"][0]["author"] == ""
     header, wide, accent = plain("list")
-    assert header.startswith("id  name      quant")
-    assert wide.startswith("a   中文模型  Q8_0")
+    assert header.startswith("id  name      author  quant")
+    assert wide.startswith("a   中文模型  -       Q8_0")
     assert "| a  | 中文模型 |" in plain("list", "--table")[3]
     assert plain("inspect", "a", "--table")[1].startswith("| field")
-    assert accent.startswith("b   Cafe\u0301      Q4_K_M")
+    assert accent.startswith("b   Cafe\u0301      -       Q4_K_M")
     index.write_text(json.dumps({"models": [{"id": "a", "repo": "org/test", "quant": "Q8_0"},
                                            {"id": "b", "repo": "org/test", "quant": "Q8_0"}]}))
-    assert len(cli("list")["items"]) == 2
+    assert [row["author"] for row in cli("list")["items"]] == ["org", "org"]
+    assert cli("inspect", "a")["author"] == "org"
+    boxed = plain("list", "--table")
+    author_column = [cell.strip() for cell in boxed[1].split("|")].index("author")
+    assert boxed[3].split("|")[author_column].strip() == "org"
     assert cli("inspect", "a")["id"] == "a"
     cli("inspect", "org/test", code=3)
     cli("inspect", "missing", code=4)

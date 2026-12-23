@@ -40,8 +40,8 @@ void control(QString action) {
         if (response.value("code").toInt()==4) response = {{"running",false}};
         checked(response);
     } else if (action != "stop") fail(2,"daemon start|status|stop|restart");
-    print(response,response["running"].toBool() ? "llmsd · PID "+response["pid"].toString() :
-          tr("llmsd stopped","llmsd 已停止"));
+    print(response,response["running"].toBool() ? "modelisled · PID "+response["pid"].toString() :
+          tr("modelisled stopped","modelisled 已停止"));
 }
 
 Map instance(const QString &id) {
@@ -153,7 +153,7 @@ int service(QStringList args) {
         const auto port = action=="start" ? option(args,"--port","11435").toInt() : 11435;
         if (!args.isEmpty() || port<1024 || port>65535 ||
             !QStringList{"start","status","stop"}.contains(action))
-            fail(2,"llms gateway start [--port PORT] | status | stop");
+            fail(2,"modelisle gateway start [--port PORT] | status | stop");
         if (action=="start") ensureDaemon();
         auto result = Ipc::call({{"op","gateway"},{"action",action},{"port",port}});
         if (result.value("code").toInt()==4 && action!="start") result={{"running",false},{"port",0}};
@@ -171,7 +171,7 @@ int service(QStringList args) {
             if (QFileInfo::exists(path("data/studio.db"))) rows = History::messages(args.last());
             if (rows.isEmpty()) fail(4,"No matching conversation");
             table(rows,{"role","content"});
-        } else fail(2,"llms chat list | show ID");
+        } else fail(2,"modelisle chat list | show ID");
         return 0;
     }
     if (verb=="daemon" && args.size()==1) { control(args.first()); return 0; }
@@ -203,7 +203,7 @@ int service(QStringList args) {
         print({{"stopping",ids}},"Stopping "+ids.join(", "));
         return 0;
     }
-    if (verb!="serve" && verb!="run") fail(2,"llms --help");
+    if (verb!="serve" && verb!="run") fail(2,"modelisle --help");
     const bool run = verb=="run";
     const bool temporary = run && args.removeAll("--temporary") > 0;
     const bool detached = !run && args.removeAll("-d")>0;
@@ -254,7 +254,7 @@ int service(QStringList args) {
             info = instance(id);
         }
         if (canceled) return 130;
-        if (info["state"]!="ready") fail(1,"Model not ready. See llms logs "+id);
+        if (info["state"]!="ready") fail(1,"Model not ready. See modelisle logs "+id);
         chat(info,prompt,temporary);
     } else {
         print(info,id+"  http://127.0.0.1:"+info["port"].toString()+"/v1  "+info["state"].toString());
@@ -263,7 +263,7 @@ int service(QStringList args) {
             QThread::msleep(500);
             auto state = instance(id);
             if (state.isEmpty() || state["state"]=="stopping") return 0;
-            if (state["state"]=="failed") fail(1,"Engine exited. See llms logs "+id);
+            if (state["state"]=="failed") fail(1,"Engine exited. See modelisle logs "+id);
         }
         stop(id);
     }

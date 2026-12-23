@@ -4,7 +4,7 @@
 
 ```text
 GUI / CLI / TUI
-  └─ 本机用户专属 IPC → llmsd
+  └─ 本机用户专属 IPC → modelisled
                        ├─ 模型库、下载队列、推理工具适配器
                        ├─ 运行实例 → 引擎进程或受管服务
                        └─ 可选 HTTP 推理网关 → 本机端口

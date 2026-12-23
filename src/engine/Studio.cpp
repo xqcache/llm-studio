@@ -248,7 +248,7 @@ void Studio::chooseHome(QUrl folder, bool migrate) {
     migrationLock->setStaleLockTime(0);
     if (!migrationLock->tryLock()) {
         migrationLock.reset();
-        emit moveResult("请先停止后台实例、网关和 llmsd，再迁移工作目录",false);
+        emit moveResult("请先停止后台实例、网关和 modelisled，再迁移工作目录",false);
         return;
     }
     timer.stop();

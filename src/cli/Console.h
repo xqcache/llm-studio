@@ -47,6 +47,8 @@ inline Map summary(const Map &m) {
     for (auto key : {"id","family","repo","alias","quant","revision","bytes","parts","editionLabel","editionFlags"})
         if (m.contains(key)) out[key] = m.value(key);
     out["name"] = name(m);
+    const auto repo = m.value("repo").toString();
+    out["author"] = safeRepo(repo) ? repo.section('/', 0, 0) : m.value("author").toString();
     return out;
 }
 void table(const List &rows, const QStringList &keys);

@@ -17,7 +17,7 @@ const Entry commands[] = {
     {"versions", "REPO", "List quantizations and edition IDs", "列出量化版本和版本 ID"},
     {"match", "REPO", "Recommend a version for this device", "匹配适合本机的版本"},
     {"pull", "REPO", "Download a model", "下载模型"},
-    {"list", "", "List installed models", "列出本地模型"},
+    {"list", "", "List local models and author IDs", "列出本地模型和作者 ID"},
     {"inspect", "MODEL", "Show local model details", "查看本地模型详情"},
     {"rm", "MODEL", "Remove a local model, keeping shared files", "移除本地模型，保留共享文件"},
     {"", "", "Inference and chat", "推理与对话"},
@@ -73,7 +73,7 @@ QString row(const QString &label, const QString &description) {
 
 QString render(const QString &topic) {
     QStringList lines;
-    const auto usage = tr("Usage: llms ", "用法：llms ");
+    const auto usage = tr("Usage: modelisle ", "用法：modelisle ");
     if (topic.isEmpty()) {
         lines << usage + "[OPTION]... COMMAND [ARG]..."
               << tr("ModelIsle CLI — manage and run local models.",
@@ -87,8 +87,8 @@ QString render(const QString &topic) {
         const Entry *entry = nullptr;
         for (const auto &c : commands) if (topic == c.name) entry = &c;
         for (const auto &a : actions) if (topic == a.name) entry = &a;
-        if (!entry) fail(2, tr("Unknown help topic. Try 'llms --help'.",
-                               "未找到此命令，请运行 llms --help 查看命令列表。"));
+        if (!entry) fail(2, tr("Unknown help topic. Try 'modelisle --help'.",
+                               "未找到此命令，请运行 modelisle --help 查看命令列表。"));
         const auto args = QString::fromLatin1(entry->arguments);
         lines << usage + topic + " [OPTION]..." + (args.isEmpty() ? "" : " " + args)
               << tr(entry->en,entry->zh);
@@ -129,7 +129,7 @@ QString render(const QString &topic) {
     if (topic=="gateway start") option("    --port PORT","Listen on this port (default: 11435)","设置监听端口，默认 11435");
     if (pull || topic=="serve") option("-d","Run in the background","在后台运行");
     if (versions || run) option("    --quant Q","Select a quantization, e.g. Q4_K_M","指定量化类型，例如 Q4_K_M");
-    if (versions) option("    --id ID","Select an exact edition from 'llms versions'","指定 llms versions 列出的版本 ID");
+    if (versions) option("    --id ID","Select an exact edition from 'modelisle versions'","指定 modelisle versions 列出的版本 ID");
     if (metadata || run) option("    --offline","Use only local files and cached metadata","仅使用本地文件和缓存的元数据");
     if (metadata || run || engine || topic=="engine check") {
         option("    --direct","Connect without a proxy","本次直连");
@@ -146,27 +146,27 @@ QString render(const QString &topic) {
     option("    --json","Write machine-readable JSON","以 JSON 格式输出");
 
     if (topic.isEmpty()) {
-        lines << "" << tr("Try 'llms COMMAND --help' for details, e.g. 'llms run --help'.",
-                          "运行 llms 命令 --help 查看详细用法，例如 llms run --help。");
+        lines << "" << tr("Try 'modelisle COMMAND --help' for details, e.g. 'modelisle run --help'.",
+                          "运行 modelisle 命令 --help 查看详细用法，例如 modelisle run --help。");
     } else if (topic=="rm") {
-        lines << "" << tr("Use an ID from 'llms list' or a unique name. Alias: remove.",
-                          "使用 llms list 中的 ID 或唯一名称。也可使用 llms remove。")
+        lines << "" << tr("Use an ID from 'modelisle list' or a unique name. Alias: remove.",
+                          "使用 modelisle list 中的 ID 或唯一名称。也可使用 modelisle remove。")
               << tr("Move private weights to Trash. Keep shared files and chat history.",
                     "独占文件移到废纸篓，保留共享文件和对话历史。")
-              << "" << tr("Example", "示例") << "  llms rm MODEL --dry-run";
+              << "" << tr("Example", "示例") << "  modelisle rm MODEL --dry-run";
     } else if (topic=="run") {
-        lines << "" << tr("Examples", "示例") << "  llms run MODEL --offline"
-              << "  llms run MODEL \"Hello\" --ctx 8K";
+        lines << "" << tr("Examples", "示例") << "  modelisle run MODEL --offline"
+              << "  modelisle run MODEL \"Hello\" --ctx 8K";
     } else if (metadata) {
-        if (topic=="search") lines << "" << tr("Examples", "示例") << "  llms search TEXT --table"
-                                   << "  llms search TEXT --json";
+        if (topic=="search") lines << "" << tr("Examples", "示例") << "  modelisle search TEXT --table"
+                                   << "  modelisle search TEXT --json";
         if (topic!="search") lines << "" << tr("REPO is an author/repository pair.", "REPO 使用 作者/仓库名 格式。");
-        if (pull) lines << "" << tr("Example", "示例") << "  llms pull owner/repo --quant Q4_K_M --dry-run";
+        if (pull) lines << "" << tr("Example", "示例") << "  modelisle pull owner/repo --quant Q4_K_M --dry-run";
     } else if (topic=="config set") {
-        lines << "" << "  llms config set language zh-CN" << "  llms config set models.proxy false";
+        lines << "" << "  modelisle config set language zh-CN" << "  modelisle config set models.proxy false";
     } else if (topic=="engine") {
-        lines << "" << tr("Try 'llms engine install --help' for installation options.",
-                          "运行 llms engine install --help 查看安装选项。");
+        lines << "" << tr("Try 'modelisle engine install --help' for installation options.",
+                          "运行 modelisle engine install --help 查看安装选项。");
     }
     return lines.join('\n');
 }

@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
 #endif
     QCoreApplication app(argc,argv);
     if (app.arguments().mid(1) == QStringList{"--version"}) {
-        QTextStream(stdout) << "ModelIsle llmsd " STUDIO_VERSION << Qt::endl;
+        QTextStream(stdout) << "ModelIsle modelisled " STUDIO_VERSION << Qt::endl;
         return 0;
     }
     if (argc > 1 && app.arguments().mid(1) != QStringList{"--auto"}) return 2;

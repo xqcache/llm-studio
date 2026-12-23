@@ -8,6 +8,9 @@ mkdir -p "$fixture/shots"
 find "$bundle/Resources/qml" -name '*.dylib' -exec /usr/bin/codesign --verify --strict {} +
 export MODELISLE_HOME="$fixture/home" LLM_STUDIO_SHOTS="$fixture/shots"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+for tool in modelisle modelisled; do
+    if [ -x "$bundle/Helpers/$tool" ]; then "$bundle/Helpers/$tool" --version; fi
+done
 export QT_PLUGIN_PATH="$bundle/PlugIns" QML_IMPORT_PATH="$bundle/Resources/qml"
 # A missing framework or incompatible architecture must fail before installation.
 rc=0

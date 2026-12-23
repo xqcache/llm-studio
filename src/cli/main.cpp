@@ -62,7 +62,7 @@ static void config(QStringList args) {
         QStringList lines;
         for (auto i = values.cbegin(); i != values.cend(); ++i) lines << i.key()+" = "+i.value().toString();
         print(values,lines.join('\n'));
-    } else fail(2, "llms config list | get KEY | set KEY VALUE");
+    } else fail(2, "modelisle config list | get KEY | set KEY VALUE");
 }
 
 static Map resolveLocal(const List &entries, const QString &needle) {
@@ -90,7 +90,7 @@ static void local(const QStringList &args) {
     } else {
         List rows;
         for (const auto &item : entries) rows << summary(item.toMap());
-        table(rows,{"id","name","quant","editionLabel","bytes","alias"});
+        table(rows,{"id","name","author","quant","editionLabel","bytes","alias"});
     }
 }
 
@@ -98,7 +98,7 @@ static void removeModel(QStringList args) {
     const bool dry = args.removeAll("--dry-run")>0;
     const bool yes = args.removeAll("--yes")>0;
     if (args.size()!=1 || args.first().trimmed().isEmpty() || args.first().startsWith('-'))
-        fail(2,tr("Try 'llms rm --help'.","请运行 llms rm --help 查看用法。"));
+        fail(2,tr("Try 'modelisle rm --help'.","请运行 modelisle rm --help 查看用法。"));
     auto entries = models();
     const auto id = idOf(resolveLocal(entries,args.first()));
     const auto plan = ModelRemoval::preview(entries,id);
@@ -170,7 +170,7 @@ static int execute(QStringList args) {
             rows << Map{{"id",spec.id},{"name",spec.display},{"version",version},{"directory",path(spec.directory())}};
         }
         table(rows, {"id","name","version","directory"});
-    } else fail(2, tr("Invalid command or arguments. See llms --help", "命令或参数无效，请查看 llms --help"));
+    } else fail(2, tr("Invalid command or arguments. See modelisle --help", "命令或参数无效，请查看 modelisle --help"));
     return 0;
 }
 }
