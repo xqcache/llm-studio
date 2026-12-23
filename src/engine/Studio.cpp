@@ -244,6 +244,13 @@ void Studio::chooseHome(QUrl folder, bool migrate) {
         emit moveResult("无法打开目标目录",false);
         return;
     }
+    migrationLock = std::make_unique<QLockFile>(path("run/llmsd.lock"));
+    migrationLock->setStaleLockTime(0);
+    if (!migrationLock->tryLock()) {
+        migrationLock.reset();
+        emit moveResult("请先停止后台实例、网关和 llmsd，再迁移工作目录",false);
+        return;
+    }
     timer.stop();
     History::closeForMove();
     moveJob = std::make_shared<Data::WorkspaceMove>(target);
@@ -254,6 +261,7 @@ void Studio::chooseHome(QUrl folder, bool migrate) {
         if (!moveJob->completed) {
             error = moveWatcher.isCanceled() ? "已取消迁移" : moveWatcher.result();
             moveJob.reset();
+            migrationLock.reset();
             timer.start();
         }
         emit homeChanged();

@@ -10,7 +10,8 @@ ColumnLayout {
     readonly property var docs: studio.documents
     readonly property var prefs: docs.options
     readonly property string modeKey: "tab-" + (studio.current.id || "default")
-    readonly property bool scanning: prefs[modeKey] === undefined ? /ocr/i.test(studio.current.family || "") : !!prefs[modeKey]
+    readonly property bool scanning: !win.showServiceChat &&
+        (prefs[modeKey] === undefined ? /ocr/i.test(studio.current.family || "") : !!prefs[modeKey])
     readonly property var pageInfo: docs.pages[docs.index] || ({})
     readonly property bool hasPage: docs.index >= 0
     property int resultMode: 0
@@ -62,7 +63,7 @@ ColumnLayout {
             Layout.preferredWidth: 304
             labels: ["对话","文档识别","图片生成"]
             selected: win.painting ? 2 : bench.scanning ? 1 : 0
-            onPick: pos => {win.painting = pos === 2; win.imageMode = win.painting; if (!win.painting) docs.prefer(bench.modeKey, pos === 1)}
+            onPick: pos => {win.showServiceChat = false; win.painting = pos === 2; win.imageMode = win.painting; if (!win.painting) docs.prefer(bench.modeKey, pos === 1)}
         }
         LabelText {
             Layout.fillWidth: true

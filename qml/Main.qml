@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 1060
     minimumHeight: 710
     visible: true
-    title: "LLM Studio"
+    title: "ModelIsle"
     flags: Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
     readonly property string appearance: studio.viewSettings.appearance || "system"
     readonly property bool darkMode: appearance === "dark" ||
@@ -64,11 +64,17 @@ ApplicationWindow {
     }
     readonly property var imageInventory: imageMode ? pictures.inventory : []
     property bool painting: false
+    property bool showServiceChat: false
     property var imageDraft: ({})
     property string imageToolToInstall: ""
     readonly property bool imageSection: [0,3,4,7].includes(page)
     readonly property var imagePages: ["ImageOverview","","","ImageLibrary","ImageDiscover","","","ImageTools"]
     ModelFiles { id: modelFiles }
+    ServicePanel { id: servicePanel }
+    Connections {
+        target: studio.services
+        function onNotice(text) { win.msg(text) }
+    }
     function askDownload(title, body, callback) {
         downloadBox.heading = title
         downloadBox.description = body
@@ -139,7 +145,10 @@ ApplicationWindow {
         }
         function onMessage(text) { win.msg(text) }
     }
-    onPageChanged: if (page !== 3) showDrafts = false
+    onPageChanged: {
+        if (page !== 3) showDrafts = false
+        if (page !== 9) showServiceChat = false
+    }
     readonly property string engineId: studio.profile.engine || studio.settings.defaultEngine || ""
     readonly property var engine: toolsManager.engines.find(item => item.id === engineId) || ({})
     readonly property var options: engineOptions.item
@@ -172,7 +181,8 @@ ApplicationWindow {
     property bool canModify: !studio.changing && !toolsManager.busy
     readonly property bool currentToolBusy: !!engine.active
     function toolInUse(id) {
-        return id === engineId && (!off || studio.changing);
+        return (id === engineId && (!off || studio.changing)) ||
+            studio.services.instances.some(m => m.engine === id && m.state !== "failed");
     }
     function canInstallTool(item) {
         return !item.active && !item.custom && !toolInUse(item.id);
@@ -465,7 +475,7 @@ ApplicationWindow {
                     Layout.fillWidth: win.windows
                     spacing: 1
                     LabelText {
-                        text: "LLM Studio"
+                        text: "ModelIsle"
                         font.pixelSize: 19
                         font.weight: Font.DemiBold
                     }
@@ -612,6 +622,14 @@ ApplicationWindow {
                 Item {
                     Layout.fillWidth: true
                 }
+                Btn {
+                    objectName: "backgroundServices"
+                    visible: ((win.page === 0 && !win.imageMode) || (win.page === 9 && !win.painting)) &&
+                             (studio.services.available || studio.services.instances.length > 0 || !!studio.services.selection || studio.services.gatewayPort > 0)
+                    text: "后台实例 · " + studio.services.instances.length
+                    kind: "soft"
+                    onClicked: servicePanel.open()
+                }
                 RowLayout {
                     visible: win.page < 3 && !(win.page === 0 && win.imageMode)
                     spacing: 10
@@ -623,7 +641,7 @@ ApplicationWindow {
                         text: ({
                                 running: "运行中",
                                 starting: "加载中",
-                                off: "已停止",
+                                off: studio.services.instances.length ? "桌面已停止" : "已停止",
                                 waiting: "等待内存",
                                 stopping: "停止中",
                                 unavailable: "暂不可用",

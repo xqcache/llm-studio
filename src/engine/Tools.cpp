@@ -58,6 +58,7 @@ List Tools::engines() const {
         m["task"] = QVariant::fromValue(task);
         m["name"] = spec.display;
         m["id"] = spec.id;
+        m["background"] = spec.background;
         m["directory"] = path(spec.directory());
         m["source"] = spec.source;
         m["options"] = spec.options;
@@ -149,6 +150,7 @@ void Tools::interruptForExit() {
 }
 
 void Tools::finish(QString msg) {
+    engineLease.reset();
     stopReply();
     archive.reset();
     paused = false;
@@ -210,7 +212,7 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
     emit changed();
     QNetworkRequest req(url);
     req.setTransferTimeout(20000);
-    req.setRawHeader("User-Agent", "LLM-Studio/0.1");
+    req.setRawHeader("User-Agent", "ModelIsle/0.1");
     if (!readMarker) req.setRawHeader("Accept", "application/vnd.github+json");
     auto *r = net.get(req);
     if (readMarker) {
@@ -304,8 +306,11 @@ void Tools::install(int row, bool rollback, QString route) {
     if (spec.pkg.isEmpty())
         return;
     auto meta = engines()[row].toMap();
-    if (meta["custom"].toBool() || (!rollback && !meta["available"].toBool()))
-        return;
+    if (meta["custom"].toBool() || (!rollback && !meta["available"].toBool()) ||
+        (rollback && meta["backup"].toString().isEmpty())) return;
+    engineLease = std::make_unique<QLockFile>(path("run/engine-"+digest(spec.id)+".lock"));
+    engineLease->setStaleLockTime(0);
+    if (!engineLease->tryLock()) return finish("请先停止使用此工具的后台实例");
 #ifdef Q_OS_WIN
     if (!meta.value("custom").toBool() && (!rollback || !meta.value("backup").toString().isEmpty()))
         windowsTool(row, rollback ? "rollback" : "install");

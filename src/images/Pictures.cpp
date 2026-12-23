@@ -365,7 +365,7 @@ void Pictures::done(QImage image, QString error) {
         meta.remove("init");
         meta.remove("lora");
         meta.remove("profile");
-        writer.setText("LLMStudio", QString::fromLatin1(json(meta).toBase64()));
+        writer.setText("ModelIsle", QString::fromLatin1(json(meta).toBase64()));
         if (!under(home(), "outputs/images/" + key + ".png") || clean.isNull() ||
             !QDir().mkpath(QFileInfo(dest).absolutePath()) || !out.open(QIODevice::WriteOnly) ||
             !writer.write(clean) || !out.commit())
@@ -503,7 +503,7 @@ bool Pictures::pasteReference() {
 }
 void Pictures::restore(QUrl file) {
     QImageReader reader(file.toLocalFile(), "png");
-    auto data = QJsonDocument::fromJson(QByteArray::fromBase64(reader.text("LLMStudio").toLatin1()))
+    auto data = QJsonDocument::fromJson(QByteArray::fromBase64(reader.text(reader.textKeys().contains("ModelIsle") ? "ModelIsle" : "LLMStudio").toLatin1()))
                     .object()
                     .toVariantMap();
     Map job;

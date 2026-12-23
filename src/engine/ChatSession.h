@@ -43,7 +43,7 @@ class ChatSession : public QObject {
     friend class Documents;
     bool pageActive = false;
     std::function<void()> queuedChat;
-    void postChat(QNetworkRequest request, QByteArray body);
+    virtual void postChat(QNetworkRequest request, QByteArray body);
     void setArchive(const QString &engine, const QString &model);
     QVariantList archives;
     QString activeChat, archiveEngine, archiveModel;

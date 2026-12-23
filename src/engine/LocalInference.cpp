@@ -92,7 +92,7 @@ bool LocalInference::stop() {
     stopping = true;
     requested = starting = false;
     transition.restart();
-    status("正在停止由 LLM Studio 启动的服务");
+    status("正在停止由 ModelIsle 启动的服务");
     return true;
 }
 
@@ -141,9 +141,9 @@ void LocalInference::poll() {
             if (log.open(QIODevice::ReadOnly)) {
                 log.seek(qMax<qint64>(0, log.size() - 4096));
                 const auto tail = QString::fromUtf8(log.readAll()).trimmed();
-                const auto diagnostic = tail.lastIndexOf("LLM Studio: ");
+                const auto diagnostic = tail.lastIndexOf("ModelIsle: ");
                 if (diagnostic >= 0)
-                    error = tail.mid(diagnostic + 12).section('\n', 0, 0);
+                    error = tail.mid(diagnostic + 11).section('\n', 0, 0);
             }
         }
         const bool notify = std::exchange(requested, false);

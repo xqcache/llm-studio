@@ -1,7 +1,7 @@
 #include "Routes.h"
 #include "Client.h"
 #include "core/History.h"
-#include "daemon/Protocol.h"
+#include "daemon/Start.h"
 #include <QtNetwork>
 #include <csignal>
 #ifdef Q_OS_WIN
@@ -22,36 +22,7 @@ Map checked(Map response) {
 }
 Map status() { return Ipc::call({{"op","status"}}); }
 
-Map start(bool automatic) {
-    auto report = status();
-    if (report.value("code").toInt() != 4) return checked(report);
-    QString binary = QCoreApplication::applicationDirPath() + "/llmsd";
-#ifdef Q_OS_WIN
-    binary += ".exe";
-#endif
-    QProcess daemon;
-    daemon.setProgram(binary);
-    if (automatic) daemon.setArguments({"--auto"});
-    daemon.setStandardInputFile(QProcess::nullDevice());
-    daemon.setStandardOutputFile(QProcess::nullDevice());
-    daemon.setStandardErrorFile(QProcess::nullDevice());
-#ifdef Q_OS_WIN
-    // A detached daemon must not retain inheritable handles to its caller's
-    // redirected stdout/stderr. Pipeline readers otherwise never receive EOF.
-    daemon.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) {
-        a->inheritHandles = false;
-        a->flags |= CREATE_NO_WINDOW;
-        a->startupInfo->dwFlags &= ~STARTF_USESTDHANDLES;
-    });
-#endif
-    if (!daemon.startDetached()) fail(1,"Cannot start llmsd");
-    for (int i=0;i<60;++i) {
-        QThread::msleep(50);
-        report = status();
-        if (report.value("code").toInt() != 4) return checked(report);
-    }
-    fail(1,"Daemon unavailable. Check workspace and IPC permissions.");
-}
+Map start(bool automatic) { return checked(Ipc::ensure(automatic)); }
 
 void control(QString action) {
     Map response;
@@ -109,11 +80,7 @@ void chat(const Map &info, QString prompt, bool temporary) {
     bool interactive = prompt.isEmpty() && terminal() && !json;
     QString session = QUuid::createUuid().toString();
     const auto engine = info.value("engine").toString();
-    auto key = info.value("modelId").toString();
-#ifdef Q_OS_WIN
-    key = engine + "-" + key;
-#endif
-    key += "/" + info.value("model").toString();
+    const auto key = Ipc::archiveKey(info);
     if (!terminal()) {
         const auto piped = input.readAll();
         if (!piped.isEmpty()) prompt += (prompt.isEmpty()?QString():"\n")+piped;

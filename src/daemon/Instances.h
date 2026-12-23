@@ -12,6 +12,7 @@ class Instances : public QObject {
         QElapsedTimer activity;
         qint64 bytes = 0;
         bool probing = false;
+        QSharedPointer<QLockFile> lease, engineLease;
     };
     QMap<QString, Instance> jobs;
     QNetworkAccessManager loopback;

@@ -1,4 +1,4 @@
-"""Invoked from the signed Qt resource with cwd set to LLM_STUDIO_HOME."""
+"""Invoked from the signed Qt resource with cwd set to MODELISLE_HOME."""
 import ctypes
 import errno
 import fcntl

@@ -3,6 +3,7 @@
 #include "images/Pictures.h"
 #include "Registry.h"
 #include "network/DownloadRoute.h"
+#include "DaemonSession.h"
 #include "core/Workspace.h"
 #ifdef Q_OS_WIN
 #include "LocalInference.h"
@@ -30,10 +31,12 @@ class Studio : public QObject {
     Q_PROPERTY(QString memory READ memory CONSTANT)
     Q_PROPERTY(QString base READ base CONSTANT)
     Q_PROPERTY(bool homeOverridden READ homeOverridden CONSTANT)
+    Q_PROPERTY(QString homeSource READ homeSource CONSTANT)
     Q_PROPERTY(QString nextHome READ nextHome NOTIFY homeChanged)
     Q_PROPERTY(QUrl homeUrl READ homeUrl CONSTANT)
     Q_PROPERTY(bool changing MEMBER changing NOTIFY stateChanged)
     Q_PROPERTY(QObject *chat READ chat CONSTANT)
+    Q_PROPERTY(QObject *services READ services CONSTANT)
     Q_PROPERTY(QString apiAddress READ apiAddress NOTIFY changed)
     Q_PROPERTY(QString visionStatus READ visionStatus NOTIFY stateChanged)
     Q_PROPERTY(bool canPower READ canPower NOTIFY stateChanged)
@@ -46,6 +49,7 @@ class Studio : public QObject {
     explicit Studio(Library *lib);
     QString base() const { return Data::home(); }
     QUrl homeUrl() const { return QUrl::fromLocalFile(base()); }
+    QString homeSource() const { return Data::homeSource(); }
     bool homeOverridden() const { return Data::homeOverridden(); }
     QString nextHome() const;
     Q_INVOKABLE QString folderPath(QUrl folder) const;
@@ -60,6 +64,7 @@ class Studio : public QObject {
     QString chip() const;
     QString memory() const;
     QObject *chat();
+    QObject *services() { return &background; }
     Q_PROPERTY(QObject *documents READ documents CONSTANT)
     QObject *documents();
     QString apiAddress() const;
@@ -109,6 +114,8 @@ class Studio : public QObject {
     void launchFailed(QString reason);
 
   private:
+    DaemonSession background;
+    std::unique_ptr<QLockFile> migrationLock;
     std::shared_ptr<Data::WorkspaceMove> moveJob;
     QFutureWatcher<QString> moveWatcher;
     void refresh();

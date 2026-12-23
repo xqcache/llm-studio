@@ -24,10 +24,13 @@ int main(int argc, char** argv)
 #endif
     QGuiApplication app(argc, argv);
     QNetworkProxyFactory::setUseSystemConfiguration(true);
-    QCoreApplication::setApplicationName("LLM Studio");
+    QCoreApplication::setApplicationName("ModelIsle");
     QCoreApplication::setOrganizationName("Local");
     QQuickStyle::setStyle("Basic");
-    if (!Data::initializeHome()) return 2;
+    if (!Data::initializeHome()) {
+        qCritical() << "MODELISLE_HOME must point to a writable, absolute workspace directory";
+        return 2;
+    }
 #ifdef _WIN32
     app.setWindowIcon(QIcon(":/resources/images/Studio.ico"));
     const auto args = app.arguments();
@@ -36,13 +39,13 @@ int main(int argc, char** argv)
     if (!QDir().mkpath(LocalBackend::runtime()))
         return 2;
 #endif
-    for (auto sub : { "config/profiles", "run/logs", "cache/downloads", "cache/metadata", "models", "engines", "data" })
+    for (const auto &sub : Data::workspaceDirectories())
         if (!QDir().mkpath(Data::path(sub)))
             return 2;
     QLockFile lock(Data::path("run/studio.lock"));
     lock.setStaleLockTime(0);
     if (!lock.tryLock(50)) {
-        qCritical() << "LLM Studio is already open";
+        qCritical() << "ModelIsle is already open";
         return 3;
     }
     Tools tools;

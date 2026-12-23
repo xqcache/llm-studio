@@ -7,7 +7,7 @@ namespace {
 QNetworkReply *get(QNetworkAccessManager &net, QString url) {
     QNetworkRequest r{QUrl(url)};
     r.setTransferTimeout(30000);
-    r.setRawHeader("User-Agent", "LLM-Studio");
+    r.setRawHeader("User-Agent", "ModelIsle");
     return net.get(r);
 }
 List entries(QString repo, const QJsonObject &obj) {

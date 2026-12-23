@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
-project(LLMStudio VERSION 0.3.0 LANGUAGES CXX)
-set(STUDIO_VERSION "${PROJECT_VERSION}-alpha.1")
+project(ModelIsle VERSION 0.3.0 LANGUAGES CXX)
+set(STUDIO_VERSION "${PROJECT_VERSION}-beta.1")
 if(APPLE OR WIN32)
     set(desktop_default ON)
 else()
@@ -80,7 +80,7 @@ set(studio_sources
     src/images/Pictures.cpp src/images/Catalog.cpp src/images/Dependencies.cpp src/images/Adapters.cpp src/images/ImageApi.cpp
     src/ocr/Documents.cpp src/ocr/Export.cpp
     src/core/Workspace.cpp
-    src/engine/ChatSession.cpp
+    src/engine/ChatSession.cpp src/engine/DaemonSession.cpp
     src/engine/Tools.cpp src/engine/Studio.cpp src/monitor/Monitor.cpp src/monitor/DiskCache.cpp src/monitor/EnergyView.cpp src/monitor/Usage.cpp src/energy/Energy.cpp
     src/models/VersionCache.cpp src/models/Discovery.cpp src/models/Library.cpp src/models/Drafts.cpp)
 if(WIN32)
@@ -102,9 +102,9 @@ endif()
 qt_add_resources(studio interface PREFIX "/" FILES ${views})
 target_include_directories(studio PRIVATE src)
 target_link_libraries(studio PRIVATE studio-core Qt6::Pdf Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent)
-set_target_properties(studio PROPERTIES OUTPUT_NAME "LLM Studio"
+set_target_properties(studio PROPERTIES OUTPUT_NAME "ModelIsle"
     MACOSX_BUNDLE_GUI_IDENTIFIER com.local.llmstudio.manager
-    MACOSX_BUNDLE_BUNDLE_NAME "LLM Studio" MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_NAME "ModelIsle" MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
 if(APPLE)
     set_source_files_properties(resources/images/Studio.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
@@ -137,7 +137,7 @@ if(APPLE)
     endforeach()
     # Deploy a fresh bundle separately from the linker output and installed app.
     set(studio_dist "${CMAKE_CURRENT_BINARY_DIR}/release" CACHE PATH "Packaged macOS application directory")
-    set(studio_package "${studio_dist}/LLM Studio.app/Contents/MacOS/LLM Studio")
+    set(studio_package "${studio_dist}/ModelIsle.app/Contents/MacOS/ModelIsle")
     set(package_script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/package-macos.sh")
     # Use the tools exported by the same Qt package that supplies the linked libraries.
     set(studio_deploy /bin/sh "${package_script}" "$<TARGET_FILE:Qt6::qtpaths>"
@@ -145,7 +145,7 @@ if(APPLE)
     add_custom_command(OUTPUT "${studio_package}"
         COMMAND ${studio_deploy} "${studio_dist}"
         DEPENDS studio energy_meter ${studio_helpers} "${package_script}" resources/images/Studio.icns
-        COMMENT "Deploying and signing LLM Studio.app"
+        COMMENT "Deploying and signing ModelIsle.app"
         VERBATIM)
     add_custom_target(macos_app ALL DEPENDS "${studio_package}")
     # cmake --install can follow a build of just the studio target.
@@ -162,7 +162,7 @@ if(APPLE)
         set(deploy "@studio_deploy@")
         execute_process(COMMAND ${deploy} "$ENV{DESTDIR}${app_dir}"
             COMMAND_ERROR_IS_FATAL ANY)
-        list(APPEND CMAKE_INSTALL_MANIFEST_FILES "${app_dir}/LLM Studio.app")
+        list(APPEND CMAKE_INSTALL_MANIFEST_FILES "${app_dir}/ModelIsle.app")
     ]=] studio_install_code @ONLY)
     install(CODE "${studio_install_code}")
 else()

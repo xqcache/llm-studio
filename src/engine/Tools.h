@@ -64,6 +64,7 @@ class Tools : public QObject {
 #endif
     int activeRow = -1;
     QNetworkAccessManager net;
+    std::unique_ptr<QLockFile> engineLease;
     bool busy = false;
     qint64 bytes = 0, total = 0;
     QString status;

@@ -52,7 +52,12 @@ Map Instances::command(const Map &req) {
     const auto key = req.value("id").toString();
     auto it = jobs.find(key);
     if (it == jobs.end()) return error(4,"Instance not found");
-    if (op == "touch") it->activity.restart();
+    if (req.contains("generation") && req.value("generation")!=it->info.value("generation"))
+        return error(3,"Instance changed");
+    if (op == "touch") {
+        if (it->info["state"]!="ready") return error(3,"Instance not ready");
+        it->activity.restart();
+    }
     else if (it->child) stop(*it);
     else jobs.erase(it);
     return {{"id",key}};
@@ -62,6 +67,8 @@ Map Instances::launch(const Map &req) {
     QLockFile installing(path("run/cli-tools.lock"));
     installing.setStaleLockTime(0);
     if (!installing.tryLock()) return error(3,"Installation in progress");
+    Guard guard;
+    if (!guard.locked) return error(3,"Workspace busy");
     const auto engine = req.value("engine","llama").toString();
     auto adapter = adapters.value(engine);
     if (!adapter) return error(4,"No daemon adapter for requested engine");
@@ -132,6 +139,23 @@ Map Instances::launch(const Map &req) {
     Map info{{"model",model},{"engine",engine},{"port",test.serverPort()},{"id",id},
              {"context",ctx},{"temporary",temporary},{"state","starting"}};
     info["modelId"] = modelId.isEmpty() ? id : modelId;
+    info["generation"] = QUuid::createUuid().toString(QUuid::Id128);
+    QSharedPointer<QLockFile> lease;
+    for (const auto &j : jobs)
+        if (j.child && j.info.value("modelId")==info.value("modelId")) lease=j.lease;
+    if (!lease) {
+        lease = QSharedPointer<QLockFile>::create(path("run/model-"+digest(info["modelId"].toString())+".lock"));
+        lease->setStaleLockTime(0);
+        if (!lease->tryLock()) return error(3,"Model in use");
+    }
+    QSharedPointer<QLockFile> engineLease;
+    for (const auto &j : jobs)
+        if (j.child && j.info.value("engine")==engine) engineLease=j.engineLease;
+    if (!engineLease) {
+        engineLease = QSharedPointer<QLockFile>::create(path("run/engine-"+digest(engine)+".lock"));
+        engineLease->setStaleLockTime(0);
+        if (!engineLease->tryLock()) return error(3,"Engine busy");
+    }
     const auto launch = adapter(weights,vision,info);
     if (launch.program.isEmpty()) return error(4,"Engine executable missing");
     auto *p = new QProcess(this);
@@ -146,13 +170,15 @@ Map Instances::launch(const Map &req) {
         return error(1,"Engine failed to start");
     }
     auto &job = jobs[id];
-    job = {p,info,{},bytes,false};
+    job = {p,info,{},bytes,false,lease,engineLease};
     job.activity.start();
     connect(p,&QProcess::finished,this,[this,id,p] {
         auto &j = jobs[id];
         if (j.info["state"] == "stopping") jobs.remove(id);
         else {
             j.child = nullptr;
+            j.lease.clear();
+            j.engineLease.clear();
             j.info["state"] = "failed";
         }
         p->deleteLater();

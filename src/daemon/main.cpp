@@ -14,11 +14,13 @@ int main(int argc, char **argv) {
 #endif
     QCoreApplication app(argc,argv);
     if (app.arguments().mid(1) == QStringList{"--version"}) {
-        QTextStream(stdout) << "llmsd " STUDIO_VERSION << Qt::endl;
+        QTextStream(stdout) << "ModelIsle llmsd " STUDIO_VERSION << Qt::endl;
         return 0;
     }
     if (argc > 1 && app.arguments().mid(1) != QStringList{"--auto"}) return 2;
-    if (!initializeHome(true) || !QDir().mkpath(path("run/logs"))) return 1;
+    if (!initializeHome(true)) return 1;
+    for (const auto &dir : workspaceDirectories())
+        if (!QDir().mkpath(path(dir))) return 1;
     QLockFile lock(path("run/llmsd.lock"));
     lock.setStaleLockTime(0);
     if (!lock.tryLock()) return 3;
@@ -56,9 +58,9 @@ int main(int argc, char **argv) {
             server.close();
             QTimer::singleShot(100, &app, &QCoreApplication::quit);
         }
-        if (op == "status" || op == "shutdown")
+        if (op == "status" || op == "observe" || op == "shutdown")
             return {{"running",op=="status"},{"pid",app.applicationPid()},{"version",STUDIO_VERSION},
-                    {"instances",instances.list()}};
+                    {"instances",instances.list()},{"gateway",gateway.command({{"action","status"}})}};
         if (op == "gateway") return gateway.command(req);
         if (op == "download") {
             const auto result = downloads.command(req);
@@ -76,9 +78,10 @@ int main(int argc, char **argv) {
                 if (socket->property("answered").toBool()) return;
                 if (!socket->canReadLine() && socket->bytesAvailable() <= Ipc::maxFrame) return;
                 socket->setProperty("answered",true);
-                idle.restart();
-                auto result = socket->bytesAvailable() > Ipc::maxFrame ? Ipc::error(2,"Frame too large") :
-                    handle(QJsonDocument::fromJson(socket->readLine()).object().toVariantMap());
+                const bool tooLarge = socket->bytesAvailable() > Ipc::maxFrame;
+                auto req = tooLarge ? Map{} : QJsonDocument::fromJson(socket->readLine()).object().toVariantMap();
+                if (req.value("op")!="observe") idle.restart();
+                auto result = tooLarge ? Ipc::error(2,"Frame too large") : handle(req);
                 auto data = Ipc::frame(result);
                 socket->write(data.size() > Ipc::maxFrame ? Ipc::frame(Ipc::error(1,"Response too large")) : data);
                 socket->disconnectFromServer();

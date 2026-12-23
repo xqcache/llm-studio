@@ -67,7 +67,7 @@ void VersionCache::inspect(const QString &repo, Callback done, bool fresh) {
 void VersionCache::start(const QString &repo, QList<Callback> listeners) {
     QNetworkRequest req(QUrl(endpoint + repo + "?blobs=true"));
     req.setTransferTimeout(20000);
-    req.setRawHeader("User-Agent", "LLM-Studio");
+    req.setRawHeader("User-Agent", "ModelIsle");
     req.setPriority(listeners.isEmpty() ? QNetworkRequest::LowPriority : QNetworkRequest::HighPriority);
     running.insert(repo, Request{std::move(listeners), {}});
     auto *reply = network.get(req);

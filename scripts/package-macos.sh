@@ -5,7 +5,7 @@ qml=$("$1" --query QT_INSTALL_QML)
 plugins=$("$1" --query QT_INSTALL_PLUGINS)
 deploy=$2
 out=$5
-app='LLM Studio.app'
+app='ModelIsle.app'
 mkdir -p "$out"
 stage=$(mktemp -d "$out/.package.XXXXXX")
 trap 'if [ ! -e "$stage/previous" ]; then rm -rf "$stage"; fi' EXIT

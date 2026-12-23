@@ -32,8 +32,17 @@ int main(int argc, char **argv) {
     QTemporaryDir root;
     CHECK(root.isValid());
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,root.path());
+    qunsetenv("MODELISLE_HOME");
     qunsetenv("LLM_STUDIO_HOME");
     QSettings settingsFile(QSettings::IniFormat,QSettings::UserScope,"Local","LLM Studio");
+    const auto saved = root.filePath("external");
+    CHECK(QDir().mkpath(saved));
+    settingsFile.setValue("workspace/root",saved);
+    settingsFile.sync();
+    CHECK(initializeHome(true) && home()==saved && !homeOverridden());
+    CHECK(homeSource()=="preferences");
+    qunsetenv("MODELISLE_HOME");
+    qunsetenv("LLM_STUDIO_HOME");
     settingsFile.setValue("workspace/root",root.filePath("missing"));
     settingsFile.sync();
     CHECK(!initializeHome(true));

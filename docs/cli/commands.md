@@ -1,6 +1,6 @@
-# LLM Studio 终端手册
+# ModelIsle 终端手册
 
-此页描述开发分支。命令为 `llms`，同目录提供 `llm-studio` 别名和 `llmsd` 后台程序。CLI 支持无桌面构建，无需 QML。目标平台为 Ubuntu x64、Windows x64 和 Apple Silicon macOS。
+此页描述开发分支。命令为 `llms`，单独安装 CLI 时同时提供 `modelisle` 和 `llm-studio` 别名。后台程序为 `llmsd`。CLI 支持无桌面构建，无需 QML。目标平台为 Ubuntu x64、Windows x64 和 Apple Silicon macOS。
 
 ## 从源码构建
 
@@ -34,11 +34,11 @@ Windows 使用同目录的 `llms.exe`。上述安装复用当前 Qt 运行环境
 
 REPO 表示作者/仓库。MODEL 优先使用本地模型 ID，也可输入唯一别名、仓库或 GGUF 文件路径。使用 `run MODEL --dry-run` 可先查看模型文件、上下文与是否需要安装引擎，不启动服务或下载权重。首次 `run` 可通过关键词检索并在确认后部署，支持 `--quant`、`--direct`、`--proxy`、`--yes`。离线运行请用 `run --offline`，缺少模型或引擎时直接返回。元数据命令可用 `--offline` 只读缓存。工具安装、更新和回退在自动化时需要明确传入 `--yes`。建议先运行 `engine check` 和 `pull --dry-run` 查看来源、文件和路由。
 
-交互模式支持 `/clear` 和 `/exit`。完成的问答写入当前工作目录的 `data/studio.db`。使用 `--temporary` 关闭保存。单次提问、管道与 JSON 输出不记入聊天历史。历史列表展示最近 100 条会话。所有命令可加 `--json`。详见[退出码](design.md)和[示例](examples.md)。
+交互模式支持 `/clear` 和 `/exit`。完成的问答写入当前工作目录的 `data/studio.db`。使用 `--temporary` 关闭保存。单次提问、管道与 JSON 输出不记入聊天历史。历史列表展示最近 100 条会话。所有命令可加 `--json`。工作空间与单次代理见[配置](configuration.md)。详见[退出码](design.md)和[示例](examples.md)。
 
 ## 当前范围
 
 - 工具管理复用各平台已有安装器。后台启动和对话目前接入 llama.cpp，查找工作目录中的安装或 PATH 中的 llama-server。其他引擎的运行适配、自动加速选择及真机验证仍在进行。
-- 后台服务只管理自己启动的实例。旧桌面端仍独立运行，写入配置、安装和下载时通过锁避免同时写模型库。遇到冲突时请先确认另一端的任务。不要移动正在使用的工作目录。
+- 后台服务只管理自己启动的实例。在桌面「运行总览 → 后台实例」可启动常驻实例、连接文本对话、复制 API 地址、启停网关或停止指定实例。桌面原有服务保持独立，启动后台实例时单独选择上下文。遇到冲突时请先确认另一端的任务。不要移动正在使用的工作目录。
 - 网关默认关闭，只提供已启动实例的文本推理，不下载或自动唤醒模型。仅在可信本机使用，不要将端口转发到公网。
 - [后续阶段](../development/roadmap.md)包含图像、OCR、TUI、离线导出、Studiofile 和扩展工具。

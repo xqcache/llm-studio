@@ -8,8 +8,10 @@
 namespace Data {
 namespace {
 bool externalHome = false;
+bool modelIsleHome = false;
 bool fallbackHome = false;
 QSettings locations() {
+    // Preserve the stored workspace pointer across the ModelIsle rename.
     return QSettings(QSettings::IniFormat, QSettings::UserScope, "Local", "LLM Studio");
 }
 }
@@ -17,19 +19,38 @@ QString defaultHome() { return QDir::homePath() + "/LLM"; }
 QString savedHome() { return locations().value("workspace/root").toString(); }
 bool homeOverridden() { return externalHome; }
 
-// Resolve once before the first lock. Detached helpers inherit this exact root,
-// even if the user has already selected a different folder for the next launch.
+QStringList workspaceDirectories() {
+    return {"models","engines","runtimes","data","run/logs","cache/downloads",
+            "cache/metadata","config/profiles","run/studio-windows"};
+}
+QString homeSource() {
+    if (externalHome) return modelIsleHome ? "MODELISLE_HOME" : "LLM_STUDIO_HOME";
+    if (fallbackHome) return "fallback";
+    if (!savedHome().isEmpty()) return "preferences";
+    return home()==defaultHome() ? "default" : "portable";
+}
+
 bool modelProxy(const Map &prefs, const QVariant &overrideValue) {
     if (!overrideValue.isValid() && fallbackHome) return false;
     const auto value = overrideValue.isValid() ? overrideValue : prefs.value("modelDownloadProxy",true);
     return value.typeId() == QMetaType::Bool && value.toBool();
 }
 
+// Resolve once before locking. Child processes inherit the same absolute path.
 bool initializeHome(bool requireSaved) {
-    QString root = qEnvironmentVariable("LLM_STUDIO_HOME");
+    QString root = qEnvironmentVariable("MODELISLE_HOME");
+    modelIsleHome = !root.isEmpty();
+    if (!modelIsleHome) root = qEnvironmentVariable("LLM_STUDIO_HOME");
     fallbackHome = false;
     externalHome = !root.isEmpty();
-    if (!externalHome) {
+    if (externalHome) {
+        root = QDir::cleanPath(QDir::fromNativeSeparators(root));
+        // A relative path would resolve differently in a shortcut and a terminal.
+        if (!QFileInfo(root).isAbsolute() || QDir(root).isRoot() ||
+            QFileInfo(root)==QFileInfo(QDir::homePath())) return false;
+        const QFileInfo target(root);
+        if ((target.exists() || target.isSymLink()) && (!target.isDir() || !target.isWritable())) return false;
+    } else {
         root = savedHome();
         if (root.isEmpty()) root = home();
         else if (root != defaultHome() && (!QFileInfo(root).isDir() || !QFileInfo(root).isWritable())) {
@@ -40,9 +61,10 @@ bool initializeHome(bool requireSaved) {
     }
     root = QDir::cleanPath(QDir(root).absolutePath());
 #ifdef Q_OS_WIN
-    return _wputenv_s(L"LLM_STUDIO_HOME",qUtf16Printable(root)) == 0;
+    return _wputenv_s(L"MODELISLE_HOME",qUtf16Printable(root)) == 0 &&
+           _wputenv_s(L"LLM_STUDIO_HOME",qUtf16Printable(root)) == 0;
 #else
-    return qputenv("LLM_STUDIO_HOME",root.toUtf8());
+    return qputenv("MODELISLE_HOME",root.toUtf8()) && qputenv("LLM_STUDIO_HOME",root.toUtf8());
 #endif
 }
 

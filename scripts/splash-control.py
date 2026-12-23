@@ -383,13 +383,13 @@ def spawn():
     # An older app without a meter must still be able to serve.
     # The running app and its helper must use the same storage format.
     meter = (Path(sys.argv[2]) if len(sys.argv) == 3 and sys.argv[1] in ("start", "launch")
-             else Path("/Applications/LLM Studio.app/Contents/MacOS/llm-energy"))
+             else Path("/Applications/ModelIsle.app/Contents/MacOS/llm-energy"))
     if meter.is_file():
         key = f"splash-{child.pid}-{born[1]}-{born[2]}"
         try:
             subprocess.Popen([str(meter), "splash", key], cwd=BASE, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             env=dict(os.environ, LLM_STUDIO_HOME=str(BASE)), start_new_session=True)
+                             env=dict(os.environ, MODELISLE_HOME=str(BASE)), start_new_session=True)
         except OSError as exc:
             print(f"Energy sampling unavailable: {exc}", file=sys.stderr)
     return child.pid, born

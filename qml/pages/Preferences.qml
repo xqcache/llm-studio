@@ -45,7 +45,7 @@ ColumnLayout {
                 }
                 Btn {
                     objectName: "selectWorkspace"
-                    text: studio.homeOverridden ? "环境变量指定" : "更改目录"
+                    text: studio.homeOverridden ? studio.homeSource : "更改目录"
                     glyph: "folder"
                     enabled: !studio.homeOverridden
                     onClicked: picker.open()
@@ -103,7 +103,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
                     Layout.minimumWidth: 0
-                    text: studio.nextHome !== studio.base ? "下次启动使用 " + studio.nextHome : "模型保存在工作目录的 models 下，缓存可单独设置。"
+                    text: studio.nextHome !== studio.base ? "下次启动使用 " + studio.nextHome : "模型、工具及运行依赖分别存放在 models、engines 和 runtimes 中。"
                     font.pixelSize: 12
                     color: win.colors.muted
                 }

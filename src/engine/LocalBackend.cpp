@@ -444,7 +444,7 @@ int LocalBackend::supervise(const QString &id) {
         const auto fail = [&](const QString &reason) {
             QFile out(backend.log());
             if (out.open(QIODevice::WriteOnly | QIODevice::Append))
-                out.write(("\nLLM Studio: " + reason + "\n").toUtf8());
+                out.write(("\nModelIsle: " + reason + "\n").toUtf8());
         };
         QFile(backend.log()).resize(0);
         QTcpServer port;

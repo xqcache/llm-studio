@@ -7,7 +7,12 @@ import "../components"
 ColumnLayout {
     id: chat
     objectName: "localChat"
-    readonly property var inference: studio.chat
+    readonly property var inference: studio.services.selection ? studio.services : studio.chat
+    onInferenceChanged: {
+        attachment = ""
+        preview = ""
+        if (response && inference) response.refresh()
+    }
     property bool markdown: true
     property url attachment: ""
     property url preview: ""
@@ -46,7 +51,7 @@ ColumnLayout {
     }
     Hint {
         Layout.fillWidth: true
-        text: inference.detail + "\n" + inference.capability + " · " + studio.visionStatus
+        text: inference.detail + "\n" + inference.capability + (studio.services.selection ? "" : " · " + studio.visionStatus)
     }
 
     Card {
@@ -176,9 +181,9 @@ ColumnLayout {
                             return
                         }
                         if (event.matches(StandardKey.Paste))
-                            event.accepted = inference.pasteImage()
+                            event.accepted = inference.images && inference.pasteImage()
                     }
-                    placeholderText: studio.current.family === "Xiaomi-OCR-0" ? "粘贴或添加图片后直接发送可识别为 Markdown，也可输入提取要求" : inference.images ? "输入消息或粘贴图片" : "输入消息"
+                    placeholderText: !studio.services.selection && studio.current.family === "Xiaomi-OCR-0" ? "粘贴或添加图片后直接发送可识别为 Markdown，也可输入提取要求" : inference.images ? "输入消息或粘贴图片" : "输入消息"
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                 }

@@ -9,9 +9,12 @@ target_link_libraries(llms PRIVATE studio-core Qt6::Sql)
 set_target_properties(llms PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_custom_command(TARGET llms POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:llms>"
-        "$<TARGET_FILE_DIR:llms>/llm-studio${CMAKE_EXECUTABLE_SUFFIX}" VERBATIM)
+        "$<TARGET_FILE_DIR:llms>/llm-studio${CMAKE_EXECUTABLE_SUFFIX}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:llms>"
+        "$<TARGET_FILE_DIR:llms>/modelisle${CMAKE_EXECUTABLE_SUFFIX}" VERBATIM)
 if(NOT STUDIO_BUILD_GUI)
     install(TARGETS llms RUNTIME DESTINATION bin)
+    install(PROGRAMS "$<TARGET_FILE_DIR:llms>/modelisle${CMAKE_EXECUTABLE_SUFFIX}" DESTINATION bin)
     install(PROGRAMS "$<TARGET_FILE_DIR:llms>/llm-studio${CMAKE_EXECUTABLE_SUFFIX}" DESTINATION bin)
 endif()
 if(BUILD_TESTING)
@@ -31,6 +34,15 @@ if(BUILD_TESTING)
         if(STUDIO_BUILD_DAEMON)
             add_executable(daemon_fixture ../../tests/daemon_fixture.cpp)
             target_link_libraries(daemon_fixture PRIVATE Qt6::Core Qt6::Network)
+            find_package(Qt6 QUIET COMPONENTS Gui)
+            if(TARGET Qt6::Gui)
+                add_executable(services_test ../../tests/services_test.cpp ../engine/DaemonSession.cpp
+                    ../engine/ChatSession.cpp ../core/History.cpp ../energy/Energy.cpp)
+                target_link_libraries(services_test PRIVATE studio-core Qt6::Sql Qt6::Gui)
+                set_target_properties(services_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+                add_test(NAME desktop_bridge COMMAND services_test "$<TARGET_FILE:daemon_fixture>")
+                set_tests_properties(desktop_bridge PROPERTIES TIMEOUT 45)
+            endif()
             add_test(NAME daemon_smoke COMMAND "${Python3_EXECUTABLE}" -IB
                 "${PROJECT_SOURCE_DIR}/tests/daemon_smoke.py" "$<TARGET_FILE:llms>" "$<TARGET_FILE:daemon_fixture>")
             set_tests_properties(daemon_smoke PROPERTIES TIMEOUT 60)

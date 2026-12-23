@@ -6,15 +6,15 @@ fixture=$2
 mkdir -p "$fixture/shots"
 /usr/bin/codesign --verify --deep --strict "$bundle/.."
 find "$bundle/Resources/qml" -name '*.dylib' -exec /usr/bin/codesign --verify --strict {} +
-export LLM_STUDIO_HOME="$fixture/home" LLM_STUDIO_SHOTS="$fixture/shots"
+export MODELISLE_HOME="$fixture/home" LLM_STUDIO_SHOTS="$fixture/shots"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export QT_PLUGIN_PATH="$bundle/PlugIns" QML_IMPORT_PATH="$bundle/Resources/qml"
 # A missing framework or incompatible architecture must fail before installation.
 rc=0
 "$bundle/MacOS/llm-energy" || rc=$?
 test "$rc" -eq 2
-"$bundle/MacOS/LLM Studio" > "$fixture/render.log" 2>&1 || { cat "$fixture/render.log"; exit 1; }
-test -s "$LLM_STUDIO_HOME/data/studio.db"
+"$bundle/MacOS/ModelIsle" > "$fixture/render.log" 2>&1 || { cat "$fixture/render.log"; exit 1; }
+test -s "$MODELISLE_HOME/data/studio.db"
 if grep -Ei 'Studio history:|QSQLITE driver not loaded|qrc:/qml/|QQmlApplicationEngine failed|Cannot load library|is not installed' "$fixture/render.log"; then
     exit 1
 fi

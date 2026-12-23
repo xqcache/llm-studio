@@ -8,6 +8,8 @@ using Map = QVariantMap;
 using List = QVariantList;
 QString home();
 QString defaultHome();
+QStringList workspaceDirectories();
+QString homeSource();
 QString savedHome();
 bool homeOverridden();
 bool initializeHome(bool requireSaved = false);

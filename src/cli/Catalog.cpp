@@ -34,7 +34,7 @@ QJsonDocument metadata(QUrl url, bool offline, const QString &route) {
     if (!DownloadRoute::apply(net,route)) fail(2,"Invalid proxy");
     QNetworkRequest req(url);
     req.setTransferTimeout(30000);
-    req.setRawHeader("User-Agent","LLM-Studio");
+    req.setRawHeader("User-Agent","ModelIsle");
     auto *reply = net.get(req);
     QEventLoop loop;
     QObject::connect(reply,&QNetworkReply::readyRead,&loop,[reply]{

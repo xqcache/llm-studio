@@ -39,8 +39,8 @@ jobs:
         shell: bash
         run: |
           set -eu
-          version=$(awk '/^project\(LLMStudio VERSION/ {print $3}' CMakeLists.txt)
-          echo "PACKAGE=LLM-Studio-$version-${{ matrix.label }}-Portable" >> "$GITHUB_ENV"
+          version=$(awk '/^project\(ModelIsle VERSION/ {print $3}' CMakeLists.txt)
+          echo "PACKAGE=ModelIsle-$version-${{ matrix.label }}-Portable" >> "$GITHUB_ENV"
           mkdir -p portable/licenses
           for license in LGPL-3.0-only GPL-3.0-only; do
             curl -fsSL --retry 3 "https://raw.githubusercontent.com/qt/qtbase/v6.8.3/LICENSES/$license.txt" -o "portable/licenses/$license.txt"
@@ -57,7 +57,7 @@ jobs:
           cmake --build build --target studio --parallel 3
           cmake --install build --prefix "$PWD/portable"
           unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH
-          sh scripts/smoke.sh "$PWD/portable/LLM Studio.app" "$RUNNER_TEMP/smoke"
+          sh scripts/smoke.sh "$PWD/portable/ModelIsle.app" "$RUNNER_TEMP/smoke"
           ditto -c -k --keepParent portable "$PACKAGE.zip"
       - name: Build and verify Windows portable app
         if: runner.os == 'Windows'
@@ -68,7 +68,7 @@ jobs:
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=OFF
           cmake --build build --config Release --target studio --parallel 4
           cmake --install build --config Release --prefix "$PWD/portable"
-          $exe = "$PWD/portable/LLM Studio.exe"
+          $exe = "$PWD/portable/ModelIsle.exe"
           windeployqt --release --qmldir qml --no-translations --no-compiler-runtime $exe
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
@@ -83,13 +83,13 @@ jobs:
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:QT_QPA_PLATFORM = 'offscreen'
           $env:QT_QUICK_BACKEND = 'software'
-          $env:LLM_STUDIO_HOME = "$env:RUNNER_TEMP/home"
+          $env:MODELISLE_HOME = "$env:RUNNER_TEMP/home"
           $env:LLM_STUDIO_SHOTS = "$env:RUNNER_TEMP/shots"
           New-Item -ItemType Directory $env:LLM_STUDIO_SHOTS | Out-Null
           $env:QT_FORCE_STDERR_LOGGING = '1'
           $process = Start-Process $exe -Wait -PassThru -RedirectStandardError "$env:RUNNER_TEMP/portable.log"
           Get-Content "$env:RUNNER_TEMP/portable.log"
-          if ($process.ExitCode -ne 0 -or (Get-ChildItem "$env:LLM_STUDIO_SHOTS/*.png").Count -ne 11 -or !(Test-Path "$env:LLM_STUDIO_HOME/data/studio.db")) { throw "Portable startup failed ($($process.ExitCode))" }
+          if ($process.ExitCode -ne 0 -or (Get-ChildItem "$env:LLM_STUDIO_SHOTS/*.png").Count -ne 11 -or !(Test-Path "$env:MODELISLE_HOME/data/studio.db")) { throw "Portable startup failed ($($process.ExitCode))" }
           Compress-Archive -Path portable -DestinationPath "$env:PACKAGE.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -114,10 +114,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(awk '/^project\(LLMStudio VERSION/ {print $3}' CMakeLists.txt)
+          version=$(awk '/^project\(ModelIsle VERSION/ {print $3}' CMakeLists.txt)
           cd dist
-          test -s "LLM-Studio-$version-macOS-arm64-Portable.zip"
-          test -s "LLM-Studio-$version-Windows-x64-Portable.zip"
+          test -s "ModelIsle-$version-macOS-arm64-Portable.zip"
+          test -s "ModelIsle-$version-Windows-x64-Portable.zip"
           for file in *.zip; do unzip -tq "$file"; done
           sha256sum *.zip > SHA256SUMS.txt
-          gh release create "v$version" --target "$GITHUB_SHA" --title "LLM Studio $version" --notes-file "../docs/releases/$version.md" *.zip SHA256SUMS.txt
+          gh release create "v$version" --target "$GITHUB_SHA" --title "ModelIsle $version" --notes-file "../docs/releases/$version.md" *.zip SHA256SUMS.txt

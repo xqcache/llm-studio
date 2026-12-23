@@ -24,7 +24,7 @@ def call(*args, code=0, stdin=""):
 
 with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp:
     root = Path(tmp)
-    env = dict(os.environ, LLM_STUDIO_HOME=str(root))
+    env = dict(os.environ, MODELISLE_HOME=str(root), LLM_STUDIO_HOME=str(root / "unused"))
     assert not call("daemon", "status")["running"]
     try:
         pid = call("daemon", "start")["pid"]

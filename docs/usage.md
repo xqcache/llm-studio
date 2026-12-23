@@ -1,4 +1,4 @@
-# LLM Studio 使用指南
+# ModelIsle 使用指南
 
 [返回首页](../README.md) · [图片生成](images.md) · [下载模型](#download-models) · [工作台](#工作台) · [Windows](#windows-使用) · [macOS](#macos-日常使用) · [能耗统计](#能耗统计)
 
@@ -119,13 +119,13 @@ llama.cpp 不加载这套组件，Windows 引擎的推测解码设置独立管�
 - **同时迁移** 需要空文件夹。应用复制模型、推理工具、配置、缓存、历史数据库、日志和备份，校验文件及数据库后保存新路径。原目录内的模型和缓存路径随之更新，独立指定在目录外的文件保持原位。请预留足够空间。
 - **迁移成功后** 再选择保留旧目录或把已迁移的原数据移到废纸篓。不会清理源码、应用和其他未迁移的文件。完成选择后应用退出，重新打开即使用新目录。外置盘不可用时会提示并临时使用默认目录。
 
-工作目录选择独立保存在用户设置中。环境变量 `LLM_STUDIO_HOME` 优先级最高，指定后界面不再更改工作目录。Windows 未手动选择时仍会识别应用上级已有的旧工作目录。
+工作目录选择独立保存在用户设置中。环境变量 `MODELISLE_HOME` 优先级最高，其次兼容 `LLM_STUDIO_HOME`。指定后界面显示变量名并锁定目录，不会迁移或清空已有文件。路径应为独立目录的绝对路径。桌面程序和命令行需要继承相同变量，具体见[工作空间配置](cli/configuration.md)。Windows 未手动选择时仍会识别应用上级已有的旧工作目录。
 
 两个平台编译工作台都需要同一 Qt 6 套件中的 Qt PDF 和 Qt Image Formats。Windows 发布时请检查 Qt6Pdf.dll、imageformats 下的 JPEG、TIFF、WebP 插件以及 SQLite 驱动。文档导出无需 Office。
 
 ## Windows 使用
 
-运行发布包中的 `LLM Studio.exe`，默认打开「运行总览」。启动时只查询服务状态。左下角每 1.5 秒刷新 Windows 可用内存和 NVIDIA GPU 0 的空闲显存。NVML 不可用时显存显示为「—」。
+运行发布包中的 `ModelIsle.exe`，默认打开「运行总览」。启动时只查询服务状态。左下角每 1.5 秒刷新 Windows 可用内存和 NVIDIA GPU 0 的空闲显存。NVML 不可用时显存显示为「—」。
 
 - 「推理工具」右上角点击「安装推理工具」，选择工具和版本，核对 GitHub 发布包并确认安装。需要 PATH 中有 Python 3.10+。安装到 `engines` 下，校验每个包的 SHA-256，保留上一版到 `run/backups/<工具 ID>`。可从卡片回退，不覆盖未由 Studio 安装的目录。服务运行期间仍可安装、更新或回退其他工具。更新或回退正在使用的工具前，请先停止该服务。
 - [Atomic Engine](https://github.com/AtomicBot-ai/atomic-engine/releases) 可选 r5 或最新 Windows CUDA 13 版，同时下载 [Strata Control 0.1.80](https://github.com/Niko1221/Strata/releases/tag/v0.2.31) 作为 HTTP 桥接。[r5 对 Qwen4 的说明](https://github.com/AtomicBot-ai/atomic-engine/blob/atomic-v0.1.66-r5/README.md#L237) 标明只支持文本。保留图片配置时会阻止这条路径启动。要运行纯文本，请显式关闭该模型的「配置图片输入」。不自动更改上下文。
@@ -154,7 +154,7 @@ llama.cpp 不加载这套组件，Windows 引擎的推测解码设置独立管�
 
 「安装推理工具」提供 Splash 和 llama.cpp 的 ARM64 安装包。GitHub API 限流时，Studio 自动从官方发布页读取文件清单和 SHA-256。若 llama.cpp 稳定版通过 `nightly-tag.txt` 指定构建，Studio 会先校验该文件，再查找对应的 ARM64 包。优先使用 Splash 自带 Python，否则使用 /usr/bin/python3，解压需支持 tarfile 的 data 过滤器。Splash 安装到工作目录的 `engines/splash/`，llama.cpp 安装到 `engines/llama.cpp/`。llama.cpp 使用 Metal，GPU 卸载层数为 0 时使用 CPU。默认端口 9931。配置保存在 config/profiles/llama/，原有 Splash 配置路径不变。只有由管理器登记的 llama.cpp 目录允许更新。
 
-打开 `LLM Studio.app`。应用启动时只读取现有服务状态，点击「启动服务」后才会加载模型。关闭窗口会保留已运行的推理服务，停止推理请使用「停止」。
+打开 `ModelIsle.app`。应用启动时只读取现有服务状态，点击「启动服务」后才会加载模型。关闭窗口会保留已运行的推理服务，停止推理请使用「停止」。
 
 - 「运行总览」的 Splash 常用参数保留 KV 热缓存，支持自动、384、512、768、1024 和 1536 MiB。未选择模型或模型不支持时显示原因并禁用选择器。
 - 「运行总览」可以切换模型、设置常用参数，并查看生成速度、首字延迟、内存和缓存。服务未启动时指标留空。上下文占用由活动 KV 页估算。
@@ -186,7 +186,7 @@ Splash 适配器使用本机日志中的 Done 和 Cancelled 行，按请求结�
 
 ## 本机历史数据库
 
-两个平台都使用工作目录的 data/studio.db。更改 LLM_STUDIO_HOME 会切换数据目录。Qt 需要 Sql 模块和 QSQLITE 驱动，Windows 发布包需包含 sqldrivers/qsqlite.dll，Splash 日志采集需要 Python sqlite3。配置、模型清单和空闲功率校准继续使用 JSON。
+两个平台都使用工作目录的 data/studio.db。更改 MODELISLE_HOME 会切换数据目录。Qt 需要 Sql 模块和 QSQLITE 驱动，Windows 发布包需包含 sqldrivers/qsqlite.dll，Splash 日志采集需要 Python sqlite3。配置、模型清单和空闲功率校准继续使用 JSON。
 
 首次读取每个引擎时自动导入旧 run/usage 和 run/energy 统计文件，按文件提交并保留原件，重复启动不会重复累加。升级前请正常停止旧版服务，避免新旧采集器同时写入。独立启动脚本需要配套新版 Splash 控制器，应用内启动使用随应用打包的版本。
 
@@ -218,7 +218,7 @@ macOS 应用内的 `llm-energy` 随受管服务运行，无需管理员权限。
 
 ## 网络与代理
 
-新工作目录的模型下载默认直连，已有的明确选择继续生效。在「下载管理」或模型版本选择窗口关闭「使用系统代理」后，语言模型、图片模型和配套组件的下载请求直接连接目标站点。切换时，正在下载的文件会重新连接并尝试续传，已暂停的任务保持暂停。此设置自动保存，不影响模型搜索和推理工具安装、更新。访问本机推理服务始终直连。系统级 VPN 或 TUN 仍可影响实际网络路由。
+模型、图片组件和推理工具下载可按次选择「系统默认」「直连」「指定代理」。新工作空间默认使用系统代理。模型仍尊重在下载管理里明确保存的直连偏好，工具独立使用系统设置。指定代理支持 http://主机:端口 和 socks5://主机:端口，不接受账户和密码。本机服务始终直连。系统级 VPN 或 TUN 仍可影响实际网络路由。
 
 ## 本机目录
 
@@ -228,8 +228,8 @@ Studio 安装的推理工具统一放在工作目录的 `engines/`，下载的�
 
 | 路径 | 内容 |
 | --- | --- |
-| `~/LLM/llm-studio` | 源码和 `docs/prototype` 中的原始设计稿 |
-| `/Applications/LLM Studio.app` | macOS Release 默认安装位置 |
+| `~/LLM/modelisle` | 源码和 `docs/prototype` 中的原始设计稿 |
+| `/Applications/ModelIsle.app` | macOS Release 默认安装位置 |
 | `~/LLM/engines/splash` | 引擎、自带 Python 和控制脚本 |
 | `~/LLM/models/<作者>/<仓库>/` | 模型权重、分片和视觉投影 |
 | `~/LLM/engines/llama.cpp` | macOS 和 Windows 的 llama.cpp |

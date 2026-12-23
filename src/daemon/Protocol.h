@@ -12,6 +12,13 @@ inline QString endpoint() {
     return Data::path("run/llms.sock");
 #endif
 }
+inline QString archiveKey(const Data::Map &info) {
+    auto key = info.value("modelId").toString();
+#ifdef Q_OS_WIN
+    key = info.value("engine").toString() + "-" + key;
+#endif
+    return key + "/" + info.value("model").toString();
+}
 inline QByteArray frame(Data::Map message) {
     message["protocol"] = version;
     return QJsonDocument::fromVariant(message).toJson(QJsonDocument::Compact) + '\n';

@@ -158,7 +158,7 @@ def unpack(archive, target):
 def validate(directory, tool):
     marker = directory / "studio-release.json"
     if directory.is_symlink() or directory.resolve() != directory.absolute() or not marker.is_file():
-        raise ValueError(f"目录不属于 LLM Studio，已保留 {directory}")
+        raise ValueError(f"目录不属于 ModelIsle，已保留 {directory}")
     meta = json.loads(marker.read_text("utf-8"))
     if meta["tool"] != tool or not (directory / WORKERS[tool]).is_file():
         raise ValueError("工具目录不完整，已停止切换")

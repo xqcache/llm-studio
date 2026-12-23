@@ -1,8 +1,10 @@
-# LLM Studio
+# ModelIsle
+
+原名 LLM Studio。当前开发版使用新名称，已发布的 0.2.0 安装包和部分截图仍显示原名。旧工作目录、历史记录和命令继续可用。
 
 在 macOS 和 Windows 上下载、运行和管理本地语言模型与生图模型。在同一个工作台里对话、识别文档和生成图片，或通过兼容 OpenAI 的 API 接入其他应用。
 
-**[下载便携版](https://github.com/xqcache/llm-studio/releases/latest)** · [使用指南](docs/usage.md) · [编译与部署](#build) · [致谢](#credits)
+**[下载便携版](https://github.com/xqcache/modelisle/releases/latest)** · [使用指南](docs/usage.md) · [编译与部署](#build) · [致谢](#credits)
 
 ## 命令行开发版
 
@@ -39,12 +41,12 @@
 
 | 平台 | 可选推理工具 | 启动方式 |
 | --- | --- | --- |
-| macOS 14.4 及以上 · Apple Silicon | Splash、llama.cpp、stable-diffusion.cpp、MFLUX | 解压后打开 `LLM Studio.app` |
-| Windows x64 | Atomic Engine、Strata、llama.cpp、stable-diffusion.cpp | 完整解压后运行 `LLM Studio.exe` |
+| macOS 14.4 及以上 · Apple Silicon | Splash、llama.cpp、stable-diffusion.cpp、MFLUX | 解压后打开 `ModelIsle.app` |
+| Windows x64 | Atomic Engine、Strata、llama.cpp、stable-diffusion.cpp | 完整解压后运行 `ModelIsle.exe` |
 
 便携包已包含 Qt 运行库。引擎和模型需另行下载，具体硬件和系统要求以所选引擎为准。安装推理工具时，Windows 需在 PATH 中提供 Python 3.10+，macOS 需使用支持 `tarfile` 的 `data` 过滤器的 Python 3。
 
-Windows 上，推理工具的版本检查和安装包下载遵循系统代理与例外规则。模型下载的「使用系统代理」开关只控制模型文件。若提示代理连接失败，请检查 Windows 的代理设置和本地代理是否正在运行。
+模型和工具下载可按次选择系统默认、直连、HTTP 或 SOCKS5 代理。新工作空间默认遵循系统代理与例外规则。若提示代理连接失败，请检查 Windows 的代理设置和本地代理是否正在运行。
 
 Windows 整机功率优先读取系统能源计量接口（EMI）。如果已运行 HWiNFO 并启用传感器共享内存，也可读取明确标为整机功率的瓦数。笔记本未接电时还可使用电池放电功率。接电时若硬件不提供整机数据，应用会说明原因，有显卡读数时显示「仅 GPU」，不据此计算整机电费。
 
@@ -52,7 +54,7 @@ Windows 整机功率优先读取系统能源计量接口（EMI）。如果已运
 2. 在「发现模型」浏览语言模型和图片生成模型的精选推荐与热门榜单，或输入模型名、`作者/仓库` 自由搜索，选择版本并下载。需要看图或识别文档时，请一并选择匹配的视觉投影。
 3. 语言模型在「运行总览」启动服务后即可使用。生图模型可直接在「工作台」生成图片。模型更新和补齐组件请到「发现模型 → 更新与组件」，引擎安装和更新在「推理工具」完成。
 
-默认工作目录为 `~/LLM`，可在「偏好设置」中更改。对话历史保存在本机，文档识别结果请在退出前导出。更多设置见[使用指南](docs/usage.md)。
+默认工作目录为 `~/LLM`。可在偏好设置中更改，或设置 `MODELISLE_HOME` 指向独立的绝对路径。对话历史保存在本机，文档识别结果请在退出前导出。更多设置见[使用指南](docs/usage.md)。
 
 <a id="build"></a>
 
@@ -61,8 +63,8 @@ Windows 整机功率优先读取系统能源计量接口（EMI）。如果已运
 准备 C++20 编译器、CMake 3.25+、Ninja 和 Qt 6 桌面开发套件。Qt 需包含 Quick、Quick Controls 2、Network、Concurrent、Sql、PDF 和图像格式插件，运行测试还需要 Qt Test。克隆仓库后，在源码根目录执行对应平台的命令。
 
 ```sh
-git clone https://github.com/xqcache/llm-studio.git
-cd llm-studio
+git clone https://github.com/xqcache/modelisle.git
+cd modelisle
 ```
 
 ### macOS · Apple Silicon
@@ -73,7 +75,7 @@ cd llm-studio
 cmake --workflow --preset macos-app
 ```
 
-产物为 `../build/release/LLM Studio.app`，已包含 Qt 框架、QML 模块、SQLite 驱动和能耗采集程序。此命令完成本机临时签名和验签，不会启动应用。Release 默认只将 `LLM Studio.app` 安装到系统的 `/Applications/`，依赖均在应用包内。请先退出目标位置的旧版应用，再执行下面的安装命令。
+产物为 `../build/release/ModelIsle.app`，已包含 Qt 框架、QML 模块、SQLite 驱动和能耗采集程序。此命令完成本机临时签名和验签，不会启动应用。Release 默认只将 `ModelIsle.app` 安装到系统的 `/Applications/`，依赖均在应用包内。请先退出目标位置的旧版应用，再执行下面的安装命令。
 
 ```sh
 cmake --install ../build/.cmake
@@ -111,7 +113,7 @@ python -I -B tests/test_windows_tools.py
 
 ```powershell
 cmake --install build/release --prefix "$PWD/portable"
-windeployqt --release --qmldir qml --no-translations --no-compiler-runtime "portable/LLM Studio.exe"
+windeployqt --release --qmldir qml --no-translations --no-compiler-runtime "portable/ModelIsle.exe"
 Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT\*.dll" portable
 ```
 

@@ -244,7 +244,7 @@ void Discovery::fetch(bool replace) {
     url.setQuery(query);
     QNetworkRequest req(url);
     req.setTransferTimeout(18000);
-    req.setRawHeader("User-Agent", "LLM-Studio");
+    req.setRawHeader("User-Agent", "ModelIsle");
     rank.error.clear();
     rank.pending = network.get(req);
     connect(rank.pending, &QNetworkReply::finished, this, [this, recent = latest, replace] {

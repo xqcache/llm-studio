@@ -12,6 +12,9 @@ const auto &mirror = Registry::modelEndpoint;
 QString filePath(const Map &f) { return f.value("path").toString(); }
 QString root() { return settings().value("models").toString(); }
 bool restricted(const QString &id) {
+    QLockFile active(path("run/model-"+digest(id)+".lock"));
+    active.setStaleLockTime(0);
+    if (QFileInfo::exists(path("run/model-"+digest(id)+".lock")) && !active.tryLock()) return true;
     for (const auto &tool : Registry::tools) {
         if (!QFileInfo::exists(path(tool.record())))
             continue;
@@ -501,7 +504,7 @@ void Library::remove(QString id) {
     if (prefs["active"] == id)
         prefs["active"] = next.isEmpty() ? QString() : idOf(next.first().toMap());
     // Stage renames next to the originals, then move the batch to Finder Trash.
-    const QString bin = root() + "/.LLMStudio-" + QUuid::createUuid().toString(QUuid::Id128);
+    const QString bin = root() + "/.ModelIsle-" + QUuid::createUuid().toString(QUuid::Id128);
     if (!QDir().mkdir(bin)) {
         emit message("无法创建删除暂存目录");
         return;

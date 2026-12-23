@@ -8,24 +8,21 @@
 #endif
 
 namespace Cli {
-static QStringList directories() {
-    return {"models", "engines", "data", "run/logs", "cache/downloads", "cache/metadata",
-            "config/profiles", "run/studio-windows"};
-}
-
 static void doctor(bool fix) {
     QStringList missing;
-    for (const auto &sub : directories()) {
+    for (const auto &sub : workspaceDirectories()) {
         auto dir = path(sub);
         if (fix && !QDir().mkpath(dir)) fail(1, tr("Cannot create ", "无法创建 ") + dir);
         if (!QFileInfo(dir).isDir() || !QFileInfo(dir).isWritable()) missing << sub;
     }
     const auto device = Match::deviceFor({});
     Map report{{"version", STUDIO_VERSION}, {"platform", QSysInfo::productType()},
-               {"arch", QSysInfo::currentCpuArchitecture()}, {"home",home()}, {"ramGiB", device.ram},
+               {"arch", QSysInfo::currentCpuArchitecture()}, {"home",home()}, {"homeSource",homeSource()},
+               {"models",path("models")},{"engines",path("engines")},{"runtimes",path("runtimes")},
+               {"ramGiB", device.ram},
                {"unifiedMemory",device.unified}, {"missing",missing}, {"ready",missing.isEmpty()}};
-    QStringList lines{"LLM Studio " STUDIO_VERSION, QSysInfo::prettyProductName()+" · "+QSysInfo::currentCpuArchitecture(),
-                      "RAM  " + QString::number(device.ram, 'f', 1) + " GiB", "LLM  " + home()};
+    QStringList lines{"ModelIsle " STUDIO_VERSION, QSysInfo::prettyProductName()+" · "+QSysInfo::currentCpuArchitecture(),
+                      "RAM  " + QString::number(device.ram, 'f', 1) + " GiB", "LLM  " + home() + "  (" + homeSource() + ")"};
     lines << (missing.isEmpty() ? tr("Directories ready", "目录就绪") :
               tr("Missing or unwritable directories (doctor --fix): ", "缺少目录或无写权限 (doctor --fix)：") + missing.join(", "));
     print(report, lines.join('\n'));
@@ -90,7 +87,7 @@ static int execute(QStringList args) {
     chinese = QLocale::system().language() == QLocale::Chinese;
     const QString cmd = args.value(0);
     if (args.isEmpty() || cmd == "--help" || cmd == "help" || cmd == "-h") {
-        QString help = "llms " STUDIO_VERSION "\n" + tr("Usage", "用法") + ": llms <command> [--json]\n"
+        QString help = "ModelIsle CLI " STUDIO_VERSION "\n" + tr("Usage", "用法") + ": llms <command> [--json]\n"
             "  version | doctor [--fix]\n  config list | get KEY | set KEY VALUE\n"
             "  list | inspect MODEL | engine list | engine check|install|update|rollback ID [--yes] [--direct|--proxy URL]\n"
             "  search TEXT [--author NAME] [--size 4B] | versions REPO | match REPO\n"
@@ -104,11 +101,11 @@ static int execute(QStringList args) {
         return 0;
     }
     if (args.size() == 1 && (cmd == "--version" || cmd == "version")) {
-        print({{"version",STUDIO_VERSION},{"protocol",1}}, "llms " STUDIO_VERSION);
+        print({{"version",STUDIO_VERSION},{"protocol",1}}, "ModelIsle CLI " STUDIO_VERSION);
         return 0;
     }
-    if (!initializeHome(true)) fail(1, tr("Workspace unavailable. Reconnect the drive or set LLM_STUDIO_HOME explicitly.",
-                                            "工作目录不可用，请重新连接磁盘或显式指定 LLM_STUDIO_HOME。"));
+    if (!initializeHome(true)) fail(1, tr("Workspace unavailable. Reconnect the drive or set MODELISLE_HOME to an absolute workspace directory.",
+                                            "工作目录不可用，请重新连接磁盘或将 MODELISLE_HOME 设为独立工作目录的绝对路径。"));
     const auto lang = read("config/settings.json").value("language").toString();
     if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));

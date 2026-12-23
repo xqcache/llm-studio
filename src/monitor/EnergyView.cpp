@@ -75,7 +75,7 @@ void Studio::refreshEnergy(const Map &record) {
     }
     if (!session.isEmpty() && !fresh &&
         !QFileInfo(QCoreApplication::applicationDirPath()+"/llm-energy").isExecutable()) {
-        notice = QStringLiteral("应用缺少推理能耗采集器，请使用完整的 LLM Studio.app");
+        notice = QStringLiteral("应用缺少推理能耗采集器，请使用完整的 ModelIsle.app");
     }
 #endif
     if (!changed && energy.value("notice")==notice && energy.value("sessionId") == session && energy.value("model") == key &&

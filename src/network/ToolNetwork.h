@@ -28,7 +28,7 @@ inline void configure(QNetworkAccessManager &manager) {
 }
 
 inline void prepare(QNetworkRequest &request) {
-    request.setRawHeader("User-Agent", "LLM-Studio");
+    request.setRawHeader("User-Agent", "ModelIsle");
 #ifdef Q_OS_WIN
     // Keep CONNECT tunnels compatible with proxies that mishandle HTTP/2.
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);

@@ -21,11 +21,28 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp) / "isolated 工作区"
     env = dict(os.environ, LLM_STUDIO_HOME=str(root))
     env.pop("DISPLAY", None)
+    env.pop("MODELISLE_HOME", None)
     assert cli("version") == cli("--version", binary=exe.with_name("llm-studio" + exe.suffix))
+    assert cli("version") == cli("--version", binary=exe.with_name("modelisle" + exe.suffix))
     assert cli("bad-command", code=2)["code"] == 2
-    assert not cli("doctor")["ready"]
+    env["LLM_STUDIO_HOME"] = "relative-root"
+    cli("doctor", code=1)
+    env["LLM_STUDIO_HOME"] = str(exe)
+    cli("doctor", code=1)
+    env["LLM_STUDIO_HOME"] = str(root)
+    report = cli("doctor")
+    assert not report["ready"] and report["homeSource"] == "LLM_STUDIO_HOME"
+    assert Path(report["home"]) == root
+    for name in ("models", "engines", "runtimes"):
+        assert Path(report[name]) == root / name
     assert not root.exists()
+    legacy = Path(tmp) / "unused"
+    env.update(MODELISLE_HOME=str(root), LLM_STUDIO_HOME=str(legacy))
+    assert cli("doctor")["homeSource"] == "MODELISLE_HOME"
+    assert Path(cli("config", "get", "home")["value"]) == root
     assert cli("doctor", "--fix")["ready"]
+    assert not legacy.exists()
+    assert all((root / name).is_dir() for name in ("models", "engines", "runtimes", "cache", "data"))
     assert cli("list")["items"] == []
     cli("engine", "check", "unsupported", code=4)
     cli("run", "not-installed", "--offline", "hello", code=4)

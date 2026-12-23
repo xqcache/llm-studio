@@ -118,6 +118,7 @@ class Checks : public QObject {
         QVERIFY(write("models/new-file",{{"new",1}}));
         QVERIFY(!job.trashOriginals().isEmpty());
         QVERIFY(QFileInfo::exists(path("models/new-file")));
+        qunsetenv("MODELISLE_HOME");
         qunsetenv("LLM_STUDIO_HOME");
         QVERIFY(initializeHome());
         QCOMPARE(home(),QDir(target).canonicalPath());
