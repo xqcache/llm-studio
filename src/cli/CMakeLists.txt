@@ -24,6 +24,10 @@ if(BUILD_TESTING)
         add_test(NAME cli_smoke COMMAND "${Python3_EXECUTABLE}" -IB
             "${PROJECT_SOURCE_DIR}/tests/cli_smoke.py" "$<TARGET_FILE:llms>")
         set_tests_properties(cli_smoke PROPERTIES TIMEOUT 45)
+        if(UNIX)
+            add_test(NAME engine_install COMMAND "${Python3_EXECUTABLE}" -IB
+                "${PROJECT_SOURCE_DIR}/tests/engine_install.py")
+        endif()
         if(STUDIO_BUILD_DAEMON)
             add_test(NAME daemon_smoke COMMAND "${Python3_EXECUTABLE}" -IB
                 "${PROJECT_SOURCE_DIR}/tests/daemon_smoke.py" "$<TARGET_FILE:llms>")

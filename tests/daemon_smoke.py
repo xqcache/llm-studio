@@ -36,16 +36,16 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
             call("gateway", "start", "--port", port, code=3)
 
         def api(method, path, payload=None, status=200, **headers):
-            http = http.client.HTTPConnection("127.0.0.1", int(port), timeout=6)
+            connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=6)
             try:
-                http.request(method, path, json.dumps(payload) if payload else None,
+                connection.request(method, path, json.dumps(payload) if payload else None,
                              {"Content-Type": "application/json", **headers})
-                resp = http.getresponse()
+                resp = connection.getresponse()
                 data = resp.read()
                 assert resp.status == status, (resp.status, data)
                 return data
             finally:
-                http.close()
+                connection.close()
 
         assert call("gateway", "start", "--port", port)["running"]
         assert json.loads(api("GET", "/health"))["status"] == "ok"
@@ -70,7 +70,16 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         metadata = {"id": repo, "sha": rev, "siblings": blobs}
         url = "https://hf-mirror.com/api/models/" + repo + "?blobs=true"
         cache = root / "cache/metadata" / ("cli-" + hashlib.sha256(url.encode()).hexdigest() + ".json")
+        # Quantization alone must not silently pick an edition.
+        duplicate = dict(blobs[0], rfilename="second.Q4_K_M.gguf")
+        cache.write_text(json.dumps(dict(metadata, siblings=blobs + [duplicate])))
+        assert len(call("versions", repo, "--offline")["items"]) == 2
+        call("pull", repo, "--quant", "Q4_K_M", "--offline", "--dry-run", code=3)
         cache.write_text(json.dumps(metadata))
+        plan = call("run", repo, "--dry-run", "--direct")
+        assert plan["downloadModel"] and not plan["proxy"] and plan["revision"] == rev
+        assert plan["files"][0]["sha256"] == hashlib.sha256(data).hexdigest()
+        assert not call("downloads")["items"]
         rows = call("versions", repo, "--offline")["items"]
         assert len(rows) == 1
         identifier = rows[0]["id"]
@@ -85,6 +94,12 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         call("pull", repo, "--direct", code=5)
         download = f"https://hf-mirror.com/{repo}/resolve/{rev}/{filename}"
         part = root / "cache/downloads" / (hashlib.sha256(download.encode()).hexdigest() + ".part")
+        part.write_bytes(b"0" * len(data))
+        call("pull", repo, "--direct", "--yes", code=1)
+        assert not part.exists()
+        assert not call("list")["items"]
+        assert call("download", "status", identifier)["phase"] == "失败"
+        call("download", "cancel", identifier)
         part.write_bytes(data)
         assert call("pull", repo, "--direct", "--yes")["phase"] == "completed"
         assert (root / "models" / repo / filename).read_bytes() == data

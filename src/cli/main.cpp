@@ -99,7 +99,7 @@ static int execute(QStringList args) {
             "  gateway start [--port PORT] | gateway status | gateway stop\n"
             "  chat list | chat show ID\n"
             "  daemon start|status|stop|restart | ps | status | stop ID | logs ID\n"
-            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT] [--ctx 4K] [--offline|--direct|--proxy] [--yes] [--temporary]";
+            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT] [--ctx 4K] [--offline|--direct|--proxy] [--dry-run|--yes] [--temporary]";
         print({{"help",help}},help);
         return 0;
     }

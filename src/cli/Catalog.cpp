@@ -216,9 +216,11 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
     const bool offline = options.contains("--offline");
     const bool yes = options.removeAll("--yes");
     const bool pipe = options.removeAll("--non-interactive");
+    const bool dry = options.removeAll("--dry-run");
     const bool direct = options.contains("--direct") ||
         (!options.contains("--proxy") && !modelProxy(readConfig("config/settings.json")));
     const bool file = QFileInfo(input).isFile();
+    if (file && !input.endsWith(".gguf",Qt::CaseInsensitive)) fail(2,"Expected a GGUF file");
     if (!file && (input.endsWith(".gguf",Qt::CaseInsensitive) || QDir::isAbsolutePath(input) || input.startsWith('.')))
         fail(4,"Missing local file");
     QString model = input;
@@ -271,7 +273,15 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
 #endif
     const bool install = !QFileInfo(program).isExecutable() && QStandardPaths::findExecutable("llama-server").isEmpty();
     const bool pull = !deploy.model.isEmpty() && !deploy.installed;
-    const auto plan = deploy.plan+"\n"+engine+" · context "+QString::number(context)+"\n";
+    auto plan = (deploy.plan.isEmpty() ? model : deploy.plan)+"\n"+engine+" · context "+QString::number(context)+"\n";
+    if (dry) {
+        const auto source = Registry::find(engine)->release;
+        if (install) plan += tr("Requires engine installation: ","需要安装引擎：")+source;
+        print({{"model",model},{"engine",engine},{"context",context},{"installEngine",install},
+               {"engineSource",source},{"downloadModel",pull},{"files",deploy.model.value("files",List{})},
+               {"revision",deploy.model.value("revision")},{"proxy",deploy.proxy}},plan.trimmed());
+        return model;
+    }
     if (install) {
         if (offline) fail(4,"No local engine in offline mode");
         auto args = QStringList{"install",engine};

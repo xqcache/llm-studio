@@ -244,7 +244,7 @@ int service(QStringList args) {
     QString ctx = option(args,"--ctx","4096").toUpper();
     QStringList flags;
     if (run) {
-        for (const auto flag : {"--yes","--direct","--proxy","--offline"})
+        for (const auto flag : {"--yes","--direct","--proxy","--offline","--dry-run"})
             if (args.removeAll(flag)) flags << flag;
         if (flags.contains("--direct") && flags.contains("--proxy")) fail(2,"Conflicting routes");
         if (args.contains("--quant")) flags << "--quant" << option(args,"--quant");
@@ -262,12 +262,13 @@ int service(QStringList args) {
     auto model = args.takeFirst();
     if (run && args.size()==1 && prompt.isNull() && !args.first().startsWith('-')) prompt = args.takeFirst();
     if (!args.isEmpty()) fail(2,"Unexpected arguments");
-    if (run && json && prompt.isEmpty() && terminal()) fail(2,"Provide --prompt with --json");
-    if (tokens < 512 || port.toInt() > 65535) fail(2,"Invalid port or context");
+    if (run && json && prompt.isEmpty() && terminal() && !flags.contains("--dry-run")) fail(2,"Provide --prompt with --json");
+    if (tokens < 512 || (port.toInt() && port.toInt()<1024) || port.toInt() > 65535) fail(2,"Invalid port or context");
     if (run) {
         if (!terminal() && !flags.contains("--yes")) flags << "--non-interactive";
         int context = autoContext ? 0 : int(tokens);
         model = prepareRun(model,engine,flags,context);
+        if (flags.contains("--dry-run")) return 0;
         tokens = context;
     }
     start(true);
