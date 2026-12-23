@@ -19,6 +19,7 @@ const Entry commands[] = {
     {"pull", "REPO", "Download a model", "下载模型"},
     {"list", "", "List local models and author IDs", "列出本地模型和作者 ID"},
     {"inspect", "MODEL", "Show local model details", "查看本地模型详情"},
+    {"alias", "COMMAND", "Set or reset a local CLI alias", "设置或恢复本地模型别名"},
     {"rm", "MODEL", "Remove a local model, keeping shared files", "移除本地模型，保留共享文件"},
     {"", "", "Inference and chat", "推理与对话"},
     {"run", "MODEL [PROMPT]", "Chat or send a single prompt", "开始对话或单次提问"},
@@ -26,7 +27,7 @@ const Entry commands[] = {
     {"ps", "", "List background instances", "列出后台实例"},
     {"logs", "ID", "Show recent instance logs", "查看实例的近期日志"},
     {"stop", "ID", "Stop a background instance", "停止后台实例"},
-    {"chat", "COMMAND", "Browse local chat history", "查看本机对话历史"},
+    {"chat", "COMMAND", "Manage local chat history", "管理本机对话历史"},
     {"", "", "Downloads and tools", "下载与工具"},
     {"downloads", "", "List download tasks", "列出下载任务"},
     {"download", "COMMAND", "Control a download task", "管理单个下载任务"},
@@ -42,6 +43,8 @@ const Entry commands[] = {
 };
 
 const Entry actions[] = {
+    {"alias set", "ID NAME", "Assign a custom alias", "指定自定义别名"},
+    {"alias reset", "ID", "Restore the automatic alias", "恢复自动别名"},
     {"engine list", "", "List available engines and local versions", "列出支持的工具和本地版本"},
     {"engine check", "ID", "Check for updates", "检查工具更新"},
     {"engine install", "ID", "Install an inference engine", "安装推理工具"},
@@ -57,6 +60,8 @@ const Entry actions[] = {
     {"config set", "KEY VALUE", "Save a setting", "保存设置"},
     {"chat list", "", "List recent conversations", "列出最近的对话"},
     {"chat show", "ID", "Show a conversation", "查看对话内容"},
+    {"chat rm", "ID", "Delete one saved conversation", "删除指定会话和消息"},
+    {"chat clear", "", "Delete all saved chats in this workspace", "清空本工作空间的全部会话"},
     {"daemon start", "", "Start the background service", "启动后台服务"},
     {"daemon status", "", "Check service status", "查看后台服务状态"},
     {"daemon stop", "", "Stop the idle service", "停止空闲的后台服务"},
@@ -69,6 +74,18 @@ const Entry actions[] = {
 QString row(const QString &label, const QString &description) {
     // Labels use ASCII only, so both locales start the description at column 25.
     return "  " + label.leftJustified(20) + "  " + description;
+}
+
+const Entry *findEntry(const QString &topic) {
+    if (topic.isEmpty()) return nullptr;
+    for (const auto &cmd : commands) if (topic == cmd.name) return &cmd;
+    for (const auto &action : actions) if (topic == action.name) return &action;
+    return nullptr;
+}
+
+QString commandName(const QStringList &args) {
+    const auto cmd = args.value(0);
+    return cmd=="remove" || cmd=="delete" ? QStringLiteral("rm") : cmd;
 }
 
 QString render(const QString &topic) {
@@ -84,12 +101,11 @@ QString render(const QString &topic) {
             else lines << row(entry.name, title);
         }
     } else {
-        const Entry *entry = nullptr;
-        for (const auto &c : commands) if (topic == c.name) entry = &c;
-        for (const auto &a : actions) if (topic == a.name) entry = &a;
+        const auto *entry = findEntry(topic);
         if (!entry) fail(2, tr("Unknown help topic. Try 'modelisle --help'.",
                                "未找到此命令，请运行 modelisle --help 查看命令列表。"));
-        const auto args = QString::fromLatin1(entry->arguments);
+        auto args = QString::fromLatin1(entry->arguments);
+        if (args.startsWith("MODEL")) args.replace(0,5,"(MODEL | --alias NAME)");
         lines << usage + topic + " [OPTION]..." + (args.isEmpty() ? "" : " " + args)
               << tr(entry->en,entry->zh);
         if (args == "COMMAND") {
@@ -111,6 +127,8 @@ QString render(const QString &topic) {
     const bool versions = topic=="versions" || topic=="match" || pull;
     const bool engine = topic=="engine install" || topic=="engine update";
     const bool metadata = versions || topic=="search";
+    if (run || topic=="serve" || topic=="inspect" || topic=="rm")
+        option("    --alias NAME","Select a local model by alias instead of ID","使用本地模型别名代替 ID");
     if (topic=="doctor") option("    --fix","Create missing directories","创建缺少的目录");
     if (topic=="search") {
         option("    --author NAME","Filter by author","按作者筛选");
@@ -137,8 +155,10 @@ QString render(const QString &topic) {
     }
     if (run) option("    --tool-proxy URL","Set the proxy for engine installation","单独指定安装工具使用的代理");
     if (run || pull) option("    --dry-run","Preview the plan without downloading weights","预览方案，不下载权重");
+    const bool chatRemoval = topic=="chat rm" || topic=="chat clear";
+    if (chatRemoval) option("    --dry-run","Preview which chats would be removed","预览删除范围，不删除会话");
     if (topic=="rm") option("    --dry-run","List affected files without changing them","预览移除范围，不修改文件");
-    if (run || pull || engine || topic=="engine rollback" || topic=="rm")
+    if (run || pull || engine || topic=="engine rollback" || topic=="rm" || chatRemoval)
         option("    --yes","Skip the confirmation prompt","跳过确认提示");
     option("-h, --help","Display this help and exit","显示帮助并退出");
     if (topic.isEmpty()) option("    --version","Print version information and exit","显示版本信息并退出");
@@ -148,14 +168,29 @@ QString render(const QString &topic) {
     if (topic.isEmpty()) {
         lines << "" << tr("Try 'modelisle COMMAND --help' for details, e.g. 'modelisle run --help'.",
                           "运行 modelisle 命令 --help 查看详细用法，例如 modelisle run --help。");
+    } else if (chatRemoval) {
+        lines << "" << tr("Desktop and CLI share this history. Deletion cannot be undone.",
+                          "桌面端和命令行共用会话历史。删除后不可恢复。");
+        if (topic=="chat clear")
+            lines << tr("Includes chats older than the last 100 shown by 'chat list'.",
+                        "清空范围包括 chat list 最近 100 条以外的全部历史。");
+        else lines << tr("Use the full ID from 'modelisle chat list'.","请使用 modelisle chat list 的完整会话 ID。");
+    } else if (topic=="alias" || topic.startsWith("alias ")) {
+        lines << "" << tr("Use the ID from 'modelisle list'. The API name stays unchanged.",
+                          "使用 modelisle list 中的 ID。修改别名不影响 API 名称。")
+              << "" << tr("Examples", "示例") << "  modelisle alias set ID my-model"
+              << "  modelisle alias reset ID";
     } else if (topic=="rm") {
         lines << "" << tr("Use an ID from 'modelisle list' or a unique name. Alias: remove.",
                           "使用 modelisle list 中的 ID 或唯一名称。也可使用 modelisle remove。")
               << tr("Move private weights to Trash. Keep shared files and chat history.",
                     "独占文件移到废纸篓，保留共享文件和对话历史。")
-              << "" << tr("Example", "示例") << "  modelisle rm MODEL --dry-run";
+              << "" << tr("Example", "示例") << "  modelisle rm MODEL --dry-run"
+              << "  modelisle rm --alias my-model --dry-run";
+    } else if (topic=="serve" || topic=="inspect") {
+        lines << "" << tr("Example", "示例") << "  modelisle " + topic + " --alias my-model";
     } else if (topic=="run") {
-        lines << "" << tr("Examples", "示例") << "  modelisle run MODEL --offline"
+        lines << "" << tr("Examples", "示例") << "  modelisle run --alias my-model --offline"
               << "  modelisle run MODEL \"Hello\" --ctx 8K";
     } else if (metadata) {
         if (topic=="search") lines << "" << tr("Examples", "示例") << "  modelisle search TEXT --table"
@@ -172,10 +207,21 @@ QString render(const QString &topic) {
 }
 } // namespace
 
+QString usageHelp(QStringList args) {
+    args.removeAll("--json");
+    args.removeAll("--table");
+    const auto topic = commandName(args);
+    const auto action = topic + " " + args.value(1);
+    if (findEntry(action)) return render(action);
+    return findEntry(topic) ? render(topic) : QString();
+}
+
 bool showHelp(QStringList args) {
     const bool explicitHelp = args.value(0)=="help";
-    if (!args.isEmpty() && !explicitHelp && !args.contains("--help") && !args.contains("-h"))
-        return false;
+    const auto *cmd = findEntry(commandName(args));
+    const bool group = cmd && QByteArrayView(cmd->arguments) == "COMMAND";
+    if (!args.isEmpty() && !explicitHelp && !args.contains("--help") && !args.contains("-h")
+        && !(group && args.size()==1)) return false;
     if (explicitHelp) args.removeFirst();
     args.removeAll("-h");
     args.removeAll("--help");
@@ -184,15 +230,10 @@ bool showHelp(QStringList args) {
         const auto lang = read("config/settings.json").value("language").toString();
         if (lang=="zh-CN" || lang=="en-US") chinese = lang=="zh-CN";
     }
-    auto topic = args.value(0);
-    if (topic=="remove" || topic=="delete") topic="rm";
-    if (args.size()>1 && !args[1].startsWith('-')) {
-        for (const auto &action : actions)
-            if (QString::fromLatin1(action.name).startsWith(topic+" ")) {
-                topic += " " + args[1];
-                break;
-            }
-    }
+    auto topic = commandName(args);
+    const auto *entry = findEntry(topic);
+    if (entry && QByteArrayView(entry->arguments)=="COMMAND" && args.size()>1 && !args[1].startsWith('-'))
+        topic += " " + args[1];
     const auto help = render(topic);
     print({{"help",help}},help);
     return true;

@@ -4,12 +4,6 @@
 #include "engine/Registry.h"
 #include "models/Match.h"
 #include <QtNetwork>
-#ifdef Q_OS_WIN
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
-
 namespace Cli {
 namespace {
 QString take(QStringList &args, const QString &option) {
@@ -77,14 +71,9 @@ void watch(const QString &id, bool quiet=false) {
 } // namespace
 
 void confirm(const QString &plan) {
-#ifdef Q_OS_WIN
-    bool tty = _isatty(_fileno(stdin));
-#else
-    bool tty = isatty(STDIN_FILENO);
-#endif
-    if (!tty || json) fail(5,tr("Confirm with --yes after --dry-run","请先 --dry-run 查看方案，再使用 --yes 确认"));
+    if (!terminal() || json) fail(5,tr("Confirm with --yes after --dry-run","请先 --dry-run 查看方案，再使用 --yes 确认"));
     send(stderr,(plan+tr("\nContinue? [y/N] ","\n确认继续？[y/N] ")).toUtf8());
-    auto answer = QTextStream(stdin).readLine().trimmed().toLower();
+    auto answer = consoleInput().readLine().trimmed().toLower();
     if (answer!="y" && answer!="yes") fail(5,tr("Canceled","已取消"));
 }
 
@@ -107,7 +96,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
             ensureDaemon();
             auto result = request({{"action",args[0]},{"id",args[1]}});
             print(result,args[1]+" · "+result["phase"].toString());
-        } else fail(2,"modelisle download status|pause|resume|cancel|retry ID");
+        } else fail(2,tr("Invalid or missing arguments.","参数有误或不完整。"));
         return 0;
     }
     const bool offline = args.removeAll("--offline")>0;
@@ -115,7 +104,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     if (cmd=="search") {
         auto author = take(args,"--author");
         auto scale = take(args,"--size");
-        if (args.size()!=1 || args[0].startsWith('-')) fail(2,"modelisle search TEXT [--author AUTHOR] [--size SCALE]");
+        if (args.size()!=1 || args[0].startsWith('-')) fail(2,tr("Invalid or missing arguments.","参数有误或不完整。"));
         QUrl url(Registry::modelEndpoint+"api/models");
         QUrlQuery query;
         query.addQueryItem("search",args[0]);
@@ -209,7 +198,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
 
 int catalog(QStringList args) { return executeCatalog(args); }
 
-QString prepareRun(const QString &input, const QString &engine, QStringList options, int &context) {
+QString prepareRun(const QString &input, const QString &engine, QStringList options, int &context, bool registered) {
     if (engine!="llama") fail(4,"No daemon adapter for requested engine");
     const bool offline = options.contains("--offline");
     const bool yes = options.removeAll("--yes");
@@ -218,25 +207,15 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
     const auto toolRoute = takeRoute(options,true,"--tool-proxy");
     const auto route = takeRoute(options,false);
     options << "--proxy="+route;
-    const bool file = QFileInfo(input).isFile();
+    const bool file = !registered && QFileInfo(input).isFile();
     if (file && !input.endsWith(".gguf",Qt::CaseInsensitive)) fail(2,"Expected a GGUF file");
-    if (!file && (input.endsWith(".gguf",Qt::CaseInsensitive) || QDir::isAbsolutePath(input) || input.startsWith('.')))
+    if (!registered && !file && (input.endsWith(".gguf",Qt::CaseInsensitive) || QDir::isAbsolutePath(input) || input.startsWith('.')))
         fail(4,"Missing local file");
     QString model = input;
     QString query = input;
     if (!safeRepo(input)) query.replace(':','-');
-    const int qi = options.indexOf("--quant");
-    QStringList local;
-    for (const auto &v : models()) {
-        auto m = v.toMap();
-        if (qi>=0 && m["quant"].toString().compare(options.value(qi+1),Qt::CaseInsensitive)) continue;
-        if (QStringList{idOf(m),m["alias"].toString(),m["repo"].toString(),m["family"].toString(),
-            m["repo"].toString().section('/',-1)}.contains(query,Qt::CaseInsensitive)) local << idOf(m);
-    }
     Deployment deploy;
-    if (!file && local.size()>1) fail(3,"Multiple local editions. Specify an ID from modelisle list");
-    if (!file && !local.isEmpty()) model = local.first();
-    if (!file && local.isEmpty()) {
+    if (!file && !registered) {
         if (offline) fail(4,"No matching local model");
         if (!safeRepo(query)) {
             QUrl url(Registry::modelEndpoint+"api/models");
@@ -256,7 +235,7 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
                 for (int i=0;i<repos.size();++i)
                     send(stderr,(QString::number(i+1)+"  "+repos[i]+"\n").toUtf8());
                 send(stderr,tr("Select repository number: ","选择仓库编号：").toUtf8());
-                int index = QTextStream(stdin).readLine().trimmed().toInt()-1;
+                int index = consoleInput().readLine().trimmed().toInt()-1;
                 if (index<0 || index>=repos.size()) fail(3,"Specify a repository");
                 query = repos[index];
             } else query = repos.first();

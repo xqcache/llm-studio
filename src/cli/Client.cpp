@@ -1,15 +1,10 @@
 #include "Routes.h"
 #include "Client.h"
+#include "ModelNames.h"
 #include "core/History.h"
 #include "daemon/Start.h"
 #include <QtNetwork>
 #include <csignal>
-#ifdef Q_OS_WIN
-#include <io.h>
-#include <qt_windows.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace Cli {
 namespace {
@@ -62,12 +57,32 @@ QString option(QStringList &args, QString flag, QString fallback = {}) {
     return args.takeAt(i);
 }
 
-bool terminal() {
-#ifdef Q_OS_WIN
-    return _isatty(_fileno(stdin)) != 0;
-#else
-    return isatty(STDIN_FILENO);
-#endif
+void removeChats(QStringList args) {
+    const auto action = args.takeFirst();
+    const bool clear = action == "clear";
+    const bool dry = args.removeAll("--dry-run") > 0;
+    const bool yes = args.removeAll("--yes") > 0;
+    if (clear ? !args.isEmpty() : (args.size()!=1 || args.first().trimmed().isEmpty() || args.first().startsWith('-')))
+        fail(2, tr("Check the chat arguments.", "请检查会话参数。"));
+    History::ChatRemoval plan;
+    if (!clear) plan.id = args.first();
+    if (!History::planChatRemoval(plan)) fail(1,tr("Cannot read chat history","读取会话历史失败"));
+    if (!clear && plan.sessions.isEmpty()) fail(4,tr("No matching conversation","未找到指定会话"));
+    const auto count = plan.sessions.size();
+    Map report{{"count",count},{"dryRun",dry},{"removed",0}};
+    if (plan.id) report["id"] = *plan.id;
+    const auto description = clear
+        ? tr("Clear all %1 saved chats in this workspace (desktop and CLI)?",
+             "清空当前工作空间内桌面端和命令行保存的全部 %1 条会话？").arg(count)
+        : tr("Delete conversation %1 and its messages?", "删除会话 %1 和全部消息？").arg(*plan.id);
+    if (!count) return print(report,tr("No saved conversations","没有已保存的会话"));
+    if (dry) return print(report,tr("Preview: ","预览：") + description);
+    if (!yes) confirm(description + tr(" This cannot be undone.","此操作不可撤销。"));
+    bool changed = false;
+    if (!History::eraseChats(plan,changed)) fail(1,tr("Cannot delete chats","删除会话失败"));
+    if (changed) fail(3,tr("Chats changed. Review and try again.","会话已变化，请重新检查后操作。"));
+    report["removed"] = count;
+    print(report,tr("Deleted %1 conversation(s)", "已删除 %1 条会话").arg(count));
 }
 
 void chat(const Map &info, QString prompt, bool temporary) {
@@ -75,10 +90,9 @@ void chat(const Map &info, QString prompt, bool temporary) {
     QNetworkAccessManager net;
     net.setProxy(QNetworkProxy::NoProxy);
     QJsonArray messages;
-    QTextStream input(stdin);
-    input.setEncoding(QStringConverter::Utf8);
+    auto &input = consoleInput();
     bool interactive = prompt.isEmpty() && terminal() && !json;
-    QString session = QUuid::createUuid().toString();
+    QString session;
     const auto engine = info.value("engine").toString();
     const auto key = Ipc::archiveKey(info);
     if (!terminal()) {
@@ -91,7 +105,7 @@ void chat(const Map &info, QString prompt, bool temporary) {
             send(stderr,"> ");
             prompt = input.readLine();
             if (prompt.isNull() || prompt=="/exit") break;
-            if (prompt=="/clear") { messages = {}; session = QUuid::createUuid().toString(); continue; }
+            if (prompt=="/clear") { messages = {}; session.clear(); continue; }
             if (prompt.trimmed().isEmpty()) continue;
         }
         checked(Ipc::call({{"op","touch"},{"id",id}}));
@@ -153,7 +167,7 @@ int service(QStringList args) {
         const auto port = action=="start" ? option(args,"--port","11435").toInt() : 11435;
         if (!args.isEmpty() || port<1024 || port>65535 ||
             !QStringList{"start","status","stop"}.contains(action))
-            fail(2,"modelisle gateway start [--port PORT] | status | stop");
+            fail(2,tr("Invalid or missing arguments.","参数有误或不完整。"));
         if (action=="start") ensureDaemon();
         auto result = Ipc::call({{"op","gateway"},{"action",action},{"port",port}});
         if (result.value("code").toInt()==4 && action!="start") result={{"running",false},{"port",0}};
@@ -164,14 +178,16 @@ int service(QStringList args) {
     }
     if (verb=="chat") {
         List rows;
-        if (args==QStringList{"list"}) {
+        if (args.value(0)=="rm" || args.value(0)=="clear") {
+            removeChats(args);
+        } else if (args==QStringList{"list"}) {
             if (!History::recentChats(rows)) fail(1,"Cannot read chat history");
             table(rows,{"id","engine","model","updated","title"});
         } else if (args.size()==2 && args.first()=="show") {
             if (QFileInfo::exists(path("data/studio.db"))) rows = History::messages(args.last());
             if (rows.isEmpty()) fail(4,"No matching conversation");
             table(rows,{"role","content"});
-        } else fail(2,"modelisle chat list | show ID");
+        } else fail(2,tr("Invalid chat arguments","会话参数有误"));
         return 0;
     }
     if (verb=="daemon" && args.size()==1) { control(args.first()); return 0; }
@@ -203,19 +219,24 @@ int service(QStringList args) {
         print({{"stopping",ids}},"Stopping "+ids.join(", "));
         return 0;
     }
-    if (verb!="serve" && verb!="run") fail(2,"modelisle --help");
+    if (verb!="serve" && verb!="run") fail(2,tr("Invalid or missing arguments.","参数有误或不完整。"));
     const bool run = verb=="run";
     const bool temporary = run && args.removeAll("--temporary") > 0;
     const bool detached = !run && args.removeAll("-d")>0;
     const bool autoContext = !args.contains("--ctx");
     QString ctx = option(args,"--ctx","4096").toUpper();
     QStringList flags;
+    QString quant;
     if (run) {
         const auto toolRoute = takeRoute(args,true,"--tool-proxy");
         flags << "--tool-proxy="+toolRoute << "--proxy="+takeRoute(args,false);
         for (const auto flag : {"--yes","--offline","--dry-run"})
             if (args.removeAll(flag)) flags << flag;
-        if (args.contains("--quant")) flags << "--quant" << option(args,"--quant");
+        if (args.contains("--quant")) {
+            quant = option(args,"--quant");
+            if (quant.isEmpty() || quant.startsWith('-')) fail(2,"--quant needs a value");
+            flags << "--quant" << quant;
+        }
     }
     const auto port = option(args,"--port","0");
     const auto engine = option(args,"--engine","llama");
@@ -226,23 +247,33 @@ int service(QStringList args) {
     if (!ok || tokens<=0 || tokens>1048576 || (k && tokens>1024) ||
         !QRegularExpression("^[0-9]{1,5}$").match(port).hasMatch()) fail(2,"Invalid context or port");
     if (k) tokens *= 1024;
-    if (args.isEmpty() || args.first().startsWith('-')) fail(2,"Expected model ID or GGUF file");
-    auto model = args.takeFirst();
+    const auto selector = takeSelector(args);
     if (run && args.size()==1 && prompt.isNull() && !args.first().startsWith('-')) prompt = args.takeFirst();
     if (!args.isEmpty()) fail(2,"Unexpected arguments");
     if (run && json && prompt.isEmpty() && terminal() && !flags.contains("--dry-run")) fail(2,"Provide --prompt with --json");
     if (tokens < 512 || (port.toInt() && port.toInt()<1024) || port.toInt() > 65535) fail(2,"Invalid port or context");
+    const bool file = !selector.byAlias && QFileInfo(selector.text).isFile();
+    QString model = selector.text;
+    bool registered = false;
+    if (!file) {
+        const auto selected = ModelNames().resolve(models(),selector,quant,run);
+        registered = !selected.isEmpty();
+        if (registered) model = idOf(selected);
+    }
     if (run) {
         if (!terminal() && !flags.contains("--yes")) flags << "--non-interactive";
         int context = autoContext ? 0 : int(tokens);
-        model = prepareRun(model,engine,flags,context);
+        model = prepareRun(model,engine,flags,context,registered);
         if (flags.contains("--dry-run")) return 0;
         tokens = context;
     }
     start(true);
     Map req{{"op","start"},{"engine",engine},{"context",tokens},{"port",port.toInt()},{"temporary",run}};
-    if (QFileInfo(model).isFile()) req["file"]=QFileInfo(model).absoluteFilePath();
-    else req["model"]=model;
+    if (file) req["file"]=QFileInfo(model).absoluteFilePath();
+    else {
+        req["model"]=model;
+        req["modelId"]=model;
+    }
     auto info = checked(Ipc::call(req));
     auto id = idOf(info);
     std::signal(SIGINT,interrupt);

@@ -338,14 +338,29 @@ void sample(const QString &engine, const QString &model, const Map &m) {
     })) last[key]=ms;
 }
 
-bool append(const QString &engine, const QString &model, const QString &id,
+bool append(const QString &engine, const QString &model, QString &id,
             const QString &prompt, const QString &answer, bool image) {
-    return run([&](DB db) {
-        sql(db,"INSERT INTO chat_sessions VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated",
-            {id,engine,model,QDateTime::currentMSecsSinceEpoch(),prompt.simplified().left(36)});
+    const bool create = id.isEmpty();
+    const auto target = create ? QUuid::createUuid().toString() : id;
+    bool saved = false;
+    const bool ok = run([&](DB db) {
+        const auto now = QDateTime::currentMSecsSinceEpoch();
+        if (create) {
+            sql(db,"INSERT INTO chat_sessions VALUES(?,?,?,?,?)",
+                {target,engine,model,now,prompt.simplified().left(36)});
+        } else {
+            // A reply arriving after deletion must never recreate the archive.
+            auto update = sql(db,"UPDATE chat_sessions SET updated=max(updated+1,?) WHERE id=?",
+                              {now,target});
+            if (update.numRowsAffected() != 1) return;
+        }
         sql(db,"INSERT INTO chat_messages(session,role,content,image) VALUES(?,'user',?,?),(?,'assistant',?,0)",
-            {id,prompt,image,id,answer});
+            {target,prompt,image,target,answer});
+        saved = true;
     });
+    if (!ok || !saved) return false;
+    id = target;
+    return true;
 }
 bool recentChats(List &out) {
     out.clear();
@@ -374,6 +389,36 @@ List messages(const QString &id) {
     },false);
     return out;
 }
+static QMap<QString, qint64> chatSnapshot(DB db, const std::optional<QString> &id) {
+    auto query = id ? sql(db, "SELECT id,updated FROM chat_sessions WHERE id=?", {*id})
+                    : sql(db, "SELECT id,updated FROM chat_sessions");
+    QMap<QString, qint64> sessions;
+    while (query.next()) sessions.insert(query.value(0).toString(), query.value(1).toLongLong());
+    if (query.lastError().isValid()) throw query.lastError().text();
+    return sessions;
+}
+
+bool planChatRemoval(ChatRemoval &plan) {
+    plan.sessions.clear();
+    if (!QFileInfo::exists(path("data/studio.db"))) return true;
+    return run([&](DB db) { plan.sessions = chatSnapshot(db, plan.id); }, false);
+}
+
+bool eraseChats(const ChatRemoval &plan, bool &changed) {
+    changed = false;
+    if (plan.sessions.isEmpty()) return true;
+    // Never hold a SQLite writer lock while waiting for the user's confirmation.
+    return run([&](DB db) {
+        if (chatSnapshot(db, plan.id) != plan.sessions) {
+            changed = true;
+            return;
+        }
+        // Foreign keys cascade only to the messages of these sessions.
+        if (plan.id) sql(db, "DELETE FROM chat_sessions WHERE id=?", {*plan.id});
+        else sql(db, "DELETE FROM chat_sessions");
+    });
+}
+
 bool erase(const QString &id) {
     return run([&](DB db){sql(db,"DELETE FROM chat_sessions WHERE id=?",{id});});
 }

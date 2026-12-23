@@ -1,6 +1,11 @@
 #pragma once
 #include "core/Data.h"
 #include <cstdio>
+#ifdef Q_OS_WIN
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace Cli {
 using namespace Data;
@@ -8,6 +13,18 @@ struct Failure {
     int code;
     QString message;
 };
+inline bool terminal() {
+#ifdef Q_OS_WIN
+    return _isatty(_fileno(stdin)) != 0;
+#else
+    return isatty(STDIN_FILENO);
+#endif
+}
+// Keep any text read ahead between a selection, a confirmation and a chat.
+inline QTextStream &consoleInput() {
+    static QTextStream stream(stdin);
+    return stream;
+}
 inline bool chinese = false;
 inline bool json = false;
 inline bool bordered = false;

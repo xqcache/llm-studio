@@ -1,5 +1,6 @@
 #include "Console.h"
 #include "Client.h"
+#include "ModelNames.h"
 #include "engine/Registry.h"
 #include "models/Match.h"
 #include "models/Removal.h"
@@ -63,24 +64,7 @@ static void config(QStringList args) {
         QStringList lines;
         for (auto i = values.cbegin(); i != values.cend(); ++i) lines << i.key()+" = "+i.value().toString();
         print(values,lines.join('\n'));
-    } else fail(2, "modelisle config list | get KEY | set KEY VALUE");
-}
-
-static Map resolveLocal(const List &entries, const QString &needle) {
-    Map match;
-    for (const auto &item : entries) {
-        auto m = item.toMap();
-        if (idOf(m)==needle) return m;
-    }
-    for (const auto &item : entries) {
-        const auto m = item.toMap();
-        if (!QStringList{idOf(m),m.value("alias").toString(),m.value("repo").toString(),name(m)}
-                 .contains(needle,Qt::CaseInsensitive)) continue;
-        if (!match.isEmpty()) fail(3,tr("Ambiguous model. Use its ID.", "匹配多个模型，请指定 ID"));
-        match = m;
-    }
-    if (match.isEmpty()) fail(4,tr("Model not found", "未找到本地模型"));
-    return match;
+    } else fail(2,tr("Invalid or missing arguments.","参数有误或不完整。"));
 }
 
 // Older imports only recorded sizes per shard. Match the catalog's weight-only total.
@@ -108,8 +92,9 @@ static qint64 localWeightBytes(const Map &model) {
     return parts == model.value("parts", parts).toInt() ? total : 0;
 }
 
-static Map localSummary(const Map &model) {
+static Map localSummary(const Map &model, const ModelNames &names) {
     auto row = summary(model);
+    row["cliAlias"] = names.alias(model);
     const auto bytes = localWeightBytes(model);
     if (bytes > 0) row["bytes"] = bytes;
     return row;
@@ -117,15 +102,22 @@ static Map localSummary(const Map &model) {
 
 static void local(const QStringList &args) {
     const auto entries = models();
+    const ModelNames names;
     if (args[0]=="inspect") {
-        const auto m = localSummary(resolveLocal(entries,args[1]));
+        auto rest = args.mid(1);
+        const auto selector = takeSelector(rest);
+        if (!rest.isEmpty()) fail(2,"Unexpected arguments");
+        const auto m = localSummary(names.resolve(entries,selector),names);
         print(m,QString::fromUtf8(QJsonDocument::fromVariant(m).toJson()).trimmed());
     } else {
         List rows;
         for (const auto &item : entries) {
-            auto row = localSummary(item.toMap());
+            auto row = localSummary(item.toMap(),names);
             const auto bytes = row.value("bytes").toLongLong();
-            if (!json && bytes > 0) row["size"] = QLocale::c().formattedDataSize(bytes, 2);
+            if (!json) {
+                row["alias"] = row.value("cliAlias");
+                if (bytes > 0) row["size"] = QLocale::c().formattedDataSize(bytes, 2);
+            }
             rows << row;
         }
         table(rows,{"id","name","author","quant","editionLabel","size","alias"});
@@ -135,10 +127,11 @@ static void local(const QStringList &args) {
 static void removeModel(QStringList args) {
     const bool dry = args.removeAll("--dry-run")>0;
     const bool yes = args.removeAll("--yes")>0;
-    if (args.size()!=1 || args.first().trimmed().isEmpty() || args.first().startsWith('-'))
-        fail(2,tr("Try 'modelisle rm --help'.","请运行 modelisle rm --help 查看用法。"));
+    const auto selector = takeSelector(args);
+    if (!args.isEmpty())
+        fail(2,tr("Unexpected arguments.","参数过多。"));
     auto entries = models();
-    const auto id = idOf(resolveLocal(entries,args.first()));
+    const auto id = idOf(ModelNames().resolve(entries,selector));
     const auto plan = ModelRemoval::preview(entries,id);
     if (plan.error!=ModelRemoval::Error::None) fail(3,ModelRemoval::message(plan.error,chinese));
     Map report{{"id",id},{"bytes",plan.bytes},{"files",plan.files},{"shared",plan.shared},
@@ -190,6 +183,7 @@ static int execute(QStringList args) {
                                             "工作目录不可用，请重新连接磁盘或将 MODELISLE_HOME 设为独立工作目录的绝对路径。"));
     const auto lang = read("config/settings.json").value("language").toString();
     if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
+    if (cmd=="alias") { changeAlias(args.mid(1)); return 0; }
     if (cmd=="rm" || cmd=="remove" || cmd=="delete") { removeModel(args.mid(1)); return 0; }
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));
     if (QStringList{"search","versions","match","pull","downloads","download"}.contains(cmd))
@@ -199,7 +193,7 @@ static int execute(QStringList args) {
     if (cmd == "doctor" && (args.size() == 1 || args.mid(1) == QStringList{"--fix"}))
         doctor(args.contains("--fix"));
     else if (cmd == "config") config(args.mid(1));
-    else if ((cmd == "list" && args.size() == 1) || (cmd == "inspect" && args.size() == 2 && !args[1].isEmpty())) local(args);
+    else if ((cmd == "list" && args.size() == 1) || cmd == "inspect") local(args);
     else if (args == QStringList{"engine","list"}) {
         List rows;
         for (auto &spec : Registry::tools) {
@@ -221,7 +215,16 @@ int main(int argc,char **argv) {
     try {
         return Cli::execute(app.arguments().mid(1));
     } catch (const Cli::Failure &e) {
-        Cli::send(stderr, Cli::json ? Cli::encode({{"error",e.message},{"code",e.code}}) : e.message.toUtf8() + '\n');
+        auto message = e.message;
+        Data::Map failure{{"error",message},{"code",e.code}};
+        if (e.code == 2) {
+            const auto help = Cli::usageHelp(app.arguments().mid(1));
+            if (!help.isEmpty()) {
+                failure["help"] = help;
+                message += "\n\n" + help;
+            }
+        }
+        Cli::send(stderr, Cli::json ? Cli::encode(failure) : message.toUtf8() + '\n');
         return e.code;
     }
 }

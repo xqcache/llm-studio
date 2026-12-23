@@ -87,11 +87,14 @@ Map Instances::launch(const Map &req) {
         model = QFileInfo(weights).completeBaseName();
     } else {
         const auto entries = read("config/models.json").value("models").toList();
+        const auto requestedId = req.value("modelId").toString();
         Map selected;
         for (auto &v : entries) {
             auto m = v.toMap();
-            if (model.isEmpty() || !QStringList{idOf(m),m["alias"].toString(),m["repo"].toString(),
-                    m["family"].toString()}.contains(model, Qt::CaseInsensitive)) continue;
+            if (!requestedId.isEmpty()) {
+                if (idOf(m) != requestedId) continue;
+            } else if (model.isEmpty() || !QStringList{idOf(m),m["alias"].toString(),m["repo"].toString(),
+                       m["family"].toString()}.contains(model, Qt::CaseInsensitive)) continue;
             if (!selected.isEmpty()) return error(3,"Ambiguous model. Specify a local ID");
             selected = m;
         }

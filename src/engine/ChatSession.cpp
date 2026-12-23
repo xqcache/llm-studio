@@ -201,11 +201,9 @@ void ChatSession::postChat(QNetworkRequest request, QByteArray body) {
             if (result == "正在生成" || result == "等待模型输出")
                 result = "生成完成";
             if (!archiveModel.isEmpty()) {
-                const auto id = activeChat.isEmpty() ? QUuid::createUuid().toString() : activeChat;
                 const auto text = imageTurn ? turn.value("content").toArray().first().toObject()
                     .value("text").toString() + "\n[图片未保存]" : turn.value("content").toString();
-                if (History::append(archiveEngine,archiveModel,id,text,answer,imageTurn)) {
-                    activeChat = id;
+                if (History::append(archiveEngine,archiveModel,activeChat,text,answer,imageTurn)) {
                     archives = History::chats(archiveEngine,archiveModel);
                     emit archivesChanged();
                 } else result += " · 对话未保存";

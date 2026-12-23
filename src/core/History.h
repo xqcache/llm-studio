@@ -14,9 +14,16 @@ List legacySystemDays();
 bool restore(const QString &id, Map &snapshot);
 bool changes(const QString &engine, qint64 &revision, List &sessions);
 void sample(const QString &engine, const QString &model, const Map &metrics);
-bool append(const QString &engine, const QString &model, const QString &id,
+// An empty id starts an archive. A nonempty id can only extend an existing one.
+bool append(const QString &engine, const QString &model, QString &id,
             const QString &prompt, const QString &answer, bool image);
 bool recentChats(List &out);
+struct ChatRemoval {
+    std::optional<QString> id; // nullopt selects the entire workspace
+    QMap<QString, qint64> sessions;
+};
+bool planChatRemoval(ChatRemoval &plan);
+bool eraseChats(const ChatRemoval &plan, bool &changed);
 List chats(const QString &engine, const QString &model);
 List messages(const QString &id);
 List pictures(const QString &kind);

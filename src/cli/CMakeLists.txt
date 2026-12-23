@@ -1,4 +1,4 @@
-add_executable(modelisle main.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
+add_executable(modelisle main.cpp ModelNames.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
 target_compile_definitions(modelisle PRIVATE STUDIO_HEADLESS)
 set(script_root "${PROJECT_SOURCE_DIR}/scripts")
 qt_add_resources(modelisle cli_scripts PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES

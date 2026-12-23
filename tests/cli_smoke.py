@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,13 @@ with tempfile.TemporaryDirectory() as tmp:
             for line in cli(*topic.split(), "--help")["help"].splitlines():
                 assert sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
                            for c in line) <= 80, line
+    for group in ("gateway", "alias", "chat", "config", "daemon", "engine", "download"):
+        assert cli(group) == cli(group, "-h")
+    for topic, missing in (("config set", ["language"]), ("alias set", ["a"]),
+                           ("gateway start", ["--port"]), ("run", ["--alias"]),
+                           ("rm", []), ("engine install", []), ("chat show", [])):
+        args = topic.split()
+        assert cli(*args, *missing, code=2)["help"] == cli(*args, "--help")["help"]
     cli("help", "missing", code=2)
     cli("engine", "missing", "--help", code=2)
     assert not (root / "run/llmsd.lock").exists()
@@ -137,6 +145,30 @@ with tempfile.TemporaryDirectory() as tmp:
     cli("rm", "missing", code=4)
     cli("rm", "--yes", code=2)
 
+    index.write_text(json.dumps({"models": [
+        {"id": "a", "family": "Demo4-35B-A3B", "alias": "local/legacy", "quant": "Q8_0"},
+        {"id": "b", "family": "Demo4-35B-A3B", "quant": "Q4_K_M"},
+        {"id": "c", "repo": "org/Text-Reader-0-GGUF", "quant": "BF16"}]}))
+    original = index.read_bytes()
+    assert [m["cliAlias"] for m in cli("list")["items"]] == [
+        "demo4:35b", "demo4:35b", "text-reader:bf16"]
+    assert cli("inspect", "--alias=text-reader:bf16")["id"] == "c"
+    assert cli("run", "--alias", "demo4:35b", "--quant", "Q4_K_M", "--dry-run")["model"] == "b"
+    for action in ("run", "serve", "inspect", "rm"):
+        cli(action, "--alias", "no-such-alias", code=4)
+        cli(action, "--alias", "demo4:35b", code=3)
+    cli("alias", "set", "a", "--invalid", code=2)
+    assert cli("alias", "set", "a", "写作")["cliAlias"] == "写作"
+    assert cli("inspect", "--alias", "写作")["alias"] == "local/legacy"
+    assert cli("inspect", "local/legacy")["id"] == "a"
+    assert cli("run", "写作", "--offline", "--dry-run")["model"] == "a"
+    assert cli("alias", "set", "b", "写作")["cliAlias"] == "写作"
+    cli("rm", "--alias", "写作", "--yes", code=3)
+    assert cli("alias", "reset", "a")["cliAlias"] == "demo4:35b"
+    assert cli("inspect", "--alias", "写作")["id"] == "b"
+    cli("alias", "reset", "b")
+    assert index.read_bytes() == original
+
     # Only synthetic files under the temporary workspace are registered.
     repo = root / "models/org/test"
     repo.mkdir(parents=True)
@@ -189,7 +221,33 @@ with tempfile.TemporaryDirectory() as tmp:
     index.write_text(json.dumps({"models": [record("a"), record("b")], "format": 1}))
     settings.write_text(json.dumps({"active": "a", "other": 42}))
     before = index.read_bytes()
-    plan = cli("rm", "alias-a", "--dry-run")
+    if os.name != "nt":
+        # A numbered selection is separate from the final removal confirmation.
+        import pty
+
+        def select_alias(answer, *options, code=0):
+            master, slave = pty.openpty()
+            try:
+                proc = subprocess.Popen([str(exe), "rm", "--alias", "test", *options],
+                                        env=env, stdin=slave, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE)
+                os.write(master, answer)
+                out, err = proc.communicate(timeout=8)
+                assert proc.returncode == code and b"1) a" in err and b"2) b" in err, (out, err)
+                return out, err
+            finally:
+                os.close(master)
+                os.close(slave)
+
+        out, _ = select_alias(b"2\n", "--dry-run")
+        assert b"org/test/b.gguf" in out and b"org/test/a.gguf" not in out
+        select_alias(b"\n", "--yes", code=5)
+        select_alias(b"3\n", "--yes", code=2)
+        _, err = select_alias(b"2\nn\n", code=5)
+        assert b"[y/N]" in err and index.read_bytes() == before
+
+    cli("alias", "set", "a", "demo")
+    plan = cli("rm", "--alias", "demo", "--dry-run")
     assert plan["bytes"] == 4 and plan["files"] == ["org/test/a.gguf"]
     assert not plan["removed"] and plan["shared"] == ["org/test/shared.gguf"]
     cli("rm", "a", code=5)
@@ -206,6 +264,78 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(settings.read_text()) == {"active": "b", "other": 42}
     assert json.loads(index.read_text()) == {"models": [record("b")], "format": 1}
     cli("rm", "a", "--yes", code=4)
+    if os.name != "nt":
+        # Actually delete the second synthetic match; preserve the other one.
+        (repo / "a.gguf").write_bytes(b"test")
+        index.write_bytes(before)
+        cli("alias", "reset", "a")
+        select_alias(b"2\ny\n")
+        assert (repo / "a.gguf").is_file() and not (repo / "b.gguf").exists()
+        assert (repo / "shared.gguf").is_file()
+        assert [m["id"] for m in cli("list")["items"]] == ["a"]
+
+    # Scope includes older chats outside the 100 most recent results, across engines.
+    database = root / "data/studio.db"
+    assert cli("chat", "clear", "--dry-run")["count"] == 0 and not database.exists()
+    database.touch()
+    assert cli("chat", "list")["items"] == []
+    with sqlite3.connect(database) as db:
+        db.executemany("INSERT INTO chat_sessions VALUES(?,?,?,?,?)",
+                       [(str(i), "engine" + str(i%2), "demo", i, "fixture") for i in range(105)])
+        db.executemany("INSERT INTO chat_messages(session, role, content, image) VALUES(?,?,?,0)",
+                       [(str(i), "user", "test") for i in range(105)])
+        db.execute("INSERT INTO picture_records VALUES('fixture','keep','{}')")
+        db.execute("INSERT INTO token_usage(engine,hour,input) VALUES('fixture','test',7)")
+    db.close()
+    assert len(cli("chat", "list")["items"]) == 100
+    cli("chat", "rm", "missing", "--yes", code=4)
+    cli("chat", "rm", "--yes", code=2)
+    cli("chat", "clear", "extra", "--yes", code=2)
+    cli("chat", "rm", "1", code=5)
+    cli("chat", "clear", code=5)
+    assert cli("chat", "rm", "1", "--dry-run", "--yes")["removed"] == 0
+    assert cli("chat", "rm", "1", "--yes")["removed"] == 1
+    cli("chat", "show", "1", code=4)
+    assert cli("chat", "show", "10")["items"]
+    assert cli("chat", "clear", "--dry-run")["count"] == 104
+    if os.name != "nt":
+        import select
+        for answer, expected in [(b"\n", 5), (b"y\n", 3), (b"y\n", 0)]:
+            master, slave = pty.openpty()
+            proc = subprocess.Popen([str(exe), "chat", "clear"], env=env, stdin=slave,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                prompt = b""
+                while b"[y/N]" not in prompt:
+                    assert select.select([proc.stderr], [], [], 8)[0], prompt
+                    part = os.read(proc.stderr.fileno(), 4096)
+                    assert part, prompt
+                    prompt += part
+                assert b"104" in prompt
+                if expected == 3:
+                    with sqlite3.connect(database) as db:
+                        db.execute("UPDATE chat_sessions SET updated=200 WHERE id='2'")
+                    db.close()
+                os.write(master, answer)
+                out, err = proc.communicate(timeout=8)
+                assert proc.returncode == expected, (out, err)
+                if expected:
+                    assert cli("chat", "clear", "--dry-run")["count"] == 104
+            finally:
+                os.close(master)
+                os.close(slave)
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+    else:
+        assert cli("chat", "clear", "--yes")["removed"] == 104
+    assert not cli("chat", "list")["items"]
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT count(*) FROM chat_messages").fetchone() == (0,)
+        assert db.execute("SELECT id FROM picture_records").fetchone() == ("keep",)
+        assert db.execute("SELECT input FROM token_usage").fetchone() == (7,)
+    db.close()
+
     settings.write_text("{")
     cli("config", "set", "models.proxy", "true", code=1)
     assert settings.read_text() == "{"

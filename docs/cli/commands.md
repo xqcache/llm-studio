@@ -24,7 +24,7 @@ macOS 桌面包内的命令在 `/Applications/ModelIsle.app/Contents/Helpers/mod
 
 ## 查看帮助
 
-`modelisle --help` 按用途列出命令。用 `modelisle run -h` 或 `modelisle engine install --help` 查看具体选项，也可以写成 `modelisle help engine install`。帮助支持中文和英文，无需启动后台服务。
+`modelisle --help` 按用途列出命令。用 `modelisle run -h` 或 `modelisle engine install --help` 查看具体选项，也可以写成 `modelisle help engine install`。直接输入命令组（如 `modelisle gateway`）也会显示完整帮助。缺少必填参数时返回退出码 2 并显示对应命令的帮助，JSON 错误对象包含 `help` 字段。帮助支持中文和英文，无需启动后台服务。
 
 ## 输出格式
 
@@ -45,11 +45,12 @@ modelisle search demo --json
 | 检查工作目录和内存 | `version`、`doctor`、`doctor --fix`（创建缺少的目录） |
 | 配置 | `config list`、`config get KEY`、`config set models.proxy true或false`、`config set language zh-CN`（也支持 en-US 和 auto） |
 | 本地模型 | `list`、`inspect MODEL`、`rm MODEL [--dry-run] [--yes]` |
+| 模型别名 | `alias set ID NAME`、`alias reset ID` |
 | 发现与选择 | `search TEXT [--author NAME] [--size 4B]`、`versions REPO`、`match REPO [--quant Q] [--id ID]` |
 | 下载 | `pull REPO [--quant Q] [--id ID] [--direct或--proxy] [--dry-run或--yes] [-d]` |
 | 任务 | `downloads`、`download status ID`（另有 pause、resume、retry、cancel） |
 | 工具 | `engine list`、`engine check ID`、`engine install ID`、`engine update ID`、`engine rollback ID` |
-| 对话 | `run MODEL [PROMPT] [--ctx 4K] [--offline] [--temporary]`、`chat list`、`chat show ID` |
+| 对话 | `run MODEL [PROMPT] [--ctx 4K] [--offline] [--temporary]`、`chat list`、`chat show ID`、`chat rm ID`、`chat clear` |
 | 实例 | `serve MODEL [-d] [--port PORT] [--ctx 4K]`、`ps`、`logs ID`、`stop ID`、`stop --all` |
 | 后台进程 | `daemon start`、`daemon status`、`daemon restart`、`daemon stop` |
 | 本机推理入口 | `gateway start [--port 11435]`、`gateway status`、`gateway stop` |
@@ -57,6 +58,32 @@ modelisle search demo --json
 REPO 表示作者/仓库。MODEL 优先使用本地模型 ID，也可输入唯一别名、仓库或 GGUF 文件路径。使用 `run MODEL --dry-run` 可先查看模型文件、上下文与是否需要安装引擎，不启动服务或下载权重。首次 `run` 可通过关键词检索并在确认后部署，支持 `--quant`、`--direct`、`--proxy`、`--yes`。离线运行请用 `run --offline`，缺少模型或引擎时直接返回。元数据命令可用 `--offline` 只读缓存。工具安装、更新和回退在自动化时需要明确传入 `--yes`。建议先运行 `engine check` 和 `pull --dry-run` 查看来源、文件和路由。
 
 交互模式支持 `/clear` 和 `/exit`。完成的问答写入当前工作目录的 `data/studio.db`。使用 `--temporary` 关闭保存。单次提问、管道与 JSON 输出不记入聊天历史。历史列表展示最近 100 条会话。所有命令可加 `--json`。工作空间与单次代理见[配置](configuration.md)。详见[退出码](design.md)和[示例](examples.md)。
+
+## 使用模型别名
+
+`modelisle list` 的 `alias` 列显示自动生成的短名称或自定义名称。默认优先使用模型名和参数规模（如 `demo:8b`），没有规模信息时尝试使用量化（如 `reader:bf16`）。JSON 输出用 `cliAlias` 表示命令行别名，原有的 `alias` 仍为推理 API 名称。自定义值按模型 ID 单独保存在工作空间的配置目录中，同一 ID 重装后仍保留。
+
+```sh
+modelisle alias set ID writer
+modelisle inspect --alias writer
+modelisle run --alias writer "Hello"
+modelisle serve --alias writer -d
+modelisle rm --alias writer --dry-run
+modelisle alias reset ID
+```
+
+把 ID 替换为列表中的完整模型 ID。自定义别名支持中文、字母、数字及 `.`、`_`、`:`、`-`，首字符需要是文字或数字，最长 64 个字符。匹配时忽略大小写。`--alias` 仅查询本地登记，未命中直接报错。直接传入名称时本地模型 ID 优先。多个模型同名时，输入序号选择，直接回车取消。`--yes` 不代替序号选择。非交互和 JSON 模式遇到歧义时返回退出码 3 并列出候选 ID，请改用完整 ID。
+
+## 删除已保存的会话
+
+```sh
+modelisle chat list
+modelisle chat rm ID
+modelisle chat clear --dry-run
+modelisle chat clear
+```
+
+`chat rm` 使用完整会话 ID。`chat clear` 会永久删除当前工作空间中桌面端和命令行保存的所有会话及其消息，包括最近 100 条以外的历史。模型、图片库、能耗和 Token 统计保留。两条命令都可用 `--dry-run` 预览，默认需要确认。自动化执行删除时必须显式提供 `--yes`。交互对话中的 `/clear` 只重置当前上下文。删除不会中断正在生成的回复，迟到的回复也不会恢复已删除的会话。要继续保存新对话，请输入 `/clear` 或在桌面端新建会话。
 
 ## 移除本地模型
 
@@ -69,7 +96,7 @@ modelisle rm MODEL
 
 第一条列出将移除的文件、大小和保留的共享组件。第二条在确认后移除登记，并将独占文件移到系统废纸篓或回收站。直接回车会取消。脚本和 `--json` 模式需要显式传入 `--yes` 才能执行删除。若系统回收站不可用，命令会返回文件暂存位置（JSON 字段 `retainedPath`）。
 
-移除操作保留对话历史和其他模型引用的文件。遇到同名模型请指定 ID。模型被占用时请先停止对应实例。桌面应用占用工作空间时可直接在「本地模型」中删除，或退出桌面应用后使用命令行。
+移除操作保留对话历史和其他模型引用的文件。遇到同名模型可按序号选择或使用完整 ID。模型被占用时请先停止对应实例。桌面应用占用工作空间时可直接在「本地模型」中删除，或退出桌面应用后使用命令行。
 
 ## 当前范围
 

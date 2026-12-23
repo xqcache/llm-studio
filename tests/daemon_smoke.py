@@ -120,6 +120,10 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
             call("serve", str(weights), "-d", "--port", str(other.getsockname()[1]), code=3)
         assert call("run", repo, "--offline", "local")["answer"] == "local"
         assert call("run", identifier, "--offline", "more")["answer"] == "more"
+        call("alias", "set", identifier, "local-demo")
+        assert call("run", "--alias", "local-demo", "--offline", "alias")["answer"] == "alias"
+        assert call("serve", "--alias", "local-demo", "-d")["modelId"] == identifier
+        call("rm", "--alias", "local-demo", "--yes", code=3)
         call("rm", identifier, "--yes", code=3)
         assert (root / "models" / repo / filename).read_bytes() == data
         call("stop", "--all")
@@ -164,6 +168,44 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
                 turns = call("chat", "show", row["id"])["items"]
                 assert [m["role"] for m in turns] == ["user", "assistant"]
                 assert all(m["content"] == row["title"] for m in turns)
+            # Hold a deletion open until a second reply has streamed. Its pending
+            # archive write must not recreate the deleted session after commit.
+            import sqlite3
+            import select
+            master, slave = pty.openpty()
+            proc = subprocess.Popen([str(exe), "run", str(weights), "--offline"],
+                                    env=env, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                os.write(master, b"first\nanother\n")
+                prompts = b""
+                while prompts.count(b"> ") < 3:
+                    assert select.select([proc.stderr], [], [], 8)[0], prompts
+                    data = os.read(proc.stderr.fileno(), 4096)
+                    assert data, prompts
+                    prompts += data
+                saved = next(r for r in call("chat", "list")["items"] if r["title"] == "first")
+                assert len(call("chat", "show", saved["id"])["items"]) == 4
+                with sqlite3.connect(root / "data/studio.db") as db:
+                    db.execute("PRAGMA foreign_keys=ON")
+                    db.execute("DELETE FROM chat_sessions WHERE id=?", (saved["id"],))
+                    os.write(master, b"late\n/exit\n")
+                    streamed = b""
+                    while b"late" not in streamed:
+                        assert select.select([proc.stdout], [], [], 8)[0], streamed
+                        data = os.read(proc.stdout.fileno(), 4096)
+                        assert data, streamed
+                        streamed += data
+                db.close()
+                proc.communicate(timeout=8)
+                assert proc.returncode == 0
+                assert call("chat", "list")["items"] == sessions
+                call("chat", "show", saved["id"], code=4)
+            finally:
+                os.close(master)
+                os.close(slave)
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
         second = call("serve", str(weights), "--ctx", "8K", "-d")
         assert second["port"] != first["port"]
         assert len(call("ps")["items"]) == 2
