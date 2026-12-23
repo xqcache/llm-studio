@@ -1,4 +1,4 @@
-add_executable(llms main.cpp)
+add_executable(llms main.cpp Client.cpp)
 target_link_libraries(llms PRIVATE studio-core)
 set_target_properties(llms PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_custom_command(TARGET llms POST_BUILD
@@ -14,5 +14,10 @@ if(BUILD_TESTING)
         add_test(NAME cli_smoke COMMAND "${Python3_EXECUTABLE}" -IB
             "${PROJECT_SOURCE_DIR}/tests/cli_smoke.py" "$<TARGET_FILE:llms>")
         set_tests_properties(cli_smoke PROPERTIES TIMEOUT 45)
+        if(STUDIO_BUILD_DAEMON)
+            add_test(NAME daemon_smoke COMMAND "${Python3_EXECUTABLE}" -IB
+                "${PROJECT_SOURCE_DIR}/tests/daemon_smoke.py" "$<TARGET_FILE:llms>")
+            set_tests_properties(daemon_smoke PROPERTIES TIMEOUT 60)
+        endif()
     endif()
 endif()

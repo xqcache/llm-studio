@@ -1,4 +1,5 @@
 #include "Console.h"
+#include "Client.h"
 #include "engine/Registry.h"
 #include "models/Match.h"
 #include <QNetworkProxyFactory>
@@ -91,7 +92,9 @@ static int execute(QStringList args) {
     if (args.isEmpty() || cmd == "--help" || cmd == "help" || cmd == "-h") {
         QString help = "llms " STUDIO_VERSION "\n" + tr("Usage", "用法") + ": llms <command> [--json]\n"
             "  version | doctor [--fix]\n  config list | get KEY | set KEY VALUE\n"
-            "  list | inspect MODEL | engine list";
+            "  list | inspect MODEL | engine list\n"
+            "  daemon start|status|stop|restart | ps | status | stop ID | logs ID\n"
+            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT]";
         print({{"help",help}},help);
         return 0;
     }
@@ -102,6 +105,8 @@ static int execute(QStringList args) {
     if (!initializeHome()) fail(1, "LLM_STUDIO_HOME");
     const auto lang = read("config/settings.json").value("language").toString();
     if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
+    if (QStringList{"daemon","ps","status","serve","run","stop","logs"}.contains(cmd))
+        return service(args);
     if (cmd == "doctor" && (args.size() == 1 || args.mid(1) == QStringList{"--fix"}))
         doctor(args.contains("--fix"));
     else if (cmd == "config") config(args.mid(1));

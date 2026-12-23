@@ -1,0 +1,81 @@
+#include "Protocol.h"
+#include "Instances.h"
+#include <QLocalServer>
+#include <QNetworkProxyFactory>
+#ifndef Q_OS_WIN
+#include <sys/stat.h>
+#endif
+
+using namespace Data;
+int main(int argc, char **argv) {
+#ifndef Q_OS_WIN
+    umask(0077);
+#endif
+    QCoreApplication app(argc,argv);
+    if (app.arguments().mid(1) == QStringList{"--version"}) {
+        QTextStream(stdout) << "llmsd " STUDIO_VERSION << Qt::endl;
+        return 0;
+    }
+    if (argc > 1 && app.arguments().mid(1) != QStringList{"--auto"}) return 2;
+    if (!initializeHome() || !QDir().mkpath(path("run/logs"))) return 1;
+    QLockFile lock(path("run/llmsd.lock"));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock()) return 3;
+    QNetworkProxyFactory::setUseSystemConfiguration(true);
+    QLocalServer server;
+    server.setSocketOptions(QLocalServer::UserAccessOption);
+#ifndef Q_OS_WIN
+    if (QFileInfo(Ipc::endpoint()).exists()) {
+        if (Ipc::call({{"op","status"}}).value("code").toInt() != 4) return 3;
+        QLocalServer::removeServer(Ipc::endpoint());
+    }
+#endif
+    if (!server.listen(Ipc::endpoint())) {
+        qCritical().noquote() << server.errorString();
+        return 1;
+    }
+    Instances instances;
+    QElapsedTimer idle;
+    idle.start();
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &app, [&] {
+        instances.tick();
+        if (instances.busy()) idle.restart();
+        if (argc > 1 && idle.hasExpired(60000)) app.quit();
+    });
+    timer.start(1000);
+    auto handle = [&](const Map &req) -> Map {
+        if (req.value("protocol").toInt() != Ipc::version) return Ipc::error(2,"Protocol mismatch");
+        auto op = req.value("op").toString();
+        if (op == "shutdown") {
+            if (instances.busy()) return Ipc::error(3,"Stop managed instances first");
+            server.close();
+            QTimer::singleShot(100, &app, &QCoreApplication::quit);
+        }
+        if (op == "status" || op == "shutdown")
+            return {{"running",op=="status"},{"pid",app.applicationPid()},{"version",STUDIO_VERSION},
+                    {"instances",instances.list()}};
+        return instances.command(req);
+    };
+    QObject::connect(&server, &QLocalServer::newConnection, &app, [&] {
+        while (auto *socket = server.nextPendingConnection()) {
+            socket->setReadBufferSize(Ipc::maxFrame+1);
+            QObject::connect(socket,&QLocalSocket::disconnected,socket,&QObject::deleteLater);
+            QTimer::singleShot(5000,socket,[socket]{socket->abort();});
+            auto receive = [&,socket] {
+                if (socket->property("answered").toBool()) return;
+                if (!socket->canReadLine() && socket->bytesAvailable() <= Ipc::maxFrame) return;
+                socket->setProperty("answered",true);
+                idle.restart();
+                auto result = socket->bytesAvailable() > Ipc::maxFrame ? Ipc::error(2,"Frame too large") :
+                    handle(QJsonDocument::fromJson(socket->readLine()).object().toVariantMap());
+                auto data = Ipc::frame(result);
+                socket->write(data.size() > Ipc::maxFrame ? Ipc::frame(Ipc::error(1,"Response too large")) : data);
+                socket->disconnectFromServer();
+            };
+            QObject::connect(socket,&QLocalSocket::readyRead,socket,receive);
+            receive();
+        }
+    });
+    return app.exec();
+}
