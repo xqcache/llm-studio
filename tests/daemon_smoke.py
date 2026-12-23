@@ -1,6 +1,7 @@
 """Exercise only same-user loopback with a synthetic model and fake server."""
 from pathlib import Path
 import json
+import hashlib
 import tempfile
 import time
 import os
@@ -12,6 +13,7 @@ exe = Path(sys.argv[1]).resolve()
 
 
 def call(*args, code=0, stdin=""):
+    print("checking", args[:2], flush=True)
     p = subprocess.run([str(exe), *args, "--json"], input=stdin, env=env, timeout=14,
                        capture_output=True, encoding="utf-8")
     assert p.returncode == code, (args, p.returncode, p.stderr, p.stdout)
@@ -28,6 +30,30 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         assert call("ps")["items"] == []
         call("serve", "missing", "-d", code=4)
         assert call("daemon", "restart")["running"]
+        # A complete .part must be rehashed and published without any network.
+        call("doctor", "--fix")
+        repo = "fixture/sample-GGUF"
+        rev = "1" * 40
+        filename = "sample.Q4_K_M.gguf"
+        data = b"0123456789abcdef"
+        blobs = [{"rfilename": filename, "lfs": {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}}]
+        metadata = {"id": repo, "sha": rev, "siblings": blobs}
+        url = "https://hf-mirror.com/api/models/" + repo + "?blobs=true"
+        cache = root / "cache/metadata" / ("cli-" + hashlib.sha256(url.encode()).hexdigest() + ".json")
+        cache.write_text(json.dumps(metadata))
+        rows = call("versions", repo, "--offline")["items"]
+        assert len(rows) == 1
+        identifier = rows[0]["id"]
+        assert not call("pull", repo, "--dry-run", "--direct", "--offline")["proxy"]
+        call("pull", repo, "--offline", code=5)
+        call("pull", repo, "--direct", code=5)
+        download = f"https://hf-mirror.com/{repo}/resolve/{rev}/{filename}"
+        part = root / "cache/downloads" / (hashlib.sha256(download.encode()).hexdigest() + ".part")
+        part.write_bytes(data)
+        assert call("pull", repo, "--direct", "--yes")["phase"] == "completed"
+        assert (root / "models" / repo / filename).read_bytes() == data
+        assert call("inspect", identifier)["id"] == identifier
+        assert call("downloads")["items"] == []
         if sys.platform.startswith("linux"):
             weights = root / "fixture.gguf"
             weights.write_bytes(b"fake")

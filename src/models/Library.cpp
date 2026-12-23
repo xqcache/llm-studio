@@ -81,7 +81,7 @@ class ModelBackup {
 };
 } // namespace
 Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["models"].toList()) {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && !defined(STUDIO_HEADLESS)
     for (const auto &backend : LocalBackend::configured())
         if (!backend.entry.isEmpty() && find(idOf(backend.entry)).isEmpty())
             external << backend.entry;
@@ -127,6 +127,7 @@ void Library::saveDownloads() {
         Map record{{"model",downloadMetadata(model)},{"key",idOf(model)},{"draft",model.value("draft")}};
         if (model.contains("draftPackage"))
             record["package"] = downloadMetadata(model.value("draftPackage").toMap());
+        if (model.contains("downloadProxyOverride")) record["downloadProxyOverride"] = model.value("downloadProxyOverride");
         pending << record;
     }
     if (!write("config/downloads.json", {{"pending",pending}}))
@@ -141,6 +142,7 @@ void Library::restoreDownloads() {
         if (parsed.size() != 1) continue;
         auto model = parsed.first().toMap();
         if (idOf(model) != record.value("key").toString()) continue;
+        if (record.contains("downloadProxyOverride")) model["downloadProxyOverride"] = record["downloadProxyOverride"];
         const auto installed = find(idOf(model));
         const bool addingVision = !installed.isEmpty() && !installed.value("image").toBool()
                                   && model.value("image").toBool();
@@ -535,6 +537,23 @@ void Library::remove(QString id) {
         emit message("模型已移到废纸篓，保留共享组件");
     emit changed();
 }
+// Reparse the file list at the IPC boundary. Never accept arbitrary URLs,
+// paths, or a client-supplied destination for an installation.
+bool Library::enqueueVerified(const Map &selected, const QVariant &proxy) {
+    const auto rows = parse(downloadMetadata(selected));
+    if (rows.size() != 1) return false;
+    auto model = rows.first().toMap();
+    const auto id = idOf(model);
+    if (id != idOf(selected) || transfer.contains(id) || !find(id).isEmpty()) return false;
+    model.remove("projectors");
+    model.remove("draft");
+    if (proxy.isValid()) model["downloadProxyOverride"] = proxy.toBool();
+    if (model.value("family").toString().isEmpty())
+        model["family"] = model.value("repo").toString().section('/', -1);
+    prepare(model);
+    return transfer.contains(id) || !find(id).isEmpty();
+}
+
 void Library::install(int index, bool vision, int projector, bool draft) {
     if (index < 0 || index >= options.size())
         return;
@@ -690,6 +709,7 @@ void Library::enqueue(Map model, List files) {
     task->begin(model, files, restoring);
 }
 void Library::commit(Transfer &task, Map m, List staged, int retries) {
+    m.remove("downloadProxyOverride");
     Guard g;
     if (!g.locked && retries > 0) {
         // The macOS installer shares this lock. Keep verified files until it releases it.

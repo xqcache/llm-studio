@@ -26,9 +26,15 @@ jobs:
         with:
           version: '6.8.3'
           cache: true
+          modules: ${{ runner.os == 'Linux' && 'qtimageformats' || 'qtpdf qtimageformats' }}
       - name: Configure without desktop modules
         run: cmake -S . -B build -DSTUDIO_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
       - run: cmake --build build --config Release --parallel 3
       - run: ctest --test-dir build -C Release --output-on-failure
       - run: cmake --install build --config Release --prefix stage
       - run: python -IB tests/cli_smoke.py stage/bin/llms${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Verify existing desktop target still links
+        if: runner.os != 'Linux'
+        run: |
+          cmake -S . -B desktop -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DSTUDIO_BUILD_GUI=ON
+          cmake --build desktop --config Release --target studio --parallel 3

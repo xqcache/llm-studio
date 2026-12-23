@@ -1,4 +1,4 @@
-add_executable(llms main.cpp Client.cpp)
+add_executable(llms main.cpp Client.cpp Catalog.cpp)
 target_link_libraries(llms PRIVATE studio-core)
 set_target_properties(llms PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_custom_command(TARGET llms POST_BUILD

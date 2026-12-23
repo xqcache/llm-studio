@@ -5,6 +5,7 @@
 #include <csignal>
 #ifdef Q_OS_WIN
 #include <io.h>
+#include <qt_windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -33,6 +34,15 @@ Map start(bool automatic) {
     daemon.setStandardInputFile(QProcess::nullDevice());
     daemon.setStandardOutputFile(QProcess::nullDevice());
     daemon.setStandardErrorFile(QProcess::nullDevice());
+#ifdef Q_OS_WIN
+    // A detached daemon must not retain inheritable handles to its caller's
+    // redirected stdout/stderr. Pipeline readers otherwise never receive EOF.
+    daemon.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) {
+        a->inheritHandles = false;
+        a->flags |= CREATE_NO_WINDOW;
+        a->startupInfo->dwFlags &= ~STARTF_USESTDHANDLES;
+    });
+#endif
     if (!daemon.startDetached()) fail(1,"Cannot start llmsd");
     for (int i=0;i<60;++i) {
         QThread::msleep(50);
@@ -155,6 +165,8 @@ void chat(const Map &info, QString prompt) {
     } while (interactive);
 }
 }
+
+void ensureDaemon() { start(true); }
 
 int service(QStringList args) {
     const auto verb = args.takeFirst();
