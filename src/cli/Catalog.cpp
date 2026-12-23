@@ -1,5 +1,6 @@
 #include "Routes.h"
 #include "Client.h"
+#include "ModelNames.h"
 #include "DownloadProgress.h"
 #include "daemon/Protocol.h"
 #include "engine/Registry.h"
@@ -15,10 +16,10 @@ QString take(QStringList &args, const QString &option) {
     return args.takeAt(i);
 }
 
-QJsonDocument metadata(QUrl url, bool offline, const QString &route) {
+QJsonDocument metadata(QUrl url, bool offline, const QString &route, bool refresh = false) {
     const auto file = path("cache/metadata/cli-"+digest(url.toString())+".json");
     QFile cache(file);
-    if (offline || (cache.exists() && QFileInfo(file).lastModified().secsTo(QDateTime::currentDateTime())<300)) {
+    if (offline || (!refresh && cache.exists() && QFileInfo(file).lastModified().secsTo(QDateTime::currentDateTime())<300)) {
         if (cache.open(QIODevice::ReadOnly)) {
             const auto doc = QJsonDocument::fromJson(cache.read(16*1024*1024));
             if (!doc.isNull()) return doc;
@@ -50,11 +51,41 @@ QJsonDocument metadata(QUrl url, bool offline, const QString &route) {
 Map request(Map data) {
     data["op"]="download";
     auto result = Ipc::call(data);
+    if (data.value("action")=="update" && result.value("code")==4 && result.value("error")=="Download not found")
+        fail(4,tr("Older daemon. When idle, run modelisle daemon restart.",
+                  "后台进程版本较旧，请在空闲时运行 modelisle daemon restart。"));
     if (result.contains("error") && result.contains("code")) fail(result["code"].toInt(), result["error"].toString());
     return result;
 }
 
-void watch(const QString &id, bool quiet=false) {
+QString addLocation(Map &row, const Map &model) {
+    const auto location = modelLocation(model);
+    if (location.isEmpty()) return {};
+    row.insert(location);
+    return tr("\nModel directory: ","\n模型目录：") + location.value("directory").toString()
+         + tr("\nWeight file: ","\n权重文件：") + location.value("weightPath").toString();
+}
+
+void completed(Map row, bool quiet=false, const QString &revision={}) {
+    // Look up the committed manifest, including for an older running daemon.
+    const auto id = idOf(row);
+    Map model;
+    for (const auto &entry : models()) {
+        if (idOf(entry.toMap())==id) {
+            model = entry.toMap();
+            break;
+        }
+    }
+    if (!revision.isEmpty() && model.value("revision")!=revision)
+        fail(3,tr("The requested revision was not installed.","未安装所请求的模型版本。"));
+    const auto where = addLocation(row,model);
+    if (where.isEmpty()) fail(4,tr("Installed weight file missing","未找到已登记的权重文件"));
+    row["revision"] = model.value("revision");
+    if (!quiet) print(row,id+tr(" · completed"," · 已完成")+where);
+    else if (!json) send(stderr,(where.mid(1)+"\n").toUtf8());
+}
+
+void watch(const QString &id, bool quiet=false, const QString &revision={}) {
     DownloadProgress progress;
     QString lastPhase;
     for (;;) {
@@ -67,7 +98,7 @@ void watch(const QString &id, bool quiet=false) {
             if (!json && phase=="安装中") send(stderr,tr("Installing…\n","正在安装…\n").toUtf8());
             if (!json && phase=="准备中") send(stderr,tr("Preparing download…\n","正在准备下载…\n").toUtf8());
         }
-        if (phase=="completed") { if (!quiet) print(row, id+" · "+phase); return; }
+        if (phase=="completed") return completed(row,quiet,revision);
         if (phase=="失败") fail(1,row["error"].toString());
         if (phase=="已暂停") { if (quiet) fail(3,"Paused"); print(row,id+" · "+phase); return; }
         if (phase=="下载中")
@@ -93,6 +124,60 @@ struct Deployment {
     QString context;
 };
 
+static int updateModel(QStringList args, bool apply, bool offline, const QString &route) {
+    const bool dry = apply && args.removeAll("--dry-run");
+    const bool yes = apply && args.removeAll("--yes");
+    const bool detached = apply && args.removeAll("-d");
+    const auto selector = takeSelector(args);
+    if (!args.isEmpty()) fail(2,tr("Unexpected arguments","参数有误"));
+    if (offline && apply && !dry) fail(5,tr("Offline mode forbids downloading","离线模式不能下载更新"));
+    const auto local = ModelNames().resolve(models(),selector);
+    const auto repo = local.value("repo").toString();
+    const auto id = idOf(local);
+    if (!safeRepo(repo) || local.value("managedExternally").toBool())
+        fail(4,tr("No managed repository for this model","此模型没有可更新的受管仓库"));
+    if (!offline && !json) send(stderr,tr("Checking for model updates…\n","正在检查模型更新…\n").toUtf8());
+    const auto url = QUrl(Registry::modelEndpoint+"api/models/"+repo+"?blobs=true");
+    const auto remote = metadata(url,offline,route,true).object();
+    if (remote["id"].toString()!=repo) fail(1,tr("Unexpected repository","返回的仓库与本地登记不符"));
+    const auto plan = modelUpdate(local,parse(remote.toVariantMap()));
+    if (plan.isEmpty())
+        fail(3,tr("No exact verifiable file set. Review 'modelisle versions' before choosing a version.",
+                  "无法精确匹配已安装的分片和组件，请用 modelisle versions 重新核对版本。"));
+    const auto updated = plan.value("model").toMap();
+    const auto names = plan.value("names").toStringList();
+    const auto bytes = plan.value("size").toLongLong();
+    const auto revision = updated.value("revision").toString();
+    Map result{{"id",id},{"repo",repo},{"current",local.value("revision")},{"revision",revision},
+               {"available",!names.isEmpty()},{"changedFiles",names},{"bytes",bytes},{"route",route},
+               {"offline",offline},{"dryRun",dry}};
+    const auto where = addLocation(result,local);
+    QStringList lines{id+" · "+repo+" · "+local.value("quant").toString()};
+    if (offline) lines << tr("Using cached metadata","依据离线缓存检查");
+    const auto previous = local.value("revision").toString();
+    if (!names.isEmpty() && !previous.isEmpty() && previous!=revision)
+        lines << previous.left(12) + " → " + revision.left(12);
+    if (names.isEmpty()) lines << tr("Installed files are up to date.","已安装的文件没有变化。");
+    else {
+        lines << tr("%1 file(s) to update","有 %1 个文件可更新").arg(names.size())
+                 +" · "+QLocale::c().formattedDataSize(bytes)+" · "+route;
+        lines << names;
+        if (!apply) lines << "modelisle model update "+id+(route=="direct" ? " --direct" : "");
+    }
+    const auto text = lines.join('\n') + where;
+    if (!apply || dry || names.isEmpty()) {
+        print(result,text);
+        return 0;
+    }
+    if (!yes) confirm(text);
+    ensureDaemon();
+    Map selected{{"id",id},{"repo",repo},{"revision",revision},{"files",updated.value("files")}};
+    auto queued = request({{"action","update"},{"id",id},{"model",selected},{"proxy",route},{"base",plan.value("base")}});
+    if (detached) print(queued,id);
+    else watch(id,false,revision);
+    return 0;
+}
+
 static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     const auto cmd = args.takeFirst();
     if (cmd=="downloads" || cmd=="download") {
@@ -103,12 +188,14 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
                    QStringList{"status","pause","resume","cancel","retry"}.contains(args[0])) {
             ensureDaemon();
             auto result = request({{"action",args[0]},{"id",args[1]}});
-            print(result,args[1]+" · "+result["phase"].toString());
+            if (result["phase"]=="completed") completed(result);
+            else print(result,args[1]+" · "+result["phase"].toString());
         } else fail(2,tr("Invalid or missing arguments.","参数有误或不完整。"));
         return 0;
     }
     const bool offline = args.removeAll("--offline")>0;
     const auto route = takeRoute(args,false);
+    if (cmd=="check" || cmd=="update") return updateModel(args,cmd=="update",offline,route);
     if (cmd=="search") {
         auto author = take(args,"--author");
         auto scale = take(args,"--size");
@@ -192,7 +279,11 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
         return 0;
     }
     if (!pulling || dry || local.contains(id)) {
-        if (local.contains(id)) plan += tr("\nAlready registered locally","\n已在本地登记");
+        if (local.contains(id)) {
+            plan += tr("\nAlready registered locally","\n已在本地登记");
+            plan += addLocation(match,ModelNames().resolve(models(),{id,false}));
+            if (pulling) plan += "\nmodelisle model check " + id;
+        }
         print(match,plan);
         return 0;
     }

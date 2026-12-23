@@ -7,6 +7,7 @@ struct ModelSelector {
     bool byAlias = false;
 };
 ModelSelector takeSelector(QStringList &args);
+Map modelLocation(const Map &model);
 void changeAlias(QStringList args);
 
 class ModelNames {

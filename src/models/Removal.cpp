@@ -47,6 +47,16 @@ bool restricted(const QString &id) {
     return false;
 }
 
+bool filesInUse(const Map &model) {
+    for (const auto &entry : model.value("files").toList()) {
+        const auto rel = entry.toMap().value("path").toString();
+        if (!under(path("models"),rel)) return true;
+        const auto file = path("models/"+rel);
+        if (QFileInfo::exists(file) && leased(fileLeaseKey(file))) return true;
+    }
+    return false;
+}
+
 Plan preview(const List &items, const QString &id) {
     const auto invalid = [] { return Plan{{},{},0,Error::Invalid}; };
     if (id.isEmpty() || !under(home(),"models")) return invalid();

@@ -74,7 +74,13 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "--proxy" in cli("engine", "install", "-h")["help"]
         assert "--tool-proxy" in cli("run", "--help")["help"]
         assert "--dry-run" in cli("rm", "demo", "--yes", "--help")["help"]
-        for topic in ("", "run", "serve", "engine", "engine install", "rm", "pull",
+        assert cli("model") == cli("model", "-h")
+        assert cli("model", "list") == cli("list")
+        assert cli("model", "alias") == cli("model", "alias", "--help")
+        assert cli("model", "update", "-h") == cli("help", "model", "update")
+        assert "--direct" in cli("model", "check", "--help")["help"]
+        assert "--dry-run" in cli("model", "update", "--help")["help"]
+        for topic in ("model", "model check", "model update", "model alias set", "", "run", "serve", "engine", "engine install", "rm", "pull",
                       "doctor", "daemon", "config", "gateway", "chat", "download"):
             for line in cli(*topic.split(), "--help")["help"].splitlines():
                 assert sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
@@ -83,9 +89,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert cli(group) == cli(group, "-h")
     for topic, missing in (("config set", ["language"]), ("alias set", ["a"]),
                            ("gateway start", ["--port"]), ("run", ["--alias"]),
+                           ("model check", []), ("model update", ["--alias"]), ("model alias set", ["a"]),
                            ("rm", []), ("engine install", []), ("chat show", [])):
         args = topic.split()
         assert cli(*args, *missing, code=2)["help"] == cli(*args, "--help")["help"]
+    cli("model", "daemon", "start", code=2)
     cli("help", "missing", code=2)
     cli("engine", "missing", "--help", code=2)
     assert not (root / "run/llmsd.lock").exists()

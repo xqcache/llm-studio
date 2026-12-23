@@ -107,7 +107,9 @@ static void local(const QStringList &args) {
         auto rest = args.mid(1);
         const auto selector = takeSelector(rest);
         if (!rest.isEmpty()) fail(2,"Unexpected arguments");
-        const auto m = localSummary(names.resolve(entries,selector),names);
+        const auto selected = names.resolve(entries,selector);
+        auto m = localSummary(selected,names);
+        m.insert(modelLocation(selected));
         print(m,QString::fromUtf8(QJsonDocument::fromVariant(m).toJson()).trimmed());
     } else {
         List rows;
@@ -172,8 +174,12 @@ static int execute(QStringList args) {
     const bool wantTable = args.removeAll("--table") > 0;
     if (wantTable && json)
         fail(2, tr("Choose either --table or --json.", "--table 和 --json 只能选一个。"));
-    const QString cmd = args.value(0);
     if (showHelp(args)) return 0;
+    if (args.value(0)=="model") {
+        args.removeFirst();
+        if (!modelCommand(args.value(0))) fail(2,tr("Unknown model command","未知模型子命令"));
+    }
+    const QString cmd = args.value(0);
     bordered = wantTable;
     if (args.size() == 1 && (cmd == "--version" || cmd == "version")) {
         print({{"version",STUDIO_VERSION},{"protocol",1}}, "ModelIsle CLI " STUDIO_VERSION);
@@ -186,7 +192,7 @@ static int execute(QStringList args) {
     if (cmd=="alias") { changeAlias(args.mid(1)); return 0; }
     if (cmd=="rm" || cmd=="remove" || cmd=="delete") { removeModel(args.mid(1)); return 0; }
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));
-    if (QStringList{"search","versions","match","pull","downloads","download"}.contains(cmd))
+    if (QStringList{"search","versions","match","pull","check","update","downloads","download"}.contains(cmd))
         return catalog(args);
     if (QStringList{"gateway","daemon","ps","status","serve","run","stop","logs","chat"}.contains(cmd))
         return service(args);

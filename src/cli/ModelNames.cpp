@@ -45,6 +45,24 @@ Map choose(const List &matches) {
 }
 } // namespace
 
+Map modelLocation(const Map &model) {
+    QString weight;
+    QStringList paths;
+    for (const auto &item : model.value("files").toList()) {
+        const auto file = item.toMap();
+        const auto rel = "models/" + file.value("path").toString();
+        if (!under(home(),rel)) continue;
+        const QFileInfo info(path(rel));
+        if (!info.isFile()) continue;
+        const auto absolute = QDir::toNativeSeparators(info.absoluteFilePath());
+        paths << absolute;
+        if (weight.isEmpty() && file.value("role")=="weight") weight = absolute;
+    }
+    if (weight.isEmpty()) return {};
+    return {{"directory",QDir::toNativeSeparators(QFileInfo(weight).absolutePath())},
+            {"weightPath",weight},{"filePaths",paths}};
+}
+
 ModelSelector takeSelector(QStringList &args) {
     ModelSelector selector;
     if (args.value(0) == "--alias") {

@@ -29,6 +29,7 @@ inline bool isXiaomiOcr(const Map &m) { return m.value("family") == "Xiaomi-OCR-
 QString family(const QString &repo);
 QString parameterScale(const QString &repo);
 List parse(const Map &metadata);
+Map modelUpdate(const Map &local, const List &variants);
 List localVariants(const QString &repo, const List &files);
 QString idOf(const Map &m);
 bool validProfile(const Map &p);

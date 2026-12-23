@@ -417,6 +417,65 @@ List parse(const Map &d) {
     }
     return result;
 }
+// An update keeps the installed file set, including the exact optional projector.
+// A new repository revision on its own does not imply new weights.
+Map modelUpdate(const Map &local, const List &variants) {
+    const auto repo = local.value("repo").toString();
+    const auto id = idOf(local);
+    if (local.value("managedExternally").toBool() || !safeRepo(repo) || !safe(id) ||
+        id.contains('/') || !under(home(),"models")) return {};
+    QMap<QString,Map> installed;
+    int weights = 0;
+    for (const auto &entry : local.value("files").toList()) {
+        const auto file = entry.toMap();
+        const auto rel = file.value("path").toString();
+        if (!rel.startsWith(repo+"/") || !under(path("models"),rel) || installed.contains(rel)) return {};
+        if (file.value("role")=="weight") ++weights;
+        else if (file.value("role")!="vision") return {};
+        installed.insert(rel,file);
+    }
+    if (!weights) return {};
+    Map result;
+    for (const auto &v : variants) {
+        const auto candidate = v.toMap();
+        if (candidate.value("repo")!=repo || candidate.value("parts").toInt()!=weights) continue;
+        QMap<QString,Map> matched;
+        for (const auto &entry : candidate.value("files").toList() + candidate.value("projectors").toList()) {
+            const auto file = entry.toMap();
+            const auto rel = file.value("path").toString();
+            if (installed.contains(rel) && installed.value(rel).value("role")==file.value("role")) {
+                if (matched.contains(rel) && matched.value(rel)!=file) return {};
+                matched.insert(rel,file);
+            }
+        }
+        if (matched.size()!=installed.size()) continue;
+        if (!result.isEmpty()) return {};
+        auto updated = local;
+        List files;
+        QStringList names;
+        qint64 bytes = 0;
+        for (const auto &entry : local.value("files").toList()) {
+            const auto old = entry.toMap();
+            const auto rel = old.value("path").toString();
+            const auto current = matched.value(rel);
+            files << current;
+            const auto size = current.value("size").toLongLong();
+            const QFileInfo disk(path("models/"+rel));
+            if (old.value("sha256")!=current.value("sha256") || old.value("size").toLongLong()!=size ||
+                !disk.isFile() || disk.size()!=size) {
+                names << rel.section('/',2);
+                bytes += size;
+            }
+        }
+        updated["files"] = files;
+        updated["revision"] = candidate.value("revision");
+        updated["bytes"] = candidate.value("bytes");
+        const auto snapshot = QJsonDocument::fromVariant(List{local,names,bytes}).toJson(QJsonDocument::Compact);
+        result = {{"model",updated},{"size",bytes},{"names",names},{"base",digest(QString::fromUtf8(snapshot))}};
+    }
+    return result;
+}
+
 List localVariants(const QString &repo, const List &files) {
     return variants(repo, {}, files);
 }

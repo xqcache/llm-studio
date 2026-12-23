@@ -44,6 +44,7 @@ modelisle search demo --json
 | --- | --- |
 | 检查工作目录和内存 | `version`、`doctor`、`doctor --fix`（创建缺少的目录） |
 | 配置 | `config list`、`config get KEY`、`config set models.proxy true或false`、`config set language zh-CN`（也支持 en-US 和 auto） |
+| 模型管理 | `model` 后接 list、inspect、search、versions、match、pull、check、update、alias 或 rm |
 | 本地模型 | `list`、`inspect MODEL`、`rm MODEL [--dry-run] [--yes]` |
 | 模型别名 | `alias set ID NAME`、`alias reset ID` |
 | 发现与选择 | `search TEXT [--author NAME] [--size 4B]`、`versions REPO`、`match REPO [--quant Q] [--id ID]` |
@@ -58,6 +59,27 @@ modelisle search demo --json
 REPO 表示作者/仓库。MODEL 优先使用本地模型 ID，也可输入唯一别名、仓库或 GGUF 文件路径。使用 `run MODEL --dry-run` 可先查看模型文件、上下文与是否需要安装引擎，不启动服务或下载权重。首次 `run` 可通过关键词检索并在确认后部署，支持 `--quant`、`--direct`、`--proxy`、`--yes`。离线运行请用 `run --offline`，缺少模型或引擎时直接返回。元数据命令可用 `--offline` 只读缓存。工具安装、更新和回退在自动化时需要明确传入 `--yes`。建议先运行 `engine check` 和 `pull --dry-run` 查看来源、文件和路由。
 
 交互模式支持 `/clear` 和 `/exit`。完成的问答写入当前工作目录的 `data/studio.db`。使用 `--temporary` 关闭保存。单次提问、管道与 JSON 输出不记入聊天历史。历史列表展示最近 100 条会话。所有命令可加 `--json`。工作空间与单次代理见[配置](configuration.md)。详见[退出码](design.md)和[示例](examples.md)。
+
+## 管理和更新本地模型
+
+直接运行 `modelisle model` 查看模型管理命令。原有短命令仍可用，例如 `modelisle list` 与 `modelisle model list` 输出相同。
+
+```sh
+modelisle model list --table
+modelisle model inspect ID
+modelisle model check ID --direct
+modelisle model update ID --direct --dry-run
+modelisle model update ID --direct
+```
+
+把 `ID` 换成本地模型 ID，也可以用 `--alias my-model`。示例中的 `--direct` 同时让本次检查和权重下载直连。省略时沿用模型下载设置。
+
+- `check` 刷新仓库元数据，对比本地登记的 SHA-256、文件大小和磁盘大小。只改说明或新增其他量化不会提示更新。此检查不会重新计算本地大文件的哈希。
+- `update` 会重新检查，列出改动的文件和下载大小，确认后只下载变化的部分。`--dry-run` 仅预览，脚本中用 `--yes` 明确确认。`check --offline` 和 `update --offline --dry-run` 只看缓存，可能滞后。
+- 支持有可验证仓库来源的本地 GGUF 模型。保留原来的模型 ID、量化、已选视觉投影、别名和配置。上游文件改名或分片布局不匹配时会停止，请用 `modelisle model versions 作者/仓库` 核对。更新前先停止使用该模型的实例。桌面端占用工作空间时，可在「本地模型」中检查更新并选择「更新分片」。
+- 下载文件通过校验后才会切换，上一版保存在工作空间的 `run/backups/models/ID`。备份需要原文件完整且文件系统支持同盘硬链接。
+
+前台下载或更新完成后列出实际模型目录和主权重路径。使用 `-d` 在后台执行时，可用 `modelisle download status ID` 查询结果。随时可用 `modelisle model inspect ID --json` 查看 `directory`、`weightPath` 和全部已登记且存在的文件路径 `filePaths`。多分片主权重的 `weightPath` 指向首个分片。
 
 ## 下载进度与安装路径
 

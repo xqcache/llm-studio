@@ -1,6 +1,7 @@
 #pragma once
 #include <QStringList>
 namespace Cli {
+bool modelCommand(const QString &name);
 QString usageHelp(QStringList args);
 bool showHelp(QStringList args);
 int service(QStringList args);

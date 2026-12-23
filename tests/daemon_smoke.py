@@ -105,9 +105,34 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         assert call("download", "status", identifier)["phase"] == "失败"
         call("download", "cancel", identifier)
         part.write_bytes(data)
-        assert call("pull", repo, "--direct", "--yes")["phase"] == "completed"
-        assert (root / "models" / repo / filename).read_bytes() == data
+        installed = call("model", "pull", repo, "--direct", "--yes")
+        assert installed["phase"] == "completed"
+        weight = root / "models" / repo / filename
+        assert weight.read_bytes() == data
+        for result in [installed, call("download", "status", identifier), call("model", "inspect", identifier),
+                       call("pull", repo, "--direct", "--yes")]:
+            assert Path(result["directory"]).samefile(weight.parent)
+            assert Path(result["weightPath"]).samefile(weight)
+            assert result["filePaths"] == [result["weightPath"]]
         assert call("inspect", identifier)["id"] == identifier
+        assert not call("model", "check", identifier, "--offline")["available"]
+        call("model", "alias", "set", identifier, "sample")
+        # A different revision or an alternative edition is not an update to this weight.
+        new_rev = "2" * 40
+        extra = dict(duplicate, lfs={"size": 3, "sha256": hashlib.sha256(b"new").hexdigest()})
+        cache.write_text(json.dumps(dict(metadata, sha=new_rev, siblings=blobs+[extra])))
+        check = call("model", "check", "--alias", "sample", "--offline")
+        assert check["revision"] == new_rev and check["current"] == rev and not check["available"]
+        cache.write_text(json.dumps(dict(metadata, sha=new_rev, siblings=[extra])))
+        call("model", "check", identifier, "--offline", code=3)
+        changed = dict(extra, rfilename=filename)
+        cache.write_text(json.dumps(dict(metadata, sha=new_rev, siblings=[extra, changed])))
+        preview = call("model", "update", "--alias", "sample", "--direct", "--dry-run", "--offline")
+        assert preview["available"] and preview["changedFiles"] == [filename] and preview["bytes"] == 3
+        assert preview["route"] == "direct" and preview["dryRun"]
+        call("model", "update", identifier, "--yes", "--offline", code=5)
+        assert weight.read_bytes() == data and call("inspect", identifier)["revision"] == rev
+        cache.write_text(json.dumps(metadata))
         assert call("downloads")["items"] == []
         weights = root / "fixture.gguf"
         weights.write_bytes(b"fake")

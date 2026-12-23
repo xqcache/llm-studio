@@ -116,7 +116,8 @@ void Library::saveDownloads() {
     List pending;
     for (auto v : transfer.tasks()) {
         const auto &model = v.value<Transfer *>()->job;
-        if (!idOf(model).startsWith("hf-") || model.value("componentOnly").toBool()) continue;
+        if (model.value("componentOnly").toBool()) continue;
+        if (!idOf(model).startsWith("hf-") && find(idOf(model)).isEmpty()) continue;
         Map record{{"model",downloadMetadata(model)},{"key",idOf(model)},{"draft",model.value("draft")}};
         if (model.contains("draftPackage"))
             record["package"] = downloadMetadata(model.value("draftPackage").toMap());
@@ -134,12 +135,17 @@ void Library::restoreDownloads() {
         const auto parsed = parse(record.value("model").toMap());
         if (parsed.size() != 1) continue;
         auto model = parsed.first().toMap();
-        if (idOf(model) != record.value("key").toString()) continue;
-        if (record.contains("downloadProxyOverride")) model["downloadProxyOverride"] = record["downloadProxyOverride"];
-        const auto installed = find(idOf(model));
+        const auto key = record.value("key").toString();
+        const auto installed = find(key);
         const bool addingVision = !installed.isEmpty() && !installed.value("image").toBool()
                                   && model.value("image").toBool();
-        if (installed.value("revision") == model.value("revision") && !addingVision) continue;
+        // Older installations can have a user-assigned ID. Only resume against
+        // that ID when its exact registered files still match this update.
+        if (!installed.isEmpty() && !addingVision) {
+            const auto plan = modelUpdate(installed,parsed);
+            if (plan.value("names").toStringList().isEmpty()) continue;
+        } else if (idOf(model) != key) continue;
+        if (record.contains("downloadProxyOverride")) model["downloadProxyOverride"] = record["downloadProxyOverride"];
         model.remove("projectors");
         if (model.value("family").toString().isEmpty())
             model["family"] = model.value("repo").toString().section('/',-1);
@@ -158,6 +164,8 @@ void Library::restoreDownloads() {
             if (addingVision) update["image"] = true;
             update["files"] = model.value("files");
             update["revision"] = model.value("revision");
+            update["bytes"] = model.value("bytes");
+            if (model.contains("downloadProxyOverride")) update["downloadProxyOverride"] = model["downloadProxyOverride"];
             model = update;
         }
         prepare(model, addingVision);
@@ -372,52 +380,16 @@ void Library::check(QString id) {
             return;
         if (d.object().value("id").toString() == local.value("repo").toString())
             discovery.versions.observe(local.value("repo").toString(), d.object().value("sha").toString());
-        const auto variants = parse(d.object().toVariantMap());
+        const auto plan = modelUpdate(local,parse(d.object().toVariantMap()));
         updates.remove(id);
-        for (auto v : variants) {
-            const Map candidate = v.toMap();
-            if (initial(candidate) != initial(local))
-                continue;
-            Map updated = local;
-            List files;
-            QStringList changedFiles;
-            qint64 amount = 0;
-            for (auto x : local.value("files").toList()) {
-                auto old = x.toMap();
-                bool matched = false;
-                const auto available = old.value("role") == "vision" ? candidate.value("projectors").toList()
-                                                                     : candidate.value("files").toList();
-                for (auto y : available) {
-                    auto cur = y.toMap();
-                    if (filePath(old) != filePath(cur))
-                        continue;
-                    files << cur;
-                    matched = true;
-                    if (!same(cur, old) ||
-                        QFileInfo(root() + "/" + filePath(cur)).size() != cur.value("size").toLongLong()) {
-                        changedFiles << filePath(cur).section('/', -1);
-                        amount += cur["size"].toLongLong();
-                    }
-                    break;
-                }
-                if (!matched) {
-                    emit message("上游文件布局有变化，请重新选择版本");
-                    emit changed();
-                    return;
-                }
-            }
-            if (!changedFiles.isEmpty()) {
-                updated["files"] = files;
-                updated["revision"] = candidate.value("revision");
-                updates[id] = Map{{"model", updated}, {"size", amount}, {"names", changedFiles}};
-                emit message("发现可更新的分片");
-            } else
-                emit message("登记的文件哈希与 HF Mirror 一致");
-            emit changed();
-            return;
-        }
+        if (plan.isEmpty())
+            emit message("上游文件布局有变化或无法匹配，请重新选择版本");
+        else if (!plan.value("names").toStringList().isEmpty()) {
+            updates[id] = plan;
+            emit message("发现可更新的分片");
+        } else
+            emit message("登记的文件哈希与 HF Mirror 一致");
         emit changed();
-        emit message("上游没有找到完全匹配的分片组");
     });
 }
 void Library::verify(QString id) {
@@ -496,6 +468,24 @@ bool Library::enqueueVerified(const Map &selected, const QVariant &proxy) {
     return transfer.contains(id) || !find(id).isEmpty();
 }
 
+bool Library::enqueueUpdate(const Map &selected, const QString &base, const QVariant &proxy) {
+    const auto id = idOf(selected);
+    const auto local = find(id);
+    const auto route = DownloadRoute::resolve(proxy);
+    if (local.isEmpty() || transfer.contains(id) || route.isEmpty()) return false;
+    // Rebuild trusted paths and URLs. Preserve local identity, settings and components.
+    const auto plan = modelUpdate(local,parse(downloadMetadata(selected)));
+    if (plan.value("base")!=base || plan.value("names").toStringList().isEmpty()) return false;
+    auto updated = plan.value("model").toMap();
+    updated["downloadProxyOverride"] = route;
+    if (!updated.value("draft").toString().isEmpty() && !draftReady(updated.value("draft").toString())) {
+        emit message("本地草稿模型不可用，请先检查已关联的组件");
+        return false;
+    }
+    prepare(updated);
+    return transfer.contains(id);
+}
+
 void Library::install(int index, bool vision, int projector, bool draft, QString route) {
     if (index < 0 || index >= options.size())
         return;
@@ -547,7 +537,7 @@ void Library::prepare(Map m, bool visionOnly) {
         emit message("代理地址无效");
         return;
     }
-    if (transfer.contains(idOf(m)) || waiting || (!restoring && restricted(idOf(m)))) {
+    if (transfer.contains(idOf(m)) || waiting || (!restoring && (restricted(idOf(m)) || ModelRemoval::filesInUse(m)))) {
         emit message("请先结束当前任务或停止正在更新的模型");
         return;
     }
@@ -674,6 +664,7 @@ void Library::commit(Transfer &task, Map m, List staged, int retries) {
     const auto package = m.take("draftPackage").toMap();
     const auto target = m.take("bindTarget").toMap();
     if (!g.locked || ((!standalone || !target.isEmpty()) && restricted(id)) ||
+        (!standalone && ModelRemoval::filesInUse(m)) ||
         (!target.isEmpty() && (find(id) != target || read("config/models.json").value("models").toList() != items))) {
         task.complete(false, "模型正在使用，停止后重试");
         return;

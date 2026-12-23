@@ -43,12 +43,18 @@ Map Downloads::command(const Map &req) {
         library = std::make_unique<Library>();
         QObject::connect(library.get(),&Library::message,library.get(),[this](QString message) { lastError=message; });
     }
-    if (action=="pull") {
+    if (action=="pull" || action=="update") {
         if (active() >= 3) return Ipc::error(3,"Three active transfers; retry later");
         auto model = req.value("model").toMap();
         lastError.clear();
-        if (!library->enqueueVerified(model,req.value("proxy")))
-            return Ipc::error(3,lastError.isEmpty() ? "Invalid, existing or conflicting model" : lastError);
+        const bool update = action=="update";
+        const bool queued = update
+            ? library->enqueueUpdate(model,req.value("base").toString(),req.value("proxy"))
+            : library->enqueueVerified(model,req.value("proxy"));
+        if (!queued) {
+            if (!lastError.isEmpty()) return Ipc::error(3,lastError);
+            return Ipc::error(3,update ? "Model changed or busy. Check again." : "Invalid, existing or conflicting model");
+        }
         failed.remove(idOf(model));
         return {{"id",idOf(model)}};
     }
@@ -72,6 +78,7 @@ Map Downloads::command(const Map &req) {
         return failed.value(id,task->status());
     }
     if (action=="list") return {{"items",items}};
+    if (action=="status" && failed.contains(id)) return failed.value(id);
     if (action=="status" && !library->find(id).isEmpty()) return {{"id",id},{"phase","completed"}};
     return Ipc::error(4,"Download not found");
 }

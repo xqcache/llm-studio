@@ -50,6 +50,7 @@ class Library : public QObject {
     bool cardsCoolingDown() const { return cards.coolingDown(); }
     Q_INVOKABLE void check(QString id);
     Q_INVOKABLE void verify(QString id);
+    bool enqueueUpdate(const QVariantMap &selected, const QString &base, const QVariant &proxy);
     bool enqueueVerified(const QVariantMap &selected, const QVariant &proxy);
     Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false, QString route = QString());
     Q_INVOKABLE void update(QString id, QString route = QString());

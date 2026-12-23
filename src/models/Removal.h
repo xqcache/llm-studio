@@ -12,6 +12,7 @@ struct Plan {
 
 QString message(Error error, bool chinese);
 bool restricted(const QString &id);
+bool filesInUse(const Data::Map &model);
 QString fileLeaseKey(const QString &absolutePath);
 Plan preview(const Data::List &items, const QString &id);
 // The caller owns studio.lock. Revalidate the preview under the library lock.
