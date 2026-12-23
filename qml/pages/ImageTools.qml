@@ -179,6 +179,7 @@ ColumnLayout {
     }
     Popup {
         id: installer
+        onAboutToShow: downloadRoute.reset()
         objectName: "imageInstaller"
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -237,6 +238,7 @@ ColumnLayout {
                 text: installer.release.error || (installer.release.size ? (installer.tool.directory ? "MFLUX " + installer.release.version + " · uv " + installer.release.bootstrap + " · " : "版本 " + installer.release.version + " · ") + win.downloadSize(installer.release.size) : "")
                 color: installer.release.error ? win.colors.danger : win.colors.secondary
             }
+            DownloadRoute { id: downloadRoute; tool: true }
             Hint {
                 text: studio.base + "/engines/images/" + (installer.tool.id || "") + "\n" + (installer.tool.directory ? "以上为 uv 安装包大小。Python 和推理依赖将单独下载到工作目录。" : "将校验 SHA-256 并保留上一版本。")
             }
@@ -248,17 +250,17 @@ ColumnLayout {
                 }
                 Btn {
                     text: "重新检查"
-                    enabled: !installer.release.checking
-                    onClicked: tools.service.checkTool(installer.tool.id)
+                    enabled: downloadRoute.valid && !installer.release.checking
+                    onClicked: tools.service.checkTool(installer.tool.id,downloadRoute.route)
                 }
                 Btn {
                     text: "确认安装"
                     kind: "major"
-                    enabled: !!installer.release.size && !tools.service.installation
+                    enabled: downloadRoute.valid && !!installer.release.size && !tools.service.installation
                     onClicked: {
                         const key = installer.tool.id;
                         installer.close();
-                        tools.service.install(key);
+                        tools.service.install(key,downloadRoute.route);
                     }
                 }
             }

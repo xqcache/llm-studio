@@ -1,4 +1,5 @@
 #include "ImageRelease.h"
+#include "network/DownloadRoute.h"
 #include "Pictures.h"
 #include "engine/Registry.h"
 using namespace Data;
@@ -260,7 +261,7 @@ List Pictures::downloads() const {
         result << QVariant::fromValue(t);
     return result;
 }
-void Pictures::fetch(List entries, QString name, std::function<QString(List)> publish, bool tool) {
+void Pictures::fetch(List entries, QString name, std::function<QString(List)> publish, bool tool, QString route) {
     auto task = new Transfer(this);
     transfers << task;
     task->setProperty("parts", entries);
@@ -280,7 +281,9 @@ void Pictures::fetch(List entries, QString name, std::function<QString(List)> pu
         task->complete(error.isEmpty(), error);
     });
     task->setProperty("tool", tool);
-    task->begin({{"id", id()}, {"repo", name}, {"quant", "图片生成"}, {"picture", true}}, entries);
+    Map job{{"id",id()},{"repo",name},{"quant","图片生成"},{"picture",true}};
+    if (!route.isEmpty()) job["downloadProxyOverride"] = route;
+    task->begin(job, entries);
 }
 void Pictures::configureDownloaded(const List &entries, const QString &primary, const List &parts) {
     // Only register complete, validated downloads. Never change the user's current selection.
@@ -320,7 +323,7 @@ void Pictures::configureDownloaded(const List &entries, const QString &primary, 
         storeProfile(m, false);
     }
 }
-void Pictures::download(List requested) {
+void Pictures::download(List requested, QString route) {
     if (blocked() || requested.isEmpty())
         return;
     List batch;
@@ -376,7 +379,7 @@ void Pictures::download(List requested) {
         }
         configureDownloaded(staged, primary, parts);
         return {};
-    });
+    }, false, route);
 }
 void Pictures::installError(QString error) {
     installation.clear();
@@ -384,7 +387,7 @@ void Pictures::installError(QString error) {
     emit changed();
     emit message(error);
 }
-void Pictures::checkTool(QString engine) {
+void Pictures::checkTool(QString engine, QString route) {
     if (blocked() || releases.value(engine).toMap().value("checking").toBool())
         return;
     bool known = false;
@@ -393,20 +396,26 @@ void Pictures::checkTool(QString engine) {
             known = true;
     if (!known)
         return;
+    auto *manager = new QNetworkAccessManager(this);
+    if (!DownloadRoute::apply(*manager,DownloadRoute::resolve(route,true),true)) {
+        manager->deleteLater();
+        return emit message("代理地址无效");
+    }
     releases[engine] = Map{{"checking", true}};
     emit releasesChanged();
-    auto complete = [this, engine](Map asset, QString error) {
+    auto complete = [this, engine, manager](Map asset, QString error) {
+        manager->deleteLater();
         if (!error.isEmpty())
             asset = {{"error", error}};
         releases[engine] = asset;
         emit releasesChanged();
     };
     auto lookup =
-        new ImageRelease::Lookup(toolNetwork, engine, [this, engine, complete](Map asset, QString error) mutable {
+        new ImageRelease::Lookup(*manager, engine, [this, engine, complete, manager](Map asset, QString error) mutable {
             if (engine != "mlx" || !error.isEmpty())
                 return complete(asset, error);
             // uv is only the bootstrap tool. Display and install the actual Python package version.
-            auto reply = get(toolNetwork, "https://pypi.org/pypi/mflux/json");
+            auto reply = get(*manager, "https://pypi.org/pypi/mflux/json");
             connect(reply, &QNetworkReply::finished, this, [asset, reply, complete]() mutable {
                 reply->deleteLater();
                 QVersionNumber best;
@@ -428,7 +437,9 @@ void Pictures::checkTool(QString engine) {
         });
     lookup->start();
 }
-void Pictures::install(QString engine) {
+void Pictures::install(QString engine, QString route) {
+    route = DownloadRoute::resolve(route,true);
+    if (route.isEmpty()) return emit message("代理地址无效");
     if (blocked() || !installation.isEmpty() || !jobs.isEmpty() || loaded()) {
         emit message("请先释放图片模型并等待当前任务完成");
         return;
@@ -438,13 +449,14 @@ void Pictures::install(QString engine) {
         emit message("请先检查可用版本");
         return;
     }
+    installer.setProcessEnvironment(DownloadRoute::environment(route));
     installation = "下载中 · 见下载管理";
     emit catalogChanged();
     auto version = asset["version"].toString();
     fetch({asset}, "引擎 · " + engine, [this, engine, version](List parts) -> QString {
         unpack(engine, parts.first().toMap()["tmp"].toString(), version);
         return {};
-    }, true);
+    }, true, route);
 }
 void Pictures::step(QString exe, QStringList args, std::function<void()> success) {
     installer.disconnect(this);
@@ -488,7 +500,7 @@ void Pictures::unpack(QString engine, QString file, QString version) {
             return;
         }
         const auto uv = dir + "/uv-aarch64-apple-darwin/uv";
-        auto env = QProcessEnvironment::systemEnvironment();
+        auto env = installer.processEnvironment();
         env.insert("UV_PYTHON_INSTALL_DIR", path("runtimes/python"));
         env.insert("UV_NO_CACHE", "1");
         env.insert("UV_LINK_MODE", "copy");

@@ -71,10 +71,10 @@ class Pictures final : public QObject {
     Q_INVOKABLE void stopCards();
     Q_INVOKABLE void components(QString kind, bool acceleration);
     Q_INVOKABLE void inspect(QString repo, bool fresh = false);
-    Q_INVOKABLE void download(QVariantList entries);
-    Q_INVOKABLE void checkTool(QString engine);
+    Q_INVOKABLE void download(QVariantList entries, QString route = QString());
+    Q_INVOKABLE void checkTool(QString engine, QString route = QString());
     Q_INVOKABLE QVariantMap describe(QString file) const;
-    Q_INVOKABLE void install(QString engine);
+    Q_INVOKABLE void install(QString engine, QString route = QString());
     Q_INVOKABLE void manage(QString engine, bool remove);
     Q_INVOKABLE bool saveProfile(QVariantMap model);
     Q_INVOKABLE void configure(QVariantMap options);
@@ -137,7 +137,7 @@ class Pictures final : public QObject {
     ModelCards cards;
     Discovery discovery{true, results, cards};
     QString installation, status = "就绪", progress, token, secret;
-    QNetworkAccessManager net, toolNetwork, loopback;
+    QNetworkAccessManager net, loopback;
     QList<Transfer *> transfers;
     QProcess worker, installer;
     QTimer idle, timeout, sample;
@@ -163,7 +163,7 @@ class Pictures final : public QObject {
     void respond(QTcpSocket *socket, int code, const Map &body);
     void receive(QTcpSocket *socket, QByteArray request);
 
-    void fetch(List entries, QString name, std::function<QString(List)> publish, bool tool = false);
+    void fetch(List entries, QString name, std::function<QString(List)> publish, bool tool = false, QString route = QString());
     void unpack(QString engine, QString file, QString version);
     void commitInstall(QString engine, QString folder, QString version);
     void installError(QString error);

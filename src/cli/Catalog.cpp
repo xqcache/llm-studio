@@ -1,4 +1,4 @@
-#include "Console.h"
+#include "Routes.h"
 #include "Client.h"
 #include "daemon/Protocol.h"
 #include "engine/Registry.h"
@@ -20,7 +20,7 @@ QString take(QStringList &args, const QString &option) {
     return args.takeAt(i);
 }
 
-QJsonDocument metadata(QUrl url, bool offline, bool direct) {
+QJsonDocument metadata(QUrl url, bool offline, const QString &route) {
     const auto file = path("cache/metadata/cli-"+digest(url.toString())+".json");
     QFile cache(file);
     if (offline || (cache.exists() && QFileInfo(file).lastModified().secsTo(QDateTime::currentDateTime())<300)) {
@@ -31,7 +31,7 @@ QJsonDocument metadata(QUrl url, bool offline, bool direct) {
         if (offline) fail(4,tr("No cached metadata","没有离线元数据"));
     }
     QNetworkAccessManager net;
-    if (direct) net.setProxy(QNetworkProxy::NoProxy);
+    if (!DownloadRoute::apply(net,route)) fail(2,"Invalid proxy");
     QNetworkRequest req(url);
     req.setTransferTimeout(30000);
     req.setRawHeader("User-Agent","LLM-Studio");
@@ -91,7 +91,8 @@ void confirm(const QString &plan) {
 struct Deployment {
     QString plan;
     Map model;
-    bool installed = false, proxy = false;
+    bool installed = false;
+    QString route;
     QString context;
 };
 
@@ -110,10 +111,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
         return 0;
     }
     const bool offline = args.removeAll("--offline")>0;
-    const bool forceDirect = args.removeAll("--direct")>0;
-    const bool proxy = args.removeAll("--proxy")>0;
-    if (forceDirect && proxy) fail(2,"Choose --direct or --proxy");
-    const bool direct = forceDirect || (!proxy && !modelProxy(readConfig("config/settings.json")));
+    const auto route = takeRoute(args,false);
     if (cmd=="search") {
         auto author = take(args,"--author");
         auto scale = take(args,"--size");
@@ -126,7 +124,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
         if (!author.isEmpty()) query.addQueryItem("author",author);
         url.setQuery(query);
         List rows;
-        for (const auto &item : metadata(url,offline,direct).array()) {
+        for (const auto &item : metadata(url,offline,route).array()) {
             auto obj = item.toObject();
             auto repo = obj["id"].toString();
             if (!safeRepo(repo)) continue;
@@ -145,7 +143,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     if (args.size()!=1 || !safeRepo(args[0])) fail(2,"Specify author/repository");
     if (offline && pulling && !dry) fail(5,"Offline mode forbids downloading");
     const auto repo = args.first();
-    const auto obj = metadata(QUrl(Registry::modelEndpoint+"api/models/"+repo+"?blobs=true"),offline,direct).object();
+    const auto obj = metadata(QUrl(Registry::modelEndpoint+"api/models/"+repo+"?blobs=true"),offline,route).object();
     if (obj["id"].toString().compare(repo,Qt::CaseInsensitive)) fail(1,"Unexpected repository");
     List rows, filtered;
     QSet<QString> local;
@@ -183,17 +181,17 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     }
     selected["files"]=files;
     selected.remove("projectors");
-    const bool useProxy = !direct;
+    match["route"]=route;
     match["id"]=id;
     match["installed"]=local.contains(id);
     match["files"]=files;
     match["bytes"]=total;
-    match["proxy"]=useProxy;
+    match["proxy"]=route!="direct";
     match["source"]=Registry::modelEndpoint;
-    lines << Registry::modelEndpoint+" · "+QLocale().formattedDataSize(total)+(useProxy?" · system proxy":" · direct");
+    lines << Registry::modelEndpoint+" · "+QLocale().formattedDataSize(total)+" · "+route;
     auto plan = lines.join('\n');
     if (deploy) {
-        *deploy = {plan,selected,local.contains(id),useProxy,match["context"].toString()};
+        *deploy = {plan,selected,local.contains(id),route,match["context"].toString()};
         return 0;
     }
     if (!pulling || dry || local.contains(id)) {
@@ -203,7 +201,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     }
     if (!yes) confirm(plan);
     ensureDaemon();
-    auto result = request({{"action","pull"},{"model",selected},{"proxy",useProxy}});
+    auto result = request({{"action","pull"},{"model",selected},{"proxy",route}});
     if (detached) print(result,id);
     else watch(id);
     return 0;
@@ -217,8 +215,9 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
     const bool yes = options.removeAll("--yes");
     const bool pipe = options.removeAll("--non-interactive");
     const bool dry = options.removeAll("--dry-run");
-    const bool direct = options.contains("--direct") ||
-        (!options.contains("--proxy") && !modelProxy(readConfig("config/settings.json")));
+    const auto toolRoute = takeRoute(options,true,"--tool-proxy");
+    const auto route = takeRoute(options,false);
+    options << "--proxy="+route;
     const bool file = QFileInfo(input).isFile();
     if (file && !input.endsWith(".gguf",Qt::CaseInsensitive)) fail(2,"Expected a GGUF file");
     if (!file && (input.endsWith(".gguf",Qt::CaseInsensitive) || QDir::isAbsolutePath(input) || input.startsWith('.')))
@@ -247,7 +246,7 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
             params.addQueryItem("limit","10");
             url.setQuery(params);
             QStringList repos;
-            for (auto item : metadata(url,false,direct).array()) {
+            for (auto item : metadata(url,false,route).array()) {
                 auto repo = item.toObject()["id"].toString();
                 if (safeRepo(repo)) repos << repo;
             }
@@ -279,18 +278,18 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
         if (install) plan += tr("Requires engine installation: ","需要安装引擎：")+source;
         print({{"model",model},{"engine",engine},{"context",context},{"installEngine",install},
                {"engineSource",source},{"downloadModel",pull},{"files",deploy.model.value("files",List{})},
-               {"revision",deploy.model.value("revision")},{"proxy",deploy.proxy}},plan.trimmed());
+               {"revision",deploy.model.value("revision")},{"proxy",route!="direct"},{"route",route},{"toolRoute",toolRoute}},plan.trimmed());
         return model;
     }
     if (install) {
         if (offline) fail(4,"No local engine in offline mode");
-        auto args = QStringList{"install",engine};
+        auto args = QStringList{"install",engine,"--proxy="+toolRoute};
         if (yes) args << "--yes";
         engines(args,plan,true);
     } else if (pull && !yes) confirm(plan);
     if (pull) {
         ensureDaemon();
-        request({{"action","pull"},{"model",deploy.model},{"proxy",deploy.proxy}});
+        request({{"action","pull"},{"model",deploy.model},{"proxy",deploy.route}});
         watch(model,true);
     }
     return model;

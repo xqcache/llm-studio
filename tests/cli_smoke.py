@@ -30,6 +30,8 @@ with tempfile.TemporaryDirectory() as tmp:
     cli("engine", "check", "unsupported", code=4)
     cli("run", "not-installed", "--offline", "hello", code=4)
     cli("run", "model", "--direct", "--proxy", code=2)
+    for invalid in ("http://host", "http://user:token@host:8080", "https://invalid:8888", "socks5://localhost:0"):
+        assert "token" not in cli("engine", "check", "llama", "--proxy", invalid, code=2)["error"]
     tools = cli("engine", "list")["items"]
     assert "llama" in {t["id"] for t in tools}
     if sys.platform.startswith("linux"):
@@ -38,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
     settings = config / "settings.json"
     settings.write_text('{"privateToken":"never-print","other":42}')
     assert "privateToken" not in cli("config", "list")
-    assert cli("config", "get", "models.proxy")["value"] is False
+    assert cli("config", "get", "models.proxy")["value"] is True
     assert cli("config", "set", "models.proxy", "false")["value"] is False
     assert json.loads(settings.read_text())["other"] == 42
     assert not cli("config", "get", "models.proxy")["value"]

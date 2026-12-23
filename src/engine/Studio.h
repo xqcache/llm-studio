@@ -2,6 +2,7 @@
 #include "models/Library.h"
 #include "images/Pictures.h"
 #include "Registry.h"
+#include "network/DownloadRoute.h"
 #include "core/Workspace.h"
 #ifdef Q_OS_WIN
 #include "LocalInference.h"
@@ -86,6 +87,7 @@ class Studio : public QObject {
     Q_INVOKABLE void setViewOption(const QString &name, QVariant value);
     Q_INVOKABLE void inspectCache();
     Q_INVOKABLE void clearCache(QString token);
+    Q_INVOKABLE bool validProxy(QString s) const { return !s.trimmed().isEmpty() && !DownloadRoute::resolve(s,true).isEmpty(); }
     Q_INVOKABLE void copy(QString s);
     Q_INVOKABLE void reveal(QString name);
     Q_INVOKABLE QStringList lines(QString query, QString filter) const;

@@ -1,5 +1,5 @@
 #include "network/Transfer.h"
-#include "network/ToolNetwork.h"
+#include "network/DownloadRoute.h"
 #include <cstdio>
 
 using namespace Data;
@@ -70,18 +70,31 @@ int main(int argc, char **argv) {
         model.complete(true);
         return true;
     };
-    CHECK(fetch("fresh",false));
+    CHECK(fetch("fresh",true));
     CHECK(write("config/settings.json",{{"modelDownloadProxy",false}}));
     CHECK(fetch("direct",false,{},true));
     CHECK(origin.requests.last().toLower().contains("range: bytes=2-"));
+    Fixture custom;
+    CHECK(custom.listen());
+    const auto endpoint = QString("http://127.0.0.1:%1").arg(custom.listener.serverPort());
+    CHECK(fetch("model-custom",true,endpoint));
+    model.setProperty("tool",true);
+    CHECK(fetch("tool-custom",true,endpoint));
+    CHECK(fetch("tool-direct",false,QString("direct")));
+    model.setProperty("tool",false);
+    CHECK(custom.requests.size()==2);
+    CHECK(DownloadRoute::resolve("http://example.invalid:0").isEmpty());
+    CHECK(DownloadRoute::resolve("https://example.invalid:443").isEmpty());
+    CHECK(DownloadRoute::environment(endpoint).value("HTTPS_PROXY")==endpoint);
+    CHECK(DownloadRoute::environment("direct").value("NO_PROXY")=="*");
     CHECK(fetch("proxy",true,true));
     CHECK(!modelProxy(settings()));
     CHECK(fetch("image",false));
     CHECK(write("config/settings.json",{{"modelDownloadProxy",true}}));
     CHECK(fetch("saved",true));
     CHECK(fetch("override",false,false));
-    CHECK(origin.requests.size()==4 && proxy.requests.size()==2);
-    CHECK(proxy.requests.first().startsWith("GET http://fixture.invalid/proxy "));
+    CHECK(origin.requests.size()==4 && proxy.requests.size()==3);
+    CHECK(proxy.requests.first().startsWith("GET http://fixture.invalid/fresh "));
 #ifdef Q_OS_WIN
     QNetworkAccessManager tools;
     ToolNetwork::configure(tools);

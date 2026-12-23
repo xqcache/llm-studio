@@ -144,12 +144,12 @@ void Library::inspectDraft(QString repo) {
     });
 }
 
-void Library::installDraft() {
+void Library::installDraft(QString route) {
     if (waiting || transfer.busy() || preview.isEmpty() || preview.value("installed").toBool()) return;
-    startDraft(preview,{});
+    startDraft(preview,{},route);
 }
 
-void Library::startDraft(Map package, Map model) {
+void Library::startDraft(Map package, Map model, QString route) {
     auto folder = package.value("folder").toString();
     if (!model.isEmpty() && QFileInfo::exists(modelsRoot() + "/" + folder)) {
         // Repair a partial or damaged package alongside the old files, never in place.
@@ -171,7 +171,7 @@ void Library::startDraft(Map package, Map model) {
     }
     transfer.begin({{"id",model.isEmpty() ? "draft-" + digest(folder) : idOf(model)},
                     {"repo",package.value("repo")},{"quant","DFlash2"},{"bindTarget",model},
-                    {"componentOnly",true},{"draftPackage",package}},package.value("files").toList());
+                    {"componentOnly",true},{"draftPackage",package},{"downloadProxyOverride",route}},package.value("files").toList());
 }
 
 void Library::bindDraft(QString id, QString folder) {
@@ -363,7 +363,7 @@ Map Library::draftMatches() const {
     return result;
 }
 
-void Library::syncDraft(QString id) {
+void Library::syncDraft(QString id, QString route) {
     if (waiting || transfer.busy()) return;
     const auto model = find(id);
     const auto match = matchDraft(model,catalog);
@@ -372,18 +372,18 @@ void Library::syncDraft(QString id) {
         return;
     }
     const auto repo = match.value("repo").toString();
-    get("/" + repo + "?blobs=true",[this,model,match,repo](QJsonDocument doc) {
+    get("/" + repo + "?blobs=true",[this,model,match,repo,route](QJsonDocument doc) {
         const auto package = draftPackage(doc.object().toVariantMap(),repo);
         if (package.isEmpty() || package.value("revision") != match.value("revision")) {
             refreshCatalog();
             emit message("仓库版本或文件清单已变化，已重新查询，请稍后重试");
             return;
         }
-        resolveDraft(model,package);
+        resolveDraft(model,package,route);
     });
 }
 
-void Library::resolveDraft(Map model, Map package) {
+void Library::resolveDraft(Map model, Map package, QString route) {
     const auto id = idOf(model);
     if (id.isEmpty() || find(id) != model || transfer.busy() || waiting) return;
     const auto repo = package.value("repo");
@@ -398,13 +398,13 @@ void Library::resolveDraft(Map model, Map package) {
         if (item.value("revision").toString().isEmpty()) candidate = item.value("folder").toString();
     }
     if (candidate.isEmpty()) {
-        startDraft(package,model);
+        startDraft(package,model,route);
         return;
     }
-    checkFiles(candidate,package,[this,model,package,candidate,id](bool ok) {
+    checkFiles(candidate,package,[this,model,package,candidate,id,route](bool ok) {
         if (find(id) != model || transfer.busy() || waiting) return;
         if (!ok) {
-            startDraft(package,model);
+            startDraft(package,model,route);
             return;
         }
         // Record the verified revision for legacy folders only after both hashes match.

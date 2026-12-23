@@ -84,7 +84,10 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         rows = call("versions", repo, "--offline")["items"]
         assert len(rows) == 1
         identifier = rows[0]["id"]
-        assert not call("pull", repo, "--dry-run", "--offline")["proxy"]
+        assert call("pull", repo, "--dry-run", "--offline")["route"] == "system"
+        preview = call("run", repo, "--dry-run", "--proxy", "http://127.0.0.1:1", "--tool-proxy", "direct")
+        assert preview["route"] == "http://127.0.0.1:1" and preview["toolRoute"] == "direct"
+        assert call("pull", repo, "--dry-run", "--offline", "--proxy=socks5://127.0.0.1:2")["route"] == "socks5://127.0.0.1:2"
         call("config", "set", "models.proxy", "false")
         assert call("pull", repo, "--dry-run", "--proxy", "--offline")["proxy"]
         assert not call("config", "get", "models.proxy")["value"]

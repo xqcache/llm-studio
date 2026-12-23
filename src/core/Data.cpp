@@ -8,6 +8,7 @@
 namespace Data {
 namespace {
 bool externalHome = false;
+bool fallbackHome = false;
 QSettings locations() {
     return QSettings(QSettings::IniFormat, QSettings::UserScope, "Local", "LLM Studio");
 }
@@ -19,18 +20,21 @@ bool homeOverridden() { return externalHome; }
 // Resolve once before the first lock. Detached helpers inherit this exact root,
 // even if the user has already selected a different folder for the next launch.
 bool modelProxy(const Map &prefs, const QVariant &overrideValue) {
-    const auto value = overrideValue.isValid() ? overrideValue : prefs.value("modelDownloadProxy");
+    if (!overrideValue.isValid() && fallbackHome) return false;
+    const auto value = overrideValue.isValid() ? overrideValue : prefs.value("modelDownloadProxy",true);
     return value.typeId() == QMetaType::Bool && value.toBool();
 }
 
 bool initializeHome(bool requireSaved) {
     QString root = qEnvironmentVariable("LLM_STUDIO_HOME");
+    fallbackHome = false;
     externalHome = !root.isEmpty();
     if (!externalHome) {
         root = savedHome();
         if (root.isEmpty()) root = home();
         else if (root != defaultHome() && (!QFileInfo(root).isDir() || !QFileInfo(root).isWritable())) {
             if (requireSaved) return false;
+            fallbackHome = true;
             root = defaultHome();
         }
     }
@@ -124,6 +128,7 @@ bool under(const QString &dir, const QString &part) {
 }
 Map settings() {
     auto prefs = read("config/settings.json");
+    if (fallbackHome) prefs["modelDownloadProxy"] = false;
     prefs["models"] = path("models");
     if (!prefs.contains("cache"))
         prefs["cache"] = path("cache");

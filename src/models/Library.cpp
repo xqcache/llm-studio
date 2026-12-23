@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "network/DownloadRoute.h"
 #include "engine/Registry.h"
 #ifdef Q_OS_WIN
 #include "engine/LocalBackend.h"
@@ -547,14 +548,16 @@ bool Library::enqueueVerified(const Map &selected, const QVariant &proxy) {
     if (id != idOf(selected) || transfer.contains(id) || !find(id).isEmpty()) return false;
     model.remove("projectors");
     model.remove("draft");
-    if (proxy.isValid()) model["downloadProxyOverride"] = proxy.toBool();
+    const auto route = DownloadRoute::resolve(proxy);
+    if (route.isEmpty()) return false;
+    model["downloadProxyOverride"] = route;
     if (model.value("family").toString().isEmpty())
         model["family"] = model.value("repo").toString().section('/', -1);
     prepare(model);
     return transfer.contains(id) || !find(id).isEmpty();
 }
 
-void Library::install(int index, bool vision, int projector, bool draft) {
+void Library::install(int index, bool vision, int projector, bool draft, QString route) {
     if (index < 0 || index >= options.size())
         return;
     auto m = options.at(index).toMap();
@@ -568,6 +571,7 @@ void Library::install(int index, bool vision, int projector, bool draft) {
         local["files"] = parts;
         local["image"] = true;
         local["revision"] = m.value("revision");
+        if (!route.isEmpty()) local["downloadProxyOverride"] = route;
         prepare(local, true);
         return;
     }
@@ -589,13 +593,21 @@ void Library::install(int index, bool vision, int projector, bool draft) {
         m.remove("draft");
     if (m.value("family").toString().isEmpty())
         m["family"] = m.value("repo").toString().section('/', -1);
+    if (!route.isEmpty()) m["downloadProxyOverride"] = route;
     prepare(m);
 }
-void Library::update(QString id) {
-    if (updates.contains(id) && !find(id).isEmpty())
-        prepare(updates[id].toMap()["model"].toMap());
+void Library::update(QString id, QString route) {
+    if (updates.contains(id) && !find(id).isEmpty()) {
+        auto model = updates[id].toMap()["model"].toMap();
+        if (!route.isEmpty()) model["downloadProxyOverride"] = route;
+        prepare(model);
+    }
 }
 void Library::prepare(Map m, bool visionOnly) {
+    if (m.contains("downloadProxyOverride") && DownloadRoute::resolve(m["downloadProxyOverride"]).isEmpty()) {
+        emit message("代理地址无效");
+        return;
+    }
     if (transfer.contains(idOf(m)) || waiting || (!restoring && restricted(idOf(m)))) {
         emit message("请先结束当前任务或停止正在更新的模型");
         return;

@@ -2354,8 +2354,8 @@ class StudioUi : public QObject {
         QTRY_VERIFY(findVisual(w->contentItem(), "modelDownloadProxySwitch"));
         auto *toggle = findVisual(w->contentItem(), "modelDownloadProxySwitch");
         auto *option = toggle->parentItem();
-        QVERIFY(!option->property("value").toBool());
-        for (bool expected : {true, false}) {
+        QVERIFY(option->property("value").toBool());
+        for (bool expected : {false, true}) {
             QVERIFY(QMetaObject::invokeMethod(toggle, "clicked"));
             QTRY_COMPARE(option->property("value").toBool(), expected);
             QCOMPARE(settings()["modelDownloadProxy"].toBool(), expected);

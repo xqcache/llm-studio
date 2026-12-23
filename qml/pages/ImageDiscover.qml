@@ -54,7 +54,7 @@ ColumnLayout {
             else if (variants.pending.length) variants.includeParts()
         }
         function onPlan(entries, description) {
-            win.ask("确认下载组件", description, "下载", () => win.pictures.download(entries))
+            win.askDownload("确认下载组件", description, route => win.pictures.download(entries,route))
         }
         function onCatalogChanged() {
             if (variants.visible) variants.refreshLocal()
@@ -283,6 +283,7 @@ ColumnLayout {
     }
     Popup {
         id: variants
+        onAboutToShow: downloadRoute.reset()
         objectName: "imageVersions"
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -531,6 +532,7 @@ ColumnLayout {
                       (variants.advice.ok ? "AI推荐 " + variants.advice.label + "\n" : "") +
                       (variants.advice.reason || "") + "\n保存到  models/images/" + variants.repo
             }
+            DownloadRoute { id: downloadRoute; visible: !variants.allLocal }
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
@@ -542,7 +544,6 @@ ColumnLayout {
                            discover.service.estimate(variants.bytes + variants.reuseBytes))
                     font.pixelSize: 13
                 }
-                ModelDownloadProxy { compact: true; visible: !variants.allLocal }
                 Btn {
                     text: "取消"
                     onClicked: variants.close()
@@ -551,9 +552,9 @@ ColumnLayout {
                     text: variants.allLocal ? "已下载" : variants.bundledBytes ? "下载模型和组件" : "开始下载"
                     kind: "major"
                     objectName: "imageDownload"
-                    enabled: !!variants.missing.length && !variants.request
+                    enabled: downloadRoute.valid && !!variants.missing.length && !variants.request
                     onClicked: {
-                        discover.service.download(variants.chosen);
+                        discover.service.download(variants.chosen, downloadRoute.route);
                         variants.close();
                     }
                 }

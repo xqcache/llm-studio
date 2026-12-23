@@ -1,5 +1,5 @@
 #include "Tools.h"
-#include "network/ToolNetwork.h"
+#include "network/DownloadRoute.h"
 #include "LlamaRelease.h"
 #ifndef STUDIO_HEADLESS
 #include <QDesktopServices>
@@ -179,12 +179,14 @@ void Tools::notes(int row) {
     QDesktopServices::openUrl(QUrl(s.release + (ver.isEmpty() ? "" : "tag/" + ver)));
 #endif
 }
-void Tools::check(int row) {
+void Tools::check(int row, QString route) {
     if (row < 0 || row >= specs.size()) return;
-    if (!workers.isEmpty()) return workers.at(row)->check(row);
+    if (!workers.isEmpty()) return workers.at(row)->check(row,route);
     if (row != workerRow) return;
     if (busy || row < 0 || row >= specs.size())
         return;
+    if (!DownloadRoute::apply(net,DownloadRoute::resolve(route,true),true))
+        return finish("代理地址无效");
     auto spec = specs[row];
 #ifdef Q_OS_WIN
     windowsTool(row, "check");
@@ -286,12 +288,14 @@ void Tools::checkRelease(ToolSpec spec, const Map &marker, const QString &pinned
         finish("GitHub 发布中没有匹配的 ARM64 命令行安装包");
     });
 }
-void Tools::install(int row, bool rollback) {
+void Tools::install(int row, bool rollback, QString route) {
     if (row < 0 || row >= specs.size()) return;
-    if (!workers.isEmpty()) return workers.at(row)->install(row, rollback);
+    if (!workers.isEmpty()) return workers.at(row)->install(row, rollback,route);
     if (row != workerRow) return;
     if (busy || row < 0 || row >= specs.size())
         return;
+    if (!DownloadRoute::apply(net,DownloadRoute::resolve(route,true),true))
+        return finish("代理地址无效");
     if (QFileInfo::exists(path(specs[row].record()))) {
         finish("请先停止服务再安装或回退");
         return;
@@ -374,7 +378,6 @@ void Tools::download(QUrl url) {
 void Tools::requestPackage() {
     const qint64 offset = archive->size();
     QNetworkRequest req(source);
-    ToolNetwork::configure(net);
     ToolNetwork::prepare(req);
     req.setRawHeader("Accept-Encoding", "identity");
     if (offset) req.setRawHeader("Range", "bytes=" + QByteArray::number(offset) + "-");
@@ -614,7 +617,6 @@ void Tools::githubRequest(const QJsonObject &request) {
 }
 void Tools::windowsTool(int row, const QString &action) {
     helperError.clear();
-    ToolNetwork::configure(net);
     const auto spec = specs[row];
     const auto python = QStandardPaths::findExecutable("python.exe");
     QFile script(":/scripts/windows-tools.py");

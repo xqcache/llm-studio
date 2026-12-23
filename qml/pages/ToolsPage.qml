@@ -176,10 +176,8 @@ ColumnLayout {
                         text: tool.modelData.current ? "下载并更新" : "下载安装"
                         glyph: "download"
                         kind: "major"
-                        enabled: win.canInstallTool(tool.modelData) && (tool.packages || !!tool.modelData.available)
-                        onClicked: if (tool.packages) installer.show(tool.index); else win.ask(text + " " + tool.modelData.name, "从 " + tool.modelData.source + " 下载 " + tool.modelData.version + (tool.modelData.size ? "（" + win.pretty(tool.modelData.size) + "）" : "") + "。校验 SHA-256 后安装，只保留上一版。", "确认安装", function () {
-                            toolsManager.install(tool.index, false);
-                        })
+                        enabled: win.canInstallTool(tool.modelData)
+                        onClicked: installer.show(tool.index)
                     }
                     Btn {
                         text: "选择工具"

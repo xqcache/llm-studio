@@ -1,10 +1,11 @@
 #include "Client.h"
-#include "Console.h"
+#include "Routes.h"
 #include "daemon/Protocol.h"
 #include "engine/Tools.h"
 
 namespace Cli {
 int engines(QStringList args, const QString &preface, bool quiet) {
+    const auto route = takeRoute(args,true);
     bool yes = args.removeAll("--yes")>0;
     const auto action = args.value(0);
     if (args.size()!=2 || !QStringList{"check","install","update","rollback"}.contains(action))
@@ -35,15 +36,15 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     for (int i=0;i<targets.size();++i) if (targets[i].toInt()==0) tools.variant(index,i);
 #endif
     if (!rollback) {
-        tools.check(index);
+        tools.check(index,route);
         wait();
     }
     auto meta = row();
     const auto target = meta[rollback?"backup":"version"].toString();
     if (target.isEmpty()) fail(1,rollback ? "Backup unavailable" : tools.property("status").toString());
-    Map result{{"id",args[1]},{"current",before},{"version",target},{"source",Registry::tools[index].release},
+    Map result{{"route",route},{"id",args[1]},{"current",before},{"version",target},{"source",Registry::tools[index].release},
                {"packages",meta["packages"]},{"available",meta["available"]}};
-    QString plan = args[1]+" · "+target+" · "+Registry::tools[index].release;
+    QString plan = args[1]+" · "+target+" · "+Registry::tools[index].release+" · "+route;
     for (const auto &v : meta["packages"].toList()) plan += "\n"+v.toMap().value("name").toString();
     if (action=="check" || (!rollback && !meta["available"].toBool())) {
         print(result,plan);
@@ -60,7 +61,7 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     if ((state.contains("error") && state.value("code").toInt()!=4) || !state.value("instances").toList().isEmpty())
         fail(3,"Check running instances before modifying tools");
     if (before!=row()["current"].toString()) fail(3,"Installed version changed");
-    tools.install(index,rollback);
+    tools.install(index,rollback,route);
     wait();
     if (row()["current"].toString()!=target) fail(1,tools.property("status").toString());
     result["current"] = target;

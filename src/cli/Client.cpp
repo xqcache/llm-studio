@@ -1,4 +1,4 @@
-#include "Console.h"
+#include "Routes.h"
 #include "Client.h"
 #include "core/History.h"
 #include "daemon/Protocol.h"
@@ -244,9 +244,10 @@ int service(QStringList args) {
     QString ctx = option(args,"--ctx","4096").toUpper();
     QStringList flags;
     if (run) {
-        for (const auto flag : {"--yes","--direct","--proxy","--offline","--dry-run"})
+        const auto toolRoute = takeRoute(args,true,"--tool-proxy");
+        flags << "--tool-proxy="+toolRoute << "--proxy="+takeRoute(args,false);
+        for (const auto flag : {"--yes","--offline","--dry-run"})
             if (args.removeAll(flag)) flags << flag;
-        if (flags.contains("--direct") && flags.contains("--proxy")) fail(2,"Conflicting routes");
         if (args.contains("--quant")) flags << "--quant" << option(args,"--quant");
     }
     const auto port = option(args,"--port","0");

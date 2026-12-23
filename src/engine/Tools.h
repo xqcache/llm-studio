@@ -28,10 +28,10 @@ class Tools : public QObject {
     QVariantList engines() const;
     double progress() const;
     double speed() const { return rate.value; }
-    Q_INVOKABLE void check(int row);
+    Q_INVOKABLE void check(int row, QString route = QString());
     Q_INVOKABLE void interruptForExit();
     Q_INVOKABLE void variant(int row, int index);
-    Q_INVOKABLE void install(int row, bool rollback);
+    Q_INVOKABLE void install(int row, bool rollback, QString route = QString());
     Q_INVOKABLE void notes(int row);
   signals:
     void changed();

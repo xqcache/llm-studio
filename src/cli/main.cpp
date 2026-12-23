@@ -92,14 +92,14 @@ static int execute(QStringList args) {
     if (args.isEmpty() || cmd == "--help" || cmd == "help" || cmd == "-h") {
         QString help = "llms " STUDIO_VERSION "\n" + tr("Usage", "用法") + ": llms <command> [--json]\n"
             "  version | doctor [--fix]\n  config list | get KEY | set KEY VALUE\n"
-            "  list | inspect MODEL | engine list | engine check|install|update|rollback ID [--yes]\n"
+            "  list | inspect MODEL | engine list | engine check|install|update|rollback ID [--yes] [--direct|--proxy URL]\n"
             "  search TEXT [--author NAME] [--size 4B] | versions REPO | match REPO\n"
-            "  pull REPO [--quant Q] [--id ID] [--direct|--proxy] [--dry-run|--yes] [-d]\n"
+            "  pull REPO [--quant Q] [--id ID] [--direct|--proxy URL] [--dry-run|--yes] [-d]\n"
             "  downloads | download pause|resume|retry|cancel ID\n"
             "  gateway start [--port PORT] | gateway status | gateway stop\n"
             "  chat list | chat show ID\n"
             "  daemon start|status|stop|restart | ps | status | stop ID | logs ID\n"
-            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT] [--ctx 4K] [--offline|--direct|--proxy] [--dry-run|--yes] [--temporary]";
+            "  serve MODEL [-d] [--port PORT] [--ctx 4K] | run MODEL [PROMPT] [--ctx 4K] [--offline] [--direct|--proxy URL] [--tool-proxy URL] [--dry-run|--yes] [--temporary]";
         print({{"help",help}},help);
         return 0;
     }

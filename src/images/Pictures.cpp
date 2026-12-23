@@ -29,7 +29,6 @@ Pictures::Pictures(QObject *host) : QObject(host) {
     profiles = settings.take("profiles").toList();
     records = History::pictures("image");
     presets = History::pictures("preset");
-    ToolNetwork::configure(toolNetwork);
     loopback.setProxy(QNetworkProxy::NoProxy);
     idle.setSingleShot(true);
     timeout.setSingleShot(true);

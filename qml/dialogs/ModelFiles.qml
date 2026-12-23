@@ -80,7 +80,6 @@ Popup {
         spacing: 14
         RowLayout {
             PanelTitle { text: "更新与组件"; Layout.fillWidth: true }
-            ModelDownloadProxy { compact: true }
             Btn { kind: "icon"; glyph: "close"; onClicked: panel.close() }
         }
         ChoiceBox {
@@ -156,7 +155,7 @@ Popup {
                 enabled: panel.available && (win.off || panel.target.id !== studio.current.id)
                 onClicked: {
                     const id = panel.target.id
-                    win.ask("下载变化的分片", panel.update.names.join("\n") + "\n" + win.pretty(panel.update.size), "更新", () => library.update(id))
+                    win.askDownload("下载变化的分片", panel.update.names.join("\n") + "\n" + win.pretty(panel.update.size), route => library.update(id,route))
                 }
             }
         }
@@ -193,7 +192,7 @@ Popup {
                     enabled: panel.available && !panel.preview.installed
                     kind: "soft"
                     onClicked: {
-                        library.installDraft();
+                        win.askDownload("下载草稿模型",panel.preview.repo, route => library.installDraft(route));
                     }
                 }
             }

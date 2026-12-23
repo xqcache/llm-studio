@@ -303,6 +303,7 @@ ColumnLayout {
     }
     Popup {
         id: variants
+        onAboutToShow: downloadRoute.reset()
         objectName: "modelVariants"
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -410,6 +411,7 @@ ColumnLayout {
                       (variants.advice.ok ? "AI推荐 " + variants.advice.label + (variants.advice.context ? " · " + variants.advice.context + " Token" : "") + "\n" : "") +
                       (variants.advice.reason || "") + (variants.draft ? " · 草稿模型另计" : "")
             }
+            DownloadRoute { id: downloadRoute; visible: !variants.local || variants.addVision }
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
@@ -419,15 +421,14 @@ ColumnLayout {
                           : "所选文件　" + win.pretty(variants.selectionBytes) + " · " + win.pictures.estimate(variants.selectionBytes)
                     font.pixelSize: 13
                 }
-                ModelDownloadProxy { compact: true; visible: !variants.local || variants.addVision }
                 Btn {
                     text: variants.addVision ? "补充投影" : variants.entry.installed ? "已下载" : variants.entry.localStatus ? "已登记" : "开始下载"
                     glyph: "download"
                     kind: "major"
                     objectName: "startDownload"
-                    enabled: !!variants.entry.id && (!variants.local || variants.addVision) && !transfer.tasks.some(t => t.status.id === variants.entry.id) && !library.busy
+                    enabled: downloadRoute.valid && !!variants.entry.id && (!variants.local || variants.addVision) && !transfer.tasks.some(t => t.status.id === variants.entry.id) && !library.busy
                     onClicked: {
-                        library.install(variants.selected, variants.vision, variants.projector, variants.draft);
+                        library.install(variants.selected, variants.vision, variants.projector, variants.draft, downloadRoute.route);
                         variants.close();
                     }
                 }

@@ -10,7 +10,8 @@ Popup {
     anchors.centerIn: parent
     modal: true
     focus: true
-    width: 530
+    width: 560
+    onAboutToShow: downloadRoute.reset()
     padding: 23
     property int row: 0
     readonly property var item: toolsManager.engines[row] || ({})
@@ -25,7 +26,7 @@ Popup {
         row = index;
         open();
         if (!item.custom && !item.version)
-            toolsManager.check(row);
+            toolsManager.check(row, visible ? downloadRoute.route : "system");
     }
     background: Card { radius: 17 }
     Overlay.modal: Rectangle { color: win.colors.overlay }
@@ -51,6 +52,7 @@ Popup {
                 onActivated: index => box.show(index)
             }
             ChoiceBox {
+                visible: !!box.item.choices
                 Layout.preferredWidth: 190
                 Layout.preferredHeight: 36
                 model: box.item.choices || []
@@ -58,7 +60,7 @@ Popup {
                 enabled: !box.item.active && !box.item.custom
                 onActivated: index => {
                     toolsManager.variant(box.row, index);
-                    toolsManager.check(box.row);
+                    toolsManager.check(box.row, downloadRoute.route);
                 }
             }
         }
@@ -74,6 +76,7 @@ Popup {
             color: win.colors.secondary
             font.pixelSize: 13
         }
+        DownloadRoute { id: downloadRoute; tool: true }
         Hint {
             text: win.toolInUse(box.item.id) ? box.item.name + " 正在使用，停止服务后可更新此工具。" : box.item.custom ? "自定义路径由本机管理。" :
                   box.item.version && !box.item.available ? "已安装此版本。" :
@@ -84,18 +87,18 @@ Popup {
             Btn { text: "取消"; onClicked: box.close() }
             Btn {
                 text: "重新检查"
-                enabled: !box.item.active && !box.item.custom
-                onClicked: toolsManager.check(box.row)
+                enabled: downloadRoute.valid && !box.item.active && !box.item.custom
+                onClicked: toolsManager.check(box.row, downloadRoute.route)
             }
             Btn {
                 objectName: "confirmToolInstall"
                 text: "确认安装"
                 kind: "major"
                 glyph: "download"
-                enabled: win.canInstallTool(box.item) && !!box.item.available
+                enabled: downloadRoute.valid && win.canInstallTool(box.item) && !!box.item.available
                 onClicked: {
                     box.close();
-                    toolsManager.install(box.row, false);
+                    toolsManager.install(box.row, false, downloadRoute.route);
                 }
             }
         }

@@ -23,13 +23,13 @@ class Library : public QObject {
     QObject *feed() { return &discovery; }
     QVariantMap draftMatches() const;
     Q_INVOKABLE void refreshCatalog();
-    Q_INVOKABLE void syncDraft(QString id);
+    Q_INVOKABLE void syncDraft(QString id, QString route = QString());
     static QVariantMap matchDraft(const QVariantMap &model, const QVariantList &catalog);
     QVariantList drafts() const;
     QVariantMap draftPreview() const { return preview; }
     Q_INVOKABLE void inspectDraft(QString repo);
     Q_INVOKABLE void searchDrafts(QString query);
-    Q_INVOKABLE void installDraft();
+    Q_INVOKABLE void installDraft(QString route = QString());
     Q_INVOKABLE void verifyDraft(QString folder);
     Q_INVOKABLE void bindDraft(QString id, QString folder);
     Q_INVOKABLE void removeDraft(QString folder);
@@ -51,8 +51,8 @@ class Library : public QObject {
     Q_INVOKABLE void check(QString id);
     Q_INVOKABLE void verify(QString id);
     bool enqueueVerified(const QVariantMap &selected, const QVariant &proxy);
-    Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false);
-    Q_INVOKABLE void update(QString id);
+    Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false, QString route = QString());
+    Q_INVOKABLE void update(QString id, QString route = QString());
     Q_INVOKABLE void remove(QString id);
     Q_INVOKABLE qint64 bytesToRemove(QString id) const;
     Transfer transfer;
@@ -75,11 +75,11 @@ class Library : public QObject {
     QVariantList catalog;
     QString catalogStatus;
     QNetworkAccessManager catalogNet;
-    void resolveDraft(QVariantMap target, QVariantMap package);
+    void resolveDraft(QVariantMap target, QVariantMap package, QString route = QString());
     // Isolated tests feed public-repository fixtures without contacting the hub.
     friend class DownloadTest;
     friend class StudioUi;
-    void startDraft(QVariantMap package, QVariantMap target);
+    void startDraft(QVariantMap package, QVariantMap target, QString route = QString());
     void checkFiles(QString folder, QVariantMap package, std::function<void(bool)> done);
     QString notice, searchAuthor, searchTerm;
     void cacheResults();

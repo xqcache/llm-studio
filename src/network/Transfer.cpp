@@ -1,5 +1,5 @@
 #include "Transfer.h"
-#include "ToolNetwork.h"
+#include "DownloadRoute.h"
 #include <QtConcurrent>
 using namespace Data;
 Transfer::Transfer(QObject *p) : QObject(p) {
@@ -76,7 +76,7 @@ void Transfer::complete(bool ok, const QString &why) {
 }
 void Transfer::reconnectModel() {
     // Image tool installers share this class, but always use the system route.
-    if (property("tool").toBool() || phase != "下载中" || !reply) return;
+    if (job.contains("downloadProxyOverride") || property("tool").toBool() || phase != "下载中" || !reply) return;
     detach();
     next();
 }
@@ -173,17 +173,12 @@ void Transfer::next() {
         r.setRawHeader("Range", "bytes=" + QByteArray::number(base) + "-");
     // Apply the route to this transfer only, including automatic redirects.
     // Re-evaluate on resume and for each shard. Never reuse the previous route.
-    if (property("tool").toBool()) {
-        ToolNetwork::configure(net);
-        ToolNetwork::prepare(r);
-    } else {
-        const auto route = modelProxy(settings(), job.value("downloadProxyOverride"))
-                               ? QNetworkProxy::DefaultProxy : QNetworkProxy::NoProxy;
-        if (net.proxyFactory() || net.proxy().type() != route) {
-            net.clearConnectionCache();
-            net.setProxy(route);
-        }
+    const bool tool = property("tool").toBool();
+    if (!DownloadRoute::apply(net,DownloadRoute::resolve(job.value("downloadProxyOverride"),tool),tool)) {
+        fail("代理无效，请指定 HTTP 或 SOCKS5 地址和端口");
+        return;
     }
+    if (tool) ToolNetwork::prepare(r);
     reply = net.get(r);
     reply->setReadBufferSize(4 * 1024 * 1024);
     rate.start(base);

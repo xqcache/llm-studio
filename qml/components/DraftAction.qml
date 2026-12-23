@@ -41,7 +41,11 @@ RowLayout {
         onClicked: {
             if (row.transferring) win.page = 5;
             else if (row.failed || row.match.current) library.refreshCatalog();
-            else library.syncDraft(row.modelEntry.id);
+            else if (row.match.local) library.syncDraft(row.modelEntry.id);
+            else {
+                const key = row.modelEntry.id
+                win.askDownload("下载并关联 DFlash2", row.match.repo, route => library.syncDraft(key,route))
+            }
         }
     }
 }

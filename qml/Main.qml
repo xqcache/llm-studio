@@ -69,6 +69,49 @@ ApplicationWindow {
     readonly property bool imageSection: [0,3,4,7].includes(page)
     readonly property var imagePages: ["ImageOverview","","","ImageLibrary","ImageDiscover","","","ImageTools"]
     ModelFiles { id: modelFiles }
+    function askDownload(title, body, callback) {
+        downloadBox.heading = title
+        downloadBox.description = body
+        downloadBox.accept = callback
+        downloadBox.open()
+    }
+    Popup {
+        id: downloadBox
+        property string heading
+        property string description
+        property var accept
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 545
+        padding: 22
+        background: Card {}
+        onAboutToShow: route.reset()
+        onClosed: accept = null
+        contentItem: ColumnLayout {
+            spacing: 15
+            PanelTitle { text: downloadBox.heading }
+            LabelText {
+                Layout.fillWidth: true
+                text: downloadBox.description
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                maximumLineCount: 9
+                elide: Text.ElideRight
+            }
+            DownloadRoute { id: route }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Btn { text: "取消"; onClicked: downloadBox.close() }
+                Btn {
+                    text: "确认下载"
+                    enabled: route.valid
+                    kind: "major"
+                    onClicked: { downloadBox.accept(route.route); downloadBox.close() }
+                }
+            }
+        }
+    }
     function imageSize(m) {
         return (m.resultWidth || m.width) + " × " + (m.resultHeight || m.height)
     }
