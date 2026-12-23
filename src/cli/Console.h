@@ -10,6 +10,7 @@ struct Failure {
 };
 inline bool chinese = false;
 inline bool json = false;
+inline bool bordered = false;
 inline QString tr(const char *en, const char *zh) {
     return QString::fromUtf8(chinese ? zh : en);
 }
@@ -21,9 +22,7 @@ inline void send(FILE *out, const QByteArray &bytes) {
 inline QByteArray encode(const Map &map) {
     return QJsonDocument(QJsonObject::fromVariantMap(map)).toJson(QJsonDocument::Compact) + '\n';
 }
-inline void print(const Map &result, const QString &text) {
-    send(stdout, json ? encode(result) : text.toUtf8() + '\n');
-}
+void print(const Map &result, const QString &text);
 inline Map readConfig(const QString &file) {
     QFile f(path(file));
     if (!f.exists()) return {};
@@ -50,18 +49,5 @@ inline Map summary(const Map &m) {
     out["name"] = name(m);
     return out;
 }
-inline void table(const List &rows, const QStringList &keys) {
-    QStringList lines{keys.join('\t')};
-    for (const auto &v : rows) {
-        const auto row = v.toMap();
-        QStringList cells;
-        for (const auto &key : keys) {
-            auto field = row.value(key).toString();
-            field.remove(QRegularExpression("[\\x00-\\x1f\\x7f]"));
-            cells << (field.isEmpty() ? "-" : field);
-        }
-        lines << cells.join('\t');
-    }
-    print({{"items", rows}}, lines.join('\n'));
-}
+void table(const List &rows, const QStringList &keys);
 }

@@ -138,8 +138,12 @@ static void removeModel(QStringList args) {
 static int execute(QStringList args) {
     json = args.removeAll("--json") > 0;
     chinese = QLocale::system().language() == QLocale::Chinese;
+    const bool wantTable = args.removeAll("--table") > 0;
+    if (wantTable && json)
+        fail(2, tr("Choose either --table or --json.", "--table 和 --json 只能选一个。"));
     const QString cmd = args.value(0);
     if (showHelp(args)) return 0;
+    bordered = wantTable;
     if (args.size() == 1 && (cmd == "--version" || cmd == "version")) {
         print({{"version",STUDIO_VERSION},{"protocol",1}}, "ModelIsle CLI " STUDIO_VERSION);
         return 0;

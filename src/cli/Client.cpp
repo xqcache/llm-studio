@@ -117,7 +117,7 @@ void chat(const Map &info, QString prompt, bool temporary) {
                 const auto token = choice["delta"].toObject()["content"].toString();
                 if (choice["finish_reason"].isString()) complete = true;
                 answer += token;
-                if (!json) send(stdout, token.toUtf8());
+                if (!json && !bordered) send(stdout, token.toUtf8());
             }
         };
         QTimer timer;
@@ -134,7 +134,7 @@ void chat(const Map &info, QString prompt, bool temporary) {
         if (canceled) fail(130,"Canceled");
         if (r->error()) fail(1,r->errorString());
         if (!complete) fail(1,"Incomplete chat stream");
-        if (json) print({{"model",info.value("model")},{"answer",answer}},{});
+        if (json || bordered) print({{"model",info.value("model")},{"answer",answer}},{});
         else send(stdout,"\n");
         if (interactive && !temporary && !answer.isEmpty() &&
             !History::append(engine,key,session,prompt,answer,false))

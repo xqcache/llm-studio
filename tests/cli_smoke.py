@@ -1,4 +1,5 @@
 """Black box checks use an isolated workspace, no network or installed models."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -80,7 +81,47 @@ with tempfile.TemporaryDirectory() as tmp:
     cli("help", "missing", code=2)
     cli("engine", "missing", "--help", code=2)
     assert not (root / "run/llmsd.lock").exists()
+    def plain(*args, columns=100):
+        return subprocess.run([str(exe), *args], env=dict(env, COLUMNS=str(columns)),
+                              check=True, capture_output=True, timeout=10,
+                              encoding="utf-8").stdout.splitlines()
+
+    # Search with an offline fixture, including an unknown scale and long repo.
+    url = "https://hf-mirror.com/api/models?search=demo&filter=gguf&limit=100"
+    cache = root / "cache/metadata" / ("cli-" + hashlib.sha256(url.encode()).hexdigest() + ".json")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    repos = [("org/Example-35B-A3B-Long-Edition-GGUF", "35B", 12345678),
+             ("lab/Model-9B", "9B", 57), ("other/demo", "", 0)]
+    cache.write_text(json.dumps([{"id": r, "downloads": n} for r, _, n in repos]))
+    search = ("search", "demo", "--offline")
+    expected = [("repo", "size", "downloads")] + repos
+    width = max(len(r) for r, _, _ in expected)
+    assert plain(*search) == [f"{r:<{width}}  {s or '-':>4}  {n:>9}" for r, s, n in expected]
+    assert cli(*search)["items"] == [{"repo": r, "size": s, "downloads": n} for r, s, n in repos]
+    boxed = plain(*search, "--table")
+    assert boxed == plain("--table", *search)
+    rule = "+" + "-" * (width + 2) + "+------+-----------+"
+    assert boxed[0] == boxed[2] == boxed[-1] == rule
+    assert [boxed[1]] + boxed[3:-1] == [
+        f"| {r:<{width}} | {s or '-':>4} | {n:>9} |" for r, s, n in expected]
+    assert all(len(line) == 40 for line in plain(*search, "--table", columns=40))
+    err = cli(*search, "--table", code=2)["error"]
+    assert "--json" in err and "--table" in err
+    assert "--table" in cli("search", "--help")["help"]
+    narrow = plain(*search, columns=40)
+    assert all(len(line) <= 40 for line in narrow)
+    assert narrow[1][:23] + narrow[2] == repos[0][0]
+    assert narrow[1].endswith("35B   12345678")
+
     index = config / "models.json"
+    index.write_text(json.dumps({"models": [{"id": "a", "family": "中文模型", "quant": "Q8_0"},
+                                           {"id": "b", "family": "Cafe\u0301\t", "quant": "Q4_K_M"}]}))
+    header, wide, accent = plain("list")
+    assert header.startswith("id  name      quant")
+    assert wide.startswith("a   中文模型  Q8_0")
+    assert "| a  | 中文模型 |" in plain("list", "--table")[3]
+    assert plain("inspect", "a", "--table")[1].startswith("| field")
+    assert accent.startswith("b   Cafe\u0301      Q4_K_M")
     index.write_text(json.dumps({"models": [{"id": "a", "repo": "org/test", "quant": "Q8_0"},
                                            {"id": "b", "repo": "org/test", "quant": "Q8_0"}]}))
     assert len(cli("list")["items"]) == 2

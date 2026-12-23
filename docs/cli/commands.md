@@ -20,6 +20,18 @@ Windows 使用同目录的 `llms.exe`。上述安装复用当前 Qt 运行环境
 
 `llms --help` 按用途列出命令。用 `llms run -h` 或 `llms engine install --help` 查看具体选项，也可以写成 `llms help engine install`。帮助支持中文和英文，无需启动后台服务。
 
+## 输出格式
+
+列表默认按列对齐，长名称在窄终端中续行。`--table` 显示带边框的表格，单条记录按字段和值分列。`--json` 输出供脚本读取的 JSON。两个选项互斥，均可放在命令前或命令后。
+
+```sh
+llms search demo
+llms search demo --table
+llms search demo --json
+```
+
+`run` 默认逐字输出，使用 `--table` 或 `--json` 时会等本次回答完成后一起输出。
+
 ## 已接入的命令
 
 | 用途 | 命令 |

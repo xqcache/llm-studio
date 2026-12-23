@@ -1,4 +1,4 @@
-add_executable(llms main.cpp Help.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
+add_executable(llms main.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
 target_compile_definitions(llms PRIVATE STUDIO_HEADLESS)
 set(script_root "${PROJECT_SOURCE_DIR}/scripts")
 qt_add_resources(llms cli_scripts PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES

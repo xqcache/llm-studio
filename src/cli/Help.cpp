@@ -142,6 +142,7 @@ QString render(const QString &topic) {
         option("    --yes","Skip the confirmation prompt","跳过确认提示");
     option("-h, --help","Display this help and exit","显示帮助并退出");
     if (topic.isEmpty()) option("    --version","Print version information and exit","显示版本信息并退出");
+    option("    --table","Draw table borders (incompatible with --json)","显示带边框的表格，与 --json 互斥");
     option("    --json","Write machine-readable JSON","以 JSON 格式输出");
 
     if (topic.isEmpty()) {
@@ -157,6 +158,8 @@ QString render(const QString &topic) {
         lines << "" << tr("Examples", "示例") << "  llms run MODEL --offline"
               << "  llms run MODEL \"Hello\" --ctx 8K";
     } else if (metadata) {
+        if (topic=="search") lines << "" << tr("Examples", "示例") << "  llms search TEXT --table"
+                                   << "  llms search TEXT --json";
         if (topic!="search") lines << "" << tr("REPO is an author/repository pair.", "REPO 使用 作者/仓库名 格式。");
         if (pull) lines << "" << tr("Example", "示例") << "  llms pull owner/repo --quant Q4_K_M --dry-run";
     } else if (topic=="config set") {
