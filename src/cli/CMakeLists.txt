@@ -1,4 +1,4 @@
-add_executable(modelisle main.cpp Media.cpp ModelNames.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
+add_executable(modelisle main.cpp Tui.cpp Terminal.cpp Media.cpp ModelNames.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
 target_compile_definitions(modelisle PRIVATE STUDIO_HEADLESS)
 set(script_root "${PROJECT_SOURCE_DIR}/scripts")
 qt_add_resources(modelisle cli_scripts PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES
@@ -44,6 +44,9 @@ if(BUILD_TESTING)
                 add_test(NAME desktop_bridge COMMAND services_test "$<TARGET_FILE:daemon_fixture>")
                 set_tests_properties(desktop_bridge PROPERTIES TIMEOUT 45)
             endif()
+            add_test(NAME tui_smoke COMMAND "${Python3_EXECUTABLE}" -IB
+                "${PROJECT_SOURCE_DIR}/tests/tui_smoke.py" "$<TARGET_FILE:modelisle>" "$<TARGET_FILE:daemon_fixture>")
+            set_tests_properties(tui_smoke PROPERTIES TIMEOUT 55)
             add_test(NAME daemon_smoke COMMAND "${Python3_EXECUTABLE}" -IB
                 "${PROJECT_SOURCE_DIR}/tests/daemon_smoke.py" "$<TARGET_FILE:modelisle>" "$<TARGET_FILE:daemon_fixture>")
             set_tests_properties(daemon_smoke PROPERTIES TIMEOUT 60)

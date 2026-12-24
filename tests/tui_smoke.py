@@ -1,0 +1,171 @@
+"""Isolated terminal and snapshot checks using a loopback test worker."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+exe, fixture = [Path(a).resolve() for a in sys.argv[1:]]
+
+
+def cli(*args, code=0):
+    p = subprocess.run([exe, *args], input=b"", capture_output=True, env=env, timeout=12)
+    assert p.returncode == code, (args, p.returncode, p.stderr)
+    assert b"\x1b" not in p.stdout
+    return p.stdout if not code else p.stderr
+
+
+def interactive():
+    import fcntl
+    import pty
+    import select
+    import struct
+    import termios
+    def settings():
+        attrs = termios.tcgetattr(slave)
+        # Darwin sets PENDIN on returning to canonical mode until the next read.
+        attrs[3] &= ~getattr(termios, "PENDIN", 0)
+        return attrs
+
+    master, slave = pty.openpty()
+    saved = settings()
+
+    def resize(rows, cols):
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    resize(21, 84)
+    proc = subprocess.Popen([exe, "tui"], env=env, stdin=slave, stdout=slave, stderr=slave)
+
+    def expect(text, keys=b"", timeout=10):
+        if keys:
+            os.write(master, keys)
+        data = b""
+        deadline = time.monotonic() + timeout
+        while text.encode() not in data:
+            assert time.monotonic() < deadline, (text, data[-700:])
+            if select.select([master], [], [], .1)[0]:
+                data += os.read(master, 16384)
+        assert b"\033]52;" not in data
+        return data
+
+    try:
+        expect("sample")
+        expect("Keyboard shortcuts", b"?")
+        expect("ModelIsle", b"?")
+        expect("second", b"\033[B")
+        expect("sample", b"\033[A")
+        expect("Start via", b"s")
+        expect("No change", b"n")
+        assert not json.loads(cli("daemon", "status", "--json"))["running"]
+        resize(8, 32)
+        expect("Resize")
+        resize(24, 84)
+        expect("sample")
+        expect("Start via", b"s")
+        expect("ready", b"y")
+        rows = json.loads(cli("tui", "--json"))["items"]
+        ident = next(r["id"] for r in rows if r["section"] == "instances")
+        expect("Health probe", b"l")
+        expect("ready", b"\x1b")
+        expect("> ", b"c")
+        # The synthetic worker streams the same text back. Wait for a second prompt.
+        assert b"fixture" in expect("> ", b"fixture\n")
+        expect("ready", b"/exit\n")
+        expect("Stop instance", b"x")
+        expect("No change", b"n")
+        expect("Pause / resume", b"\t")
+        expect("Cancel download", b"x")
+        expect("Request accepted", b"y")
+        assert not json.loads(cli("downloads", "--json"))["items"]
+        # A CLI job appears in the other client. Only a local test process is started.
+        images = subprocess.run([exe, "image", "jobs", "--json"], capture_output=True, env=env, timeout=8)
+        if b"Rebuild modelisled" not in images.stderr:
+            assert images.returncode == 0, images.stderr
+            task = json.loads(cli("image", "generate", "slow", "-d", "--json"))["id"]
+            expect("Move up next", b"\033[C")
+            expect("Canvas", b"r")
+            expect("Cancel image", b"x")
+            expect("Request accepted", b"y")
+            assert json.loads(cli("image", "status", task, "--json"))["state"] == "cancelled"
+        expect("Stop", b"2")
+        expect("\033[?1049l", b"q")
+        assert proc.wait(timeout=4) == 0
+        assert settings() == saved
+        assert json.loads(cli("ps", "--json"))["items"][0]["id"] == ident
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(master)
+        os.close(slave)
+
+    master, slave = pty.openpty()
+    saved = settings()
+    proc = subprocess.Popen([exe, "tui"], env=env, stdin=slave, stdout=slave, stderr=slave)
+    try:
+        expect("ModelIsle")
+        expect("ready", b"2")
+        expect("Stop instance", b"x")
+        expect("Request accepted", b"y")
+        expect("\033[?1049l", b"\x03")
+        assert proc.wait(timeout=4) == 0 and settings() == saved
+        for _ in range(40):
+            if not json.loads(cli("ps", "--json"))["items"]:
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError("instance did not stop")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(master)
+        os.close(slave)
+
+
+with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp:
+    root = Path(tmp)
+    env = dict(os.environ, MODELISLE_HOME=tmp, LLM_STUDIO_HOME=str(root / "unused"),
+               TERM="xterm-256color", HF_HUB_OFFLINE="1")
+    cli("doctor", "--fix")
+    config = root / ("config/windows" if os.name == "nt" else "config")
+    (config / "settings.json").write_text(json.dumps(dict(language="en-US", defaultEngine="llama")))
+    worker = root / "engines/llama.cpp" / ("llama-server" + exe.suffix)
+    worker.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(fixture, worker)
+    (root / "models/demo.gguf").write_bytes(b"test")
+    part = dict(role="weight", path="demo.gguf", size=4)
+    models = [dict(id="sample", family="示例模型", files=[part], quant="Q4", alias="fixture"),
+              dict(id="second", family="Unrecognized\x1b]52;blocked\x07", files=[part])]
+    (config / "models.json").write_text(json.dumps(dict(models=models)))
+    try:
+        pending = config / "downloads.json"
+        pending.write_text(json.dumps({"pending": [{"key": "pending-id", "model": {"id": "fixture/repo"}}]}))
+        assert json.loads(cli("tui", "--json"))["items"][-1]["state"] == "paused"
+        key = "hf-" + hashlib.sha256(b"fixture/repo/demo.Q4").hexdigest()[:20]
+        file = dict(rfilename="demo.Q4.gguf", size=4, lfs={"sha256": hashlib.sha256(b"test").hexdigest()})
+        info = dict(id="fixture/repo", sha="a" * 40, siblings=[file])
+        pending.write_text(json.dumps({"pending": [dict(key=key, model=info, downloadProxyOverride="direct")]}))
+        profile = dict(id="art", name="Canvas", engine="sd", kind="checkpoint", model="models/demo.gguf")
+        (config / "pictures.json").write_text(json.dumps(dict(profiles=[profile], selected="art")))
+        server = root / "engines/images/sd" / ("sd-server" + exe.suffix)
+        server.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(fixture, server)
+        plain = cli("tui")
+        assert plain == cli("tui", "--once") and b"sample" in plain
+        assert b"|" in cli("tui", "--table") and b"--once" in cli("tui", "--help")
+        rows = json.loads(cli("tui", "--json"))["items"]
+        assert rows[0]["state"] == "stopped" and rows[1]["name"] == "示例模型"
+        assert json.loads(cli("tui", "--bad", "--json", code=2))["code"] == 2
+        assert not json.loads(cli("daemon", "status", "--json"))["running"]
+        if os.name == "posix":
+            interactive()
+            print("Terminal controls, reconnect and restoration OK")
+    finally:
+        if json.loads(cli("daemon", "status", "--json"))["running"]:
+            subprocess.run([exe, "stop", "--all"], env=env, capture_output=True, timeout=8)
+            subprocess.run([exe, "daemon", "stop"], env=env, capture_output=True, timeout=8)

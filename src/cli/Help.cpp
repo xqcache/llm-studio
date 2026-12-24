@@ -24,6 +24,7 @@ const Entry commands[] = {
     {"alias", "COMMAND", "Set or reset a local CLI alias", "设置或恢复本地模型别名"},
     {"rm", "MODEL", "Remove a local model, keeping shared files", "移除本地模型，保留共享文件"},
     {"", "", "Inference and chat", "推理与对话"},
+    {"tui", "", "Open the interactive terminal dashboard", "打开交互式终端面板"},
     {"run", "MODEL [PROMPT]", "Chat or send a single prompt", "开始对话或单次提问"},
     {"serve", "MODEL", "Start a local inference service", "启动本地推理服务"},
     {"ps", "", "List background instances", "列出后台实例"},
@@ -164,6 +165,13 @@ QString render(const QString &topic) {
     if (run) {
         option("    --prompt TEXT","Send a single prompt","发送一次提问");
         option("    --temporary","Skip saving interactive chat history","不保存交互式对话历史");
+    }
+    if (topic=="tui") {
+        option("    --once","Print one snapshot and quit","打印一次快照后退出");
+        lines << tr("  Tab switches panels, arrows select, ? shows keys, q quits.",
+                    "  Tab 切换页面，方向键选择，? 查看按键，q 退出。")
+              << tr("  Pipes, --json and --table always use snapshot mode.",
+                    "  管道、--json 和 --table 自动使用快照模式。");
     }
     if (topic=="ocr") {
         option("    --instance ID","Select a running vision instance","选择运行中的视觉实例");

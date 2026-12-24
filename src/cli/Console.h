@@ -68,5 +68,7 @@ inline Map summary(const Map &m) {
     out["author"] = safeRepo(repo) ? repo.section('/', 0, 0) : m.value("author").toString();
     return out;
 }
+int cells(QStringView cluster);
+void interactiveChat(const Map &info);
 void table(const List &rows, const QStringList &keys);
 }

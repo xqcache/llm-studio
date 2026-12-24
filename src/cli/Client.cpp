@@ -138,7 +138,11 @@ void chat(const Map &info, QString prompt, bool temporary) {
                 const auto token = choice["delta"].toObject()["content"].toString();
                 if (choice["finish_reason"].isString()) complete = true;
                 answer += token;
-                if (!json && !bordered) send(stdout, token.toUtf8());
+                if (!json && !bordered) {
+                    // A response may contain terminal control sequences.
+                    static const QRegularExpression unsafe("[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]");
+                    send(stdout,interactive ? QString(token).remove(unsafe).toUtf8() : token.toUtf8());
+                }
             }
         };
         QTimer timer;
@@ -163,6 +167,24 @@ void chat(const Map &info, QString prompt, bool temporary) {
         messages.append(QJsonObject{{"role","assistant"},{"content",answer}});
     } while (interactive);
 }
+}
+
+QString instanceLog(const QString &id) {
+    static const QRegularExpression valid("^[a-f0-9]{16}$");
+    if (!valid.match(id).hasMatch()) fail(2,"Invalid instance ID");
+    QFile file(path("run/logs/"+id+".log"));
+    if (!file.open(QIODevice::ReadOnly)) fail(4,tr("Log unavailable","日志不可用"));
+    if (file.size()>32768) file.seek(file.size()-32768);
+    return QString::fromUtf8(file.read(32768));
+}
+
+void interactiveChat(const Map &info) {
+    canceled=0;
+    auto previous=std::signal(SIGINT,interrupt);
+    auto restore=qScopeGuard([&]{ std::signal(SIGINT,previous); });
+    send(stderr,tr("Chat · /clear resets context · /exit returns to the dashboard\n",
+                   "对话 · /clear 重置上下文 · /exit 返回面板\n").toUtf8());
+    chat(info,{},false);
 }
 
 void ensureDaemon() { start(true); }
@@ -205,11 +227,8 @@ int service(QStringList args) {
         table(current["instances"].toList(),{"id","model","engine","port","context","state","outputTokens","tokensPerSecond","energyWh"});
         return 0;
     }
-    if (verb=="logs" && args.size()==1 && QRegularExpression("^[a-f0-9]{16}$").match(args[0]).hasMatch()) {
-        QFile f(path("run/logs/"+args.first()+".log"));
-        if (!f.open(QIODevice::ReadOnly)) fail(4,"Log unavailable");
-        if (f.size()>32768) f.seek(f.size()-32768);
-        auto log = QString::fromUtf8(f.readAll());
+    if (verb=="logs" && args.size()==1) {
+        const auto log=instanceLog(args.first());
         print({{"log",log}},log);
         return 0;
     }

@@ -21,6 +21,8 @@ int terminalColumns() {
     return qEnvironmentVariableIntValue("COLUMNS");
 }
 
+} // namespace
+
 // Estimate terminal cells per grapheme. Keep combining marks and emoji sequences
 // with their base character, and treat ambiguous-width characters as narrow.
 int cells(QStringView cluster) {
@@ -39,6 +41,7 @@ int cells(QStringView cluster) {
     return wide ? 2 : 1;
 }
 
+namespace {
 struct Line {
     QString text;
     int width = 0;

@@ -20,4 +20,5 @@ public:
 private:
     Map overrides;
 };
+Map localSummary(const Map &model, const ModelNames &names);
 } // namespace Cli
