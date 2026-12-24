@@ -95,6 +95,9 @@ ApplicationWindow {
     Connections {
         target: studio.services
         function onNotice(text) { win.msg(text) }
+        function onMemoryWarning(text, token) {
+            win.ask("启动可能导致内存紧张", text, "仍要启动", () => studio.services.confirmMemory(token))
+        }
     }
     function askDownload(title, body, callback) {
         downloadBox.heading = title

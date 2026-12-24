@@ -12,7 +12,7 @@
 #endif
 #include "models/Removal.h"
 #include "engine/Registry.h"
-#include "models/Match.h"
+#include "LaunchMemory.h"
 using namespace Data;
 using Ipc::error;
 
@@ -222,9 +222,11 @@ Map Instances::launch(const Map &req) {
         info["reused"] = true;
         return info;
     }
-    qint64 used = bytes;
-    for (auto &j : jobs) if (j.child) used += j.bytes;
-    if (double(used)/1073741824. > Match::deviceFor({}).budget()) return error(3,"Model weights exceed memory budget");
+    qint64 activeBytes=0;
+    for (const auto &j : jobs) if (j.child) activeBytes+=j.bytes;
+    const auto memory=LaunchMemory::check(Match::deviceFor(),id,bytes,activeBytes,
+                                          req.value("memoryConfirmation").toString());
+    if (!memory.isEmpty()) return memory;
     QTcpServer test;
     test.setProxy(QNetworkProxy::NoProxy);
     int preferred=port ? port : saved.value("port").toInt();

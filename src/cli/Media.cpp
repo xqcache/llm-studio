@@ -162,12 +162,12 @@ void image(QStringList args) {
     print(result,text);
 }
 
-Map vision(QString instance,QString model,QString engine) {
+Map vision(QString instance,QString model,QString engine,bool allowOverBudget) {
     if (!model.isEmpty()) {
         const auto local=ModelNames().resolve(models(),{model,false});
         ensureDaemon();
-        const auto row=checked(Ipc::call({{"op","start"},{"engine",engine},{"modelId",idOf(local)},
-                                          {"temporary",true},{"requireVision",true}}));
+        const auto row=launchInstance({{"op","start"},{"engine",engine},{"modelId",idOf(local)},
+                                       {"temporary",true},{"requireVision",true}},allowOverBudget);
         instance=idOf(row);
     }
     QDeadlineTimer timeout(180000);
@@ -210,6 +210,8 @@ QString recognize(const Map &row,const QString &prompt,const QByteArray &image) 
 }
 void ocr(QStringList args) {
     const auto instance=take(args,"--instance"),model=take(args,"--model");
+    const bool allowOverBudget=args.removeAll("--allow-over-budget")>0;
+    if (allowOverBudget && model.isEmpty()) fail(2,"--allow-over-budget requires --model");
     if ((!instance.isEmpty() && !model.isEmpty()) || (model.isEmpty() && args.contains("--engine")))
         fail(2,"Use --instance ID or --model MODEL [--engine ID]");
     const auto engine=take(args,"--engine","llama"),out=outputFile(args);
@@ -226,7 +228,7 @@ void ocr(QStringList args) {
             fail(2,"Cannot open PDF");
         const int first=page.isEmpty()?1:page.toInt(),last=page.isEmpty()?doc.pageCount():first;
         if (first<1 || last>doc.pageCount()) fail(2,"Invalid PDF page");
-        const auto worker=vision(instance,model,engine);
+        const auto worker=vision(instance,model,engine,allowOverBudget);
         for (int n=first;n<=last;++n) {
             if (interrupted) fail(130,"Cancelled");
             if (!json) send(stderr,QString("%1/%2\n").arg(n).arg(doc.pageCount()).toUtf8());
@@ -247,7 +249,7 @@ void ocr(QStringList args) {
         if (!source.open(QIODevice::ReadOnly) || file.size()>Ocr::maxImage) fail(2,"Cannot open image or image exceeds 16 MiB");
         auto bytes=source.read(Ocr::maxImage+1);
         if (!bytes.startsWith("\xff\xd8\xff") && !bytes.startsWith("\x89PNG\r\n\x1a\n")) fail(2,"Expected PNG or JPEG");
-        results << recognize(vision(instance,model,engine),prompt,bytes);
+        results << recognize(vision(instance,model,engine,allowOverBudget),prompt,bytes);
     }
     const auto text=results.join("\n\n");
     Map result{{"text",text},{"pages",results.size()}};

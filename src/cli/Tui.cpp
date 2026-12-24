@@ -2,6 +2,7 @@
 #include "ModelNames.h"
 #include "Terminal.h"
 #include "daemon/Start.h"
+#include "daemon/LaunchMemory.h"
 #include "engine/LaunchProfile.h"
 #include <QtConcurrent>
 #include <array>
@@ -153,7 +154,8 @@ struct Dashboard {
     int page=Models;
     std::array<int,Count> cursor{};
     QString engine,notice,question,logId;
-    Map pending;
+    Map pending,submitted;
+    QString memory;
     bool help=false,loading=true,busy=false,dirty=true;
     const bool color=!qEnvironmentVariableIsSet("NO_COLOR");
     bool fetching=false;
@@ -250,7 +252,8 @@ struct Dashboard {
             if (page==Images) detail=m["prompt"].toString();
         }
         line(" "+detail,"2");
-        line(" "+keys(),"36");
+        if (!memory.isEmpty()) line(" "+memory,"1;33");
+        else line(" "+keys(),"36");
         if (!pending.isEmpty()) line(" [y/N] "+question,"1;33");
         else if (busy) line(tr(" Working…"," 正在执行…"),"33");
         else line(" "+(data.error.isEmpty()?notice:data.error),data.error.isEmpty()?"33":"31");
@@ -301,7 +304,13 @@ struct Dashboard {
             const auto result=action.result();
             busy=false;
             dirty=true;
-            if (result.contains("code")) notice=result.value("error").toString();
+            if (result.contains("memoryConfirmation")) {
+                pending=submitted;
+                pending["memoryConfirmation"]=result.value("memoryConfirmation");
+                memory=LaunchMemory::describe(result,chinese);
+                question=LaunchMemory::risk(chinese);
+                page=Models;
+            } else if (result.contains("code")) notice=LaunchMemory::describe(result,chinese);
             else {
                 notice=tr("Request accepted","操作已提交");
                 if (result.contains("generation")) { page=Instances; focus=idOf(result); }
@@ -340,13 +349,16 @@ struct Dashboard {
             if (!key) continue;
             dirty=true;
             if (key==Terminal::Quit || key==3 || key==4 || key=='q' || key=='Q') break;
-            if (size.width()<48 || size.height()<12) { pending.clear(); continue; }
+            if (busy) continue;
+            if (size.width()<48 || size.height()<12) { pending.clear(); memory.clear(); continue; }
             if (!pending.isEmpty()) {
                 if (key=='y' || key=='Y') {
-                    action=QtConcurrent::run(act,pending);
+                    submitted=pending;
+                    action=QtConcurrent::run(act,submitted);
                     busy=true;
                 } else notice=tr("No change","已取消操作");
                 pending.clear();
+                memory.clear();
                 continue;
             }
             notice.clear();
@@ -370,7 +382,7 @@ struct Dashboard {
             else if (key==Terminal::PageUp) index=qMax(0,index-step);
             else if (key==Terminal::PageDown) index=qMin(limit,index+step);
             else if (key=='r') timer.invalidate();
-            else if (!busy) choose(key);
+            else choose(key);
         }
         return 0;
     }

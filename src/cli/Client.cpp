@@ -3,6 +3,7 @@
 #include "ModelNames.h"
 #include "core/History.h"
 #include "daemon/Start.h"
+#include "daemon/LaunchMemory.h"
 #include "engine/LaunchProfile.h"
 #include <QtNetwork>
 #include <csignal>
@@ -189,6 +190,23 @@ void interactiveChat(const Map &info) {
 
 void ensureDaemon() { start(true); }
 
+Map launchInstance(Map request, bool allowOverBudget) {
+    auto reply=Ipc::call(request);
+    if (reply.contains("memoryConfirmation")) {
+        const auto warning=LaunchMemory::describe(reply,chinese);
+        if (!allowOverBudget) {
+            if (json || !terminal())
+                fail(5,warning+tr(". Review before using --allow-over-budget.","。评估风险后可加 --allow-over-budget。"));
+            confirm(warning+tr("\nKV cache needs extra RAM. Startup may stall or fail.",
+                               "\n缓存还需要内存，可能卡顿或启动失败。"));
+        } else if (!json) send(stderr,(warning+"\n").toUtf8());
+        request["memoryConfirmation"]=reply.value("memoryConfirmation");
+        reply=Ipc::call(request);
+    }
+    if (reply.contains("error")) fail(reply.value("code",1).toInt(),LaunchMemory::describe(reply,chinese));
+    return reply;
+}
+
 int service(QStringList args) {
     const auto verb = args.takeFirst();
     if (verb=="gateway") {
@@ -247,6 +265,7 @@ int service(QStringList args) {
     }
     if (verb!="serve" && verb!="run") fail(2,tr("Invalid or missing arguments.","参数有误或不完整。"));
     const bool run = verb=="run";
+    const bool allowOverBudget=args.removeAll("--allow-over-budget")>0;
     const bool temporary = run && args.removeAll("--temporary") > 0;
     const bool detached = !run && args.removeAll("-d")>0;
     const bool autoContext = !args.contains("--ctx");
@@ -301,7 +320,7 @@ int service(QStringList args) {
         req["model"]=model;
         req["modelId"]=model;
     }
-    auto info = checked(Ipc::call(req));
+    auto info = launchInstance(req,allowOverBudget);
     auto id = idOf(info);
     std::signal(SIGINT,interrupt);
     std::signal(SIGTERM,interrupt);

@@ -1,6 +1,7 @@
 #include "DaemonSession.h"
 #include "LaunchProfile.h"
 #include "daemon/Start.h"
+#include "daemon/LaunchMemory.h"
 #include "daemon/Ocr.h"
 #include "core/History.h"
 #include <QtConcurrent>
@@ -134,14 +135,20 @@ void DaemonSession::apply(const Map &report) {
 }
 void DaemonSession::issue(Map request) {
     if (pendingAction) return;
+    memoryRetry.clear();
     pendingAction = true;
     emit servicesChanged();
     auto *watch = new QFutureWatcher<Map>(this);
-    connect(watch,&QFutureWatcher<Map>::finished,this,[this,watch] {
+    connect(watch,&QFutureWatcher<Map>::finished,this,[this,watch,request] {
         auto reply = watch->result();
         watch->deleteLater();
         pendingAction = false;
-        if (reply.contains("error")) emit notice(reply["error"].toString());
+        if (reply.contains("memoryConfirmation")) {
+            memoryRetry=request;
+            memoryRetry["memoryConfirmation"]=reply.value("memoryConfirmation");
+            emit memoryWarning(LaunchMemory::describe(reply,true)+"。"+LaunchMemory::risk(true),
+                               reply.value("memoryConfirmation").toString());
+        } else if (reply.contains("error")) emit notice(LaunchMemory::describe(reply,true));
         emit servicesChanged();
         refresh();
     });
@@ -152,6 +159,9 @@ void DaemonSession::issue(Map request) {
         }
         return Ipc::call(request);
     }));
+}
+void DaemonSession::confirmMemory(QString token) {
+    if (!token.isEmpty() && token==memoryRetry.value("memoryConfirmation").toString()) issue(memoryRetry);
 }
 void DaemonSession::serve(QString model, QString engine, int context) {
     if (model.isEmpty() || engine.isEmpty()) return;

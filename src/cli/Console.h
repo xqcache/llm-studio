@@ -70,5 +70,6 @@ inline Map summary(const Map &m) {
 }
 int cells(QStringView cluster);
 void interactiveChat(const Map &info);
+Map launchInstance(Map request, bool allowOverBudget);
 void table(const List &rows, const QStringList &keys);
 }

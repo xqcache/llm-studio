@@ -19,6 +19,76 @@ def cli(*args, code=0):
     return p.stdout if not code else p.stderr
 
 
+def memory_pressure():
+    # Sparse metadata only. No real weights, network traffic or large allocation.
+    import pty
+    import select
+    ram = json.loads(cli("doctor", "--json"))["ramGiB"]
+    if not 4 <= ram <= 128:
+        return
+    marker = root / "models/large.gguf"
+    with marker.open("wb") as file:
+        file.truncate(1024 * 1024)
+        if marker.stat().st_blocks:
+            return
+        size = int((32.8 if ram == 36 else ram * .9) * 2**30)
+        file.truncate(size)
+    assert marker.stat().st_blocks < 1024
+    part = dict(role="weight", path=marker.name, size=size)
+    item = dict(id="large", alias="demo", family="Example", files=[part])
+    (config / "models.json").write_text(json.dumps(dict(models=[item])))
+    (config / "settings.json").write_text(json.dumps(dict(language="zh-CN", defaultEngine="llama")))
+    warning = json.loads(cli("serve", "large", "-d", "--json", code=5))
+    assert "--allow-over-budget" in warning["error"] and "建议预算" in warning["error"]
+    assert not json.loads(cli("ps", "--json"))["items"]
+    import fcntl
+    import struct
+    import termios
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 12, 48, 0, 0))
+    proc = subprocess.Popen([exe, "tui"], env=env, stdin=slave, stdout=slave, stderr=slave)
+
+    def expect(text, keys=b""):
+        if keys:
+            os.write(master, keys)
+        data = b""
+        deadline = time.monotonic() + 8
+        while text.encode() not in data:
+            assert time.monotonic() < deadline, (text, data[-500:])
+            if select.select([master], [], [], .1)[0]:
+                data += os.read(master, 16384)
+        return data
+
+    try:
+        expect("large")
+        expect("启动引擎", b"s")
+        report = expect("仍要启动", b"y")
+        assert "建议预算".encode() in report and f"内存 {ram:.1f} GiB".encode() in report
+        expect("已取消操作", b"n")
+        assert not json.loads(cli("ps", "--json"))["items"]
+        expect("启动引擎", b"s")
+        expect("仍要启动", b"y")
+        expect("就绪", b"y")
+        expect("\033[?1049l", b"q")
+        assert proc.wait(timeout=4) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(master)
+        os.close(slave)
+    assert json.loads(cli("serve", "large", "-d", "--json"))["reused"]
+    hard = json.loads(cli("serve", "large", "-d", "--ctx", "8K", "--allow-over-budget", "--json", code=3))
+    assert "超过内存" in hard["error"] and len(json.loads(cli("ps", "--json"))["items"]) == 1
+    cli("stop", "--all")
+    for _ in range(40):
+        if not json.loads(cli("ps", "--json"))["items"]:
+            break
+        time.sleep(.1)
+    assert not json.loads(cli("serve", "large", "-d", "--allow-over-budget", "--json")).get("reused")
+    print(f"Memory confirmation OK: {size / 2**30:.1f} GiB sparse marker, {ram} GiB RAM")
+
+
 def interactive():
     import fcntl
     import pty
@@ -164,6 +234,7 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         assert not json.loads(cli("daemon", "status", "--json"))["running"]
         if os.name == "posix":
             interactive()
+            memory_pressure()
             print("Terminal controls, reconnect and restoration OK")
     finally:
         if json.loads(cli("daemon", "status", "--json"))["running"]:

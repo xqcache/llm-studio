@@ -166,6 +166,8 @@ QString render(const QString &topic) {
         option("    --prompt TEXT","Send a single prompt","发送一次提问");
         option("    --temporary","Skip saving interactive chat history","不保存交互式对话历史");
     }
+    if (run || topic=="serve" || topic=="ocr")
+        option("    --allow-over-budget","Accept memory pressure for this launch only","仅本次允许超出建议内存预算");
     if (topic=="tui") {
         option("    --once","Print one snapshot and quit","打印一次快照后退出");
         lines << tr("  Tab switches panels, arrows select, ? shows keys, q quits.",

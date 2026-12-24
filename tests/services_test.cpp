@@ -1,5 +1,6 @@
 // Real IPC and SQLite, a four-byte placeholder and the loopback echo worker only.
 #include "engine/DaemonSession.h"
+#include "daemon/LaunchMemory.h"
 #include "engine/DesktopDownloads.h"
 #include "engine/Registry.h"
 
@@ -22,6 +23,23 @@ int main(int argc,char **argv) {
     CHECK(qputenv("HOME",user.path().toUtf8()) && qputenv("CFFIXED_USER_HOME",user.path().toUtf8()));
 #endif
     QCoreApplication app(argc,argv);
+    {
+        constexpr qint64 GiB=1LL<<30;
+        const Match::Device memory{36};
+        const qint64 weights=328*GiB/10;
+        CHECK(LaunchMemory::check(memory,"first",26*GiB,0,{}).isEmpty());
+        const auto warning=LaunchMemory::check(memory,"first",weights,0,{});
+        const auto ack=warning.value("memoryConfirmation").toString();
+        CHECK(!ack.isEmpty() && warning.value("code")==5);
+        CHECK(LaunchMemory::describe(warning,true).contains("建议预算 26.8"));
+        CHECK(LaunchMemory::describe(warning,true).contains("权重合计 32.8"));
+        CHECK(LaunchMemory::check(memory,"first",weights,0,ack).isEmpty());
+        CHECK(LaunchMemory::check(memory,"second",weights,0,ack).value("code")==5);
+        CHECK(LaunchMemory::check(memory,"first",weights,GiB,ack).value("code")==5);
+        const auto blocked=LaunchMemory::check(memory,"first",weights,4*GiB,ack);
+        CHECK(blocked.value("code")==3 && !blocked.contains("memoryConfirmation"));
+        CHECK(LaunchMemory::check({},"first",weights,0,{}).value("code")==5);
+    }
 #ifdef Q_OS_WIN
     QTemporaryDir tmp;
     const auto binary = QStringLiteral("engines/llama.cpp/llama-server.exe");
