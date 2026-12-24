@@ -5,14 +5,24 @@
 #include "daemon/LaunchMemory.h"
 #include "engine/LaunchProfile.h"
 #include <QtConcurrent>
+#include "TuiCanvas.h"
+#include "TuiMetrics.h"
+#include "core/History.h"
+#include "engine/Tools.h"
 #include <array>
 
 namespace Cli {
 namespace {
-enum Page { Models, Instances, Downloads, Images, Count };
+using namespace Tui;
+enum Page { Models, Instances, Downloads, Images, Discover, Engines, Sessions, Settings, Overview, Pages };
 const QStringList sections{"models","instances","downloads","images"};
 struct Snapshot {
-    std::array<List,Count> rows;
+    std::array<List,Pages> rows;
+    Resources resources;
+    List tools;
+    QVariant watts;
+    Map images;
+    bool modelSystem=false;
     QStringList engines;
     QString error,logId;
     QStringList logs;
@@ -31,14 +41,36 @@ QString phase(const Map &row) {
     return codes.value(p,p);
 }
 
-Snapshot observe(QString logId={}) {
+Snapshot observe(QString logId={},int page=-1) {
     Snapshot s;
     try {
         const ModelNames names;
-        for (const auto &m : models()) s.rows[Models]<<localSummary(m.toMap(),names);
+        for (const auto &v : models()) {
+            auto m=v.toMap();
+            auto row=localSummary(m,names);
+            if (page>=0) {
+                for (const auto &file : m.value("files").toList())
+                    if (file.toMap().value("role")=="vision") row["vision"]=true;
+                row["parts"]=m.value("files").toList().size();
+            }
+            s.rows[Models]<<row;
+        }
+        if (page>=0) s.resources=Resources::read(Match::deviceFor().ram);
+        if (page==Engines || page==Models) {
+            Tools tools;
+            for (const auto &entry : tools.engines()) {
+                auto m=entry.toMap();
+                m.remove("task");
+                s.tools<<m;
+                if (page==Engines) s.rows[Engines]<<m;
+            }
+        }
+        if (page==Sessions && !History::recentChats(s.rows[Sessions]))
+            s.error=tr("Cannot read conversations","读取会话失败");
         for (const auto &tool : Registry::tools)
             if (tool.background && LaunchProfile::installed(tool.id)) s.engines<<tool.id;
         const auto settings=readConfig("config/settings.json");
+        s.modelSystem=modelProxy(settings);
         auto preferred=s.engines.indexOf(settings.value("defaultEngine").toString());
         if (preferred>0) s.engines.move(preferred,0);
 
@@ -49,11 +81,12 @@ Snapshot observe(QString logId={}) {
                 const auto item=v.toMap();
                 const auto model=item.value("model").toMap();
                 s.rows[Downloads]<<Map{{"id",item.value("key")},{"phase","已暂停"},
-                    {"name",model.value("id",item.value("key"))}};
+                    {"quant",model.value("quant")},{"name",model.value("repo",model.value("id",item.value("key")))}};
             }
             return s;
         }
         if (report.contains("error")) { s.error=report.value("error").toString(); return s; }
+        s.watts=report.value("systemWatts");
         s.pid=report.value("pid").toInt();
         s.gateway=report.value("gateway").toMap().value("port").toInt();
         s.rows[Instances]=report.value("instances").toList();
@@ -65,8 +98,10 @@ Snapshot observe(QString logId={}) {
         const auto downloads=Ipc::call({{"op","watchDownloads"}});
         s.rows[Downloads]=downloads.value("items").toList();
         s.error=downloads.value("error").toString();
-        const auto images=Ipc::call({{"op","image"},{"action","watch"}});
+        const auto images=Ipc::call({{"op","image"},{"action","watch"},{"recent",page==Images}});
         s.rows[Images]=images.value("items").toList();
+        s.images=images;
+        s.rows[Images]+=images.value("recent").toList();
         s.api=images.value("port").toInt();
         if (images.contains("error") && images.value("code")!=4) s.error=images.value("error").toString();
     } catch (const Failure &e) { s.error=e.message; }
@@ -77,7 +112,7 @@ void snapshot(const Snapshot &s) {
     if (!s.error.isEmpty()) fail(1,s.error);
     List rows{Map{{"section","daemon"},{"name","modelisled"},{"state",s.pid?"running":"stopped"},
                   {"id",s.pid?QString::number(s.pid):QString()}}};
-    for (int i=0;i<Count;++i) for (const auto &item : s.rows[i]) {
+    for (int i=0;i<sections.size();++i) for (const auto &item : s.rows[i]) {
         const auto m=item.toMap();
         Map row{{"section",sections[i]},{"id",idOf(m)},{"name",m.value("name",m.value("model"))},
                 {"state",m.value("state")}};
@@ -96,193 +131,855 @@ void snapshot(const Snapshot &s) {
     table(rows,{"section","name","state","detail","id"});
 }
 
-// Untrusted model names, prompts and server errors may contain terminal escapes.
-QString fit(QString text,int width,bool pad=false) {
-    static const QRegularExpression controls("[\\x00-\\x1f\\x7f-\\x9f\\x{2028}-\\x{202e}\\x{2066}-\\x{2069}]");
-    text.replace(controls," ");
-    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme,text);
-    int used=0;
-    qsizetype pos=0;
-    for (auto end=finder.toNextBoundary();end>=0;end=finder.toNextBoundary()) {
-        int n=cells(QStringView(text).sliced(pos,end-pos));
-        if (used+n>width || (used+n==width && end<text.size())) {
-            text.truncate(pos);
-            if (used<width) { text+="…"; ++used; }
-            break;
-        }
-        used+=n;
-        pos=end;
-    }
-    if (pad && width>used) text+=QString(width-used,' ');
-    return text;
-}
-
 QString stateText(QString code) {
     if (!chinese) return code;
-    static const QMap<QString,QString> labels{{"ready","就绪"},{"starting","启动中"},{"failed","失败"},
+    static const QMap<QString,QString> labels{{"completed","已完成"},{"cancelled","已取消"},{"ready","就绪"},{"starting","启动中"},{"failed","失败"},
         {"stopping","停止中"},{"unauthorized","认证失败"},{"running","生成中"},{"queued","排队中"},
         {"paused","已暂停"},{"preparing","准备中"},{"downloading","下载中"},{"verifying","校验中"},{"installing","安装中"}};
     return labels.value(code,code);
 }
 
-QStringList columns(int page,const Map &row) {
-    auto get=[&](const char *key){return row.value(key).toString();};
-    switch (page) {
-    case Models:
-        return {get("name"),get("quant"),row.contains("bytes")?sizeText(row.value("bytes").toLongLong()):"-"};
-    case Instances:
-        return {get("model"),stateText(get("state")),get("engine")+" :"+get("port")};
-    case Downloads:
-        return {get("name"),stateText(phase(row)),percent(row)+" "+sizeText(row.value("speed").toLongLong())+"/s"};
-    default:
-        return {get("name"),stateText(get("state")),get("width")+" × "+get("height")};
-    }
+
+QString str(const Map &m,const char *key,QString fallback="—") {
+    auto value=m.value(key).toString();
+    return value.isEmpty()?fallback:value;
 }
+QString num(double n) {return n>=0?QString::number(n,'f',1):"—";}
+QString bytes(const Map &m,const char *key) {
+    return m.value(key).toLongLong()>0?sizeText(m.value(key).toLongLong()):"—";
+}
+QString routeName(bool system) {return system?tr("System proxy","系统代理"):tr("Direct","直连");}
+QString resolution(const Map &m) {
+    return str(m,"resultWidth",str(m,"width"))+" × "+str(m,"resultHeight",str(m,"height"));
+}
+QString stamp(const Map &m) {
+    return QDateTime::fromMSecsSinceEpoch(m.value("updated").toLongLong()).toString("MM-dd HH:mm");
+}
+QString identity(const Map &m) {return m.value("id",m.value("repo")).toString();}
 
 Map act(const Map &request) {
-    auto op=request.value("op").toString();
-    if (op=="start" || op=="download") {
-        auto ready=Ipc::ensure(true);
-        if (ready.contains("error")) return ready;
-    }
-    return Ipc::call(request);
+    try {
+        auto op=request.value("op").toString();
+        auto route=str(request,"proxy");
+        if (op=="search" || op=="versions")
+            return tuiCatalog(str(request,"query"),op=="versions",route);
+        if (op=="tools") {
+            Map updates;
+            QStringList problems;
+            for (const auto &tool : Registry::tools) {
+                try { updates[tool.id]=tuiEngine("check",tool.id,route,{}); }
+                catch (const Failure &e) {problems<<tool.id+" "+e.message;}
+            }
+            return {{"updates",updates},{"notice",problems.join(" · ")}};
+        }
+        if (op=="tool") return tuiEngine(str(request,"action"),str(request,"id"),route,request);
+        if (op=="start" || op=="download") {
+            auto ready=Ipc::ensure(true);
+            if (ready.contains("error")) return ready;
+        }
+        return Ipc::call(request);
+    } catch (const Failure &e) { return {{"code",e.code},{"error",e.message}}; }
 }
 
 struct Dashboard {
     Snapshot data;
     Terminal screen;
-    int page=Models;
-    std::array<int,Count> cursor{};
-    QString engine,notice,question,logId;
-    Map pending,submitted;
-    QString memory;
-    bool help=false,loading=true,busy=false,dirty=true;
-    const bool color=!qEnvironmentVariableIsSet("NO_COLOR");
-    bool fetching=false;
-    QString focus;
+    int page=Models,span=0,filter=0,scroll=0;
+    std::array<int,Pages> cursor{};
+    QString engine,notice,question,logId,focus,memory;
+    Map pending,submitted,latest;
+    bool help=false,loading=true,busy=false,dirty=true,fetching=false;
     QFuture<Map> action;
     QFuture<Snapshot> refresh;
     QElapsedTimer timer;
-
-    Map selected() const { return data.rows[page].value(cursor[page]).toMap(); }
+    const Match::Device device=Match::deviceFor();
+    QList<Sample> history;
+    double cpu=-1;
+    Map prefs=readConfig("config/tui.json");
+    History::ChatRemoval removal;
+    QString term,input,session,answer;
+    Map chat;
+    QJsonArray transcript;
+    bool searching=false,streaming=false,quit=false;
+    List variants,preview;
+    QString previewKey;
+    int variant=0,recommend=-1;
+    const QStringList filters{tr("All","全部"),"INFO","WARN","HTTP"};
+    const QStringList intervals{"1 min","5 min","1 h"};
+    const int minutes[3]={1,5,60};
+    bool simple() const {return prefs.value("ascii").toBool();}
+    bool light() const {return prefs.value("light").toBool();}
+    bool toolSystem() const {return prefs.value("toolSystem",true).toBool();}
+    int interval() const {return prefs.value("seconds",2).toInt();}
+    Map selected() const {return data.rows[page].value(cursor[page]).toMap();}
+    Map version() const {return variants.value(variant).toMap();}
+    QString route(bool tool=false) const {return (tool?toolSystem():data.modelSystem)?"system":"direct";}
+    void settingsRows() {
+        List rows;
+        auto add=[&](QString key,QString title,QString value,QString desc){
+            rows<<Map{{"id",key},{"title",title},{"value",value},{"description",desc}};
+        };
+        add("home",tr("Workspace","工作目录"),home(),tr("Set MODELISLE_HOME before launch. No files are moved.","启动前设置 MODELISLE_HOME。不会移动原目录中的文件。"));
+        add("model",tr("Model downloads","模型下载"),routeName(data.modelSystem),tr("Workspace default for new model downloads.","工作区内新建模型下载任务的默认路由。"));
+        add("toolSystem",tr("Engine downloads","工具下载"),routeName(toolSystem()),tr("Independent route for engine checks and installs in this TUI.","仅用于终端面板内的推理工具检查和安装。"));
+        add("light",tr("Theme","外观"),light()?tr("Light","浅色"):tr("Dark","深色"),
+            qEnvironmentVariableIsSet("NO_COLOR")?"NO_COLOR":tr("Use a terminal with 256 colors or true color.","推荐使用支持 256 色或真彩色的终端。"));
+        add("ascii",tr("Borders","字符集"),simple()?"ASCII":"Unicode",tr("Switch to ASCII if borders misalign over SSH.","SSH 终端框线错位时，可切换为 ASCII 边框。"));
+        add("seconds",tr("Refresh","刷新间隔"),interval()?QString::number(interval())+" s":tr("Manual","手动"),tr("Press R to refresh at any time.","慢速 SSH 可以降低刷新频率，随时按 R 刷新。"));
+        data.rows[Settings]=rows;
+    }
+    void saveSetting(const QString &key) {
+        try {
+            QDir().mkpath(path("config"));
+            QDir().mkpath(path("run/studio-windows"));
+            const bool model=key=="model";
+            QLockFile lock(path(model?"run/studio.lock":"run/tui-settings.lock"));
+            lock.setStaleLockTime(0);
+            if (!lock.tryLock()) fail(3,tr("Workspace busy","工作目录正忙"));
+            std::unique_ptr<Guard> guard;
+            if (model) guard=std::make_unique<Guard>();
+            if (guard && !guard->locked) fail(3,tr("Workspace busy","工作目录正忙"));
+            QString file=model?"config/settings.json":"config/tui.json";
+            auto next=readConfig(file);
+            if (model) next["modelDownloadProxy"]=!data.modelSystem;
+            else if (key=="seconds") next[key]=interval()==2?5:interval()==5?0:2;
+            else next[key]=!prefs.value(key,key=="toolSystem").toBool();
+            if (!write(file,next)) fail(1,tr("Cannot save preferences","无法保存偏好设置"));
+            if (model) data.modelSystem=modelProxy(next);
+            else prefs=next;
+            settingsRows();
+            notice=tr("Saved","已保存");
+            timer.invalidate();
+        } catch (const Failure &e) {notice=e.message;}
+    }
+    void loadPreview() {
+        if (page!=Sessions) return;
+        auto row=selected();
+        auto key=idOf(row)+"/"+str(row,"updated");
+        if (previewKey==key) return;
+        previewKey=key;
+        preview.clear();
+        if (!row.isEmpty()) {
+            auto msgs=History::messages(idOf(row));
+            preview=msgs.mid(qMax(0,int(msgs.size())-6));
+        }
+    }
     void update(Snapshot next) {
-        for (int i=0;i<Count;++i) {
-            const auto old=data.rows[i].value(cursor[i]).toMap();
+        next.rows[Discover]=data.rows[Discover];
+        next.rows[Settings]=data.rows[Settings];
+        for (int i=0;i<Pages;++i) {
+            const auto old=identity(data.rows[i].value(cursor[i]).toMap());
             cursor[i]=qBound(0,cursor[i],qMax(0,int(next.rows[i].size())-1));
             if (old.isEmpty()) continue;
-            for (int j=0;j<next.rows[i].size();++j) {
-                auto row=next.rows[i][j].toMap();
-                if (idOf(row)==idOf(old)) { cursor[i]=j; break; }
-            }
+            for (int j=0;j<next.rows[i].size();++j)
+                if (identity(next.rows[i][j].toMap())==old) {cursor[i]=j; break;}
         }
+        const auto before=data.resources,now=next.resources;
+        if (before.total && now.total>before.total && now.idle>=before.idle)
+            cpu=qBound(0.,1.-double(now.idle-before.idle)/(now.total-before.total),1.);
+        Sample sample{QDateTime::currentMSecsSinceEpoch()};
+        if (!next.watts.isNull()) sample.watts=next.watts.toDouble();
+        for (const auto &entry : next.rows[Instances]) {
+            const auto row=entry.toMap();
+            if (!row.contains("tokensPerSecond")) continue;
+            double rate=row.value("tokensPerSecond").toDouble();
+            sample.speed=qMax(0.,sample.speed)+rate;
+            sample.rates[str(row,"generation")]=rate;
+        }
+        if (!history.isEmpty() && sample.time-history.last().time<500) history.removeLast();
+        history<<sample;
+        while (!history.isEmpty() && (history.size()>3600 || history.first().time<sample.time-3600000)) history.removeFirst();
         data=std::move(next);
+        loadPreview();
+        settingsRows();
         if (!data.engines.contains(engine)) engine=data.engines.value(0);
         loading=false;
         dirty=true;
     }
     QString keys() const {
         switch (page) {
-        case Models: return tr("S Start   E Engine","S 启动   E 切换引擎")+"  "+(engine.isEmpty()?tr("No engine","无已安装引擎"):engine);
-        case Instances: return tr("C Chat   L Logs   X Stop","C 对话   L 日志   X 停止");
+        case Overview: return tr("T Range   2 Instances","T 时间范围   2 运行实例");
+        case Models: return tr("S Start   E Engine","S 启动   E 切换引擎")+"  "+(engine.isEmpty()?tr("No engine","未安装"):engine);
+        case Instances: return tr("C Chat   L Logs   X Stop   T Range","C 对话   L 日志   X 停止   T 时间范围");
         case Downloads: return tr("P Pause / resume   X Cancel","P 暂停或继续   X 取消下载");
-        default: return tr("P Move up next   X Cancel","P 提至下一张   X 取消生成");
+        case Images: return tr("P Move up next   X Cancel","P 提至下一张   X 取消生成");
+        case Discover: return tr("/ Search   Enter Versions   A Match   V Variant   D Download","/ 搜索   Enter 版本   A AI 匹配   V 量化   D 下载");
+        case Engines: return tr("U Check all   Enter Install / update   B Roll back","U 检查更新   Enter 安装或更新   B 回退");
+        case Sessions: return tr("Enter Continue   X Delete   Z Clear all","Enter 继续对话   X 删除   Z 全部清空");
+        default: return tr("Enter Change","Enter 切换设置");
         }
-    }
-    QStringList render(QSize size) const {
-        const int w=qBound(1,size.width()-1,240),h=qBound(1,size.height(),100);
-        QStringList lines;
-        auto line=[&](QString text,const char *style=""){
-            auto prefix=(*style && color) ? QString("\033[")+style+"m" : QString();
-            lines<<prefix+fit(text,w);
-        };
-        if (w<47 || h<12) {
-            line(tr("Resize to 48x12 · Q quit","请放大到 48×12 · Q 退出"));
-            return lines;
-        }
-        auto status=loading ? tr("Connecting","正在读取") : data.pid ?
-            QString("PID %1").arg(data.pid) : tr("Daemon stopped","后台未启动");
-        if (data.gateway) status+="   API :"+QString::number(data.gateway);
-        if (data.api) status+="   Images :"+QString::number(data.api);
-        line(" ModelIsle   /   "+status,"1;36");
-        const QStringList titles{tr("Models","模型"),tr("Instances","实例"),tr("Downloads","下载"),tr("Images","生图")};
-        QString tabs;
-        for (int i=0;i<Count;++i)
-            tabs+=(page==i?"[":" ")+QString::number(i+1)+" "+titles[i]+(page==i?"]":" ")+(w>=60?"  ":"");
-        line(tabs,"1");
-        if (help) {
-            line(tr(" Keyboard shortcuts"," 快捷键"),"36");
-            line(tr(" 1-4 / Tab / Left / Right   Switch panel"," 1-4 / Tab / 左右   切换面板"));
-            line(tr(" Up / Down / J / K          Select"," 上下 / J / K       选择"));
-            line(tr(" PgUp / PgDn / Home / End   Jump"," PgUp / PgDn / Home / End   快速定位"));
-            line(tr(" S Start    E Choose installed engine"," S 启动模型   E 切换已安装引擎"));
-            line(tr(" C Chat     X Stop instance or cancel job"," C 对话       X 停止实例或取消任务"));
-            line(tr(" P Pause / resume download or promote image"," P 暂停或继续下载，生图任务提至下一张"));
-            line(tr(" R Refresh    ? Back    Q Quit"," R 刷新       ? 返回      Q 退出"));
-            return lines;
-        }
-        if (!logId.isEmpty()) {
-            line(" "+tr("Logs","日志")+"  "+logId+"    Esc "+tr("Back","返回"),"36");
-            if (data.logId!=logId) line(tr(" Loading…"," 读取中…"));
-            else for (int i=qMax(0,int(data.logs.size())-h+3);i<data.logs.size();++i)
-                line(" "+data.logs[i]);
-            return lines;
-        }
-        const auto &items=data.rows[page];
-        int at=cursor[page],capacity=h-9;
-        int first=qMin(qMax(0,at-capacity/2),qMax(0,int(items.size())-capacity));
-        const int mid=w>=72?16:11,right=w>=72?22:15;
-        auto row=[&](QString prefix,QStringList cols,const char *style){
-            line(prefix+fit(cols[0],w-mid-right-5,true)+" "+fit(cols[1],mid,true)+" "+cols[2],style);
-        };
-        row("  ",{tr("Name","名称"),page==Models?tr("Quant","量化"):tr("State","状态"),
-            QStringList{tr("Size","大小"),tr("Engine / Port","引擎 / 端口"),tr("Progress","进度"),tr("Resolution","分辨率")}[page]},"36");
-        if (items.isEmpty()) line(loading?tr("  Loading…","  读取中…"):tr("  No entries","  暂无记录"),"2");
-        for (int i=first;i<items.size() && i<first+capacity;++i)
-            row(at==i?"> ":"  ",columns(page,items[i].toMap()),at==i?"7":"");
-        while (lines.size()<h-6) lines<<"";
-        auto m=selected();
-        line(QString(" %1 / %2  ").arg(items.isEmpty()?0:at+1).arg(items.size())+QString(w,'-'),"2");
-        line(m.isEmpty()?"":" ID  "+idOf(m));
-        QString detail;
-        if (!m.isEmpty()) {
-            if (page==Models) detail=m["cliAlias"].toString()+"   "+m["repo"].toString();
-            if (page==Instances) detail=QString("ctx %1   %2 tok/s   %3").arg(m["context"].toString(),
-                m.value("tokensPerSecond","-").toString(),m["vision"].toBool()?tr("Vision","视觉"):"");
-            if (page==Downloads) detail=sizeText(m["done"].toLongLong())+" / "+sizeText(m["total"].toLongLong())+"   "+m["error"].toString();
-            if (page==Images) detail=m["prompt"].toString();
-        }
-        line(" "+detail,"2");
-        if (!memory.isEmpty()) line(" "+memory,"1;33");
-        else line(" "+keys(),"36");
-        if (!pending.isEmpty()) line(" [y/N] "+question,"1;33");
-        else if (busy) line(tr(" Working…"," 正在执行…"),"33");
-        else line(" "+(data.error.isEmpty()?notice:data.error),data.error.isEmpty()?"33":"31");
-        line(tr(" Tab Switch  ↑↓ Select  R Refresh  ? Help  Q Quit"," Tab 切换   ↑↓ 选择   R 刷新   ? 帮助   Q 退出"),"1");
-        return lines;
     }
 
+    void chart(Canvas &c,int x,int y,int w,int h,bool power,QString generation={}) const {
+        c.box(x,y,w,h,power?tr("System power","整机实时功率"):tr("Generation speed","实时生成速度"),intervals[span]);
+        int n=w-4;
+        auto value=[&](const Sample &s) { return power?s.watts:generation.isEmpty()?s.speed:s.rates.value(generation,-1.); };
+        double last=history.isEmpty()?-1:value(history.last());
+        auto ink=power?Blue:Mint;
+        c.put(x+2,y+1,n,num(last)+(power?" W":" tok/s"),ink);
+        if (h<4) return;
+        QList<double> bins(n,-1.);
+        double peak=0;
+        if (!history.isEmpty()) for (const auto &s : history) {
+            auto i=n-1-(history.last().time-s.time)*n/(minutes[span]*60000);
+            if (i<0 || i>=n) continue;
+            bins[i]=qMax(bins[i],value(s));
+            peak=qMax(peak,bins[i]);
+        }
+        if (peak<=0) {
+            c.put(x+2,y+h-2,n,last<0?tr("Waiting for samples","等待有效采样"):tr("Idle","空闲"),Dim);
+            return;
+        }
+        QString blocks=c.ascii?" .:-=+*#@":" ▁▂▃▄▅▆▇█";
+        for (int i=0;i<n;++i) {
+            if (bins[i]<0) continue;
+            int units=qMax(1,qRound(bins[i]*(h-3)*8/peak));
+            for (int j=0;j<h-3 && units>0;++j,units-=8)
+                c.put(x+2+i,y+h-2-j,1,blocks.mid(qMin(8,units),1),ink);
+        }
+    }
+    double rate() const {
+        double speed=0;
+        for (const auto &v : data.rows[Downloads]) speed+=v.toMap().value("speed").toDouble();
+        return speed;
+    }
+    void overview(Canvas &c,int w,int h) const {
+        const bool stack=w<95;
+        int y=3,half=stack?w:(w-1)/2,other=w-half-1;
+        int plot=stack?qBound(3,(h-11)/2,11):qBound(3,h/3,16);
+        if (h>=18) {
+            chart(c,0,y,half,plot,false);
+            if (stack) {y+=plot;chart(c,0,y,w,plot,true);}
+            else chart(c,half+1,y,other,plot,true);
+            y+=plot;
+        }
+        const int left=(w-1)/2,right=w-left-1;
+        c.box(0,y,left,5,tr("Resources","设备资源"));
+        auto resource=[&](int row,QString label,double v,QString value,Ink ink){
+            c.put(2,y+row,4,label,Dim);
+            int n=left-10-width(value);
+            if (n>=3 && v>=0) c.meter(7,y+row,n,v,ink);
+            c.right(7,y+row,left-9,value,ink);
+        };
+        resource(1,"RAM",data.resources.ram,num(data.resources.ram*device.ram)+" / "+num(device.ram)+" GiB",Mint);
+        resource(2,"CPU",cpu,cpu>=0?QString::number(qRound(100*cpu))+"%":"—",Blue);
+        resource(3,"GPU",-1,device.unified?tr("Unified memory","统一内存"):device.gpu>0?num(device.gpu)+" GiB":"—",Purple);
+        c.box(left+1,y,right,5,tr("Tasks","运行任务"));
+        int running=0;
+        for (const auto &v : data.rows[Instances]) running+=v.toMap().value("state")=="ready";
+        auto task=[&](int row,QString title,QString value) {
+            c.put(left+3,y+row,right-5-width(value),title,Dim);
+            c.right(left+3,y+row,right-4,value,row==2?Blue:Mint);
+        };
+        task(1,tr("Online","在线实例"),QString::number(running));
+        task(2,tr("Downloads","模型下载"),sizeText(rate())+"/s");
+        task(3,tr("Images","生图队列"),QString::number(data.images.value("items").toList().size()));
+        y+=5;
+        if (h-y<3) return;
+        c.box(0,y,w,h-y,tr("Services","当前服务"),QString::number(data.rows[Instances].size()));
+        if (data.rows[Instances].isEmpty()) c.put(2,y+1,w-4,tr("No instances   1 Models","暂无运行实例   1 选择模型"),Dim);
+        for (const auto &v : data.rows[Instances]) {
+            if (++y>=h-1) break;
+            auto m=v.toMap();
+            c.put(2,y,w-42,str(m,"model"),Mint);
+            c.put(w-39,y,10,str(m,"engine"),Purple);
+            c.put(w-28,y,7,":"+str(m,"port"),Blue);
+            c.put(w-20,y,10,stateText(str(m,"state")));
+            c.right(w-10,y,8,num(m.value("tokensPerSecond",-1).toDouble()));
+        }
+    }
+    QStringList titles() const {
+        return {tr("Local models","本地模型"),tr("Instances","运行实例"),tr("Downloads","下载任务"),
+            tr("Image queue","生成队列"),tr("Search results","搜索结果"),tr("Engines","推理工具"),
+            tr("Conversations","本地会话"),tr("Preferences","偏好设置"),tr("Overview","运行总览")};
+    }
+    void rows(Canvas &c,int w,int y,int h) const {
+        const List &items=data.rows[page];
+        int at=cursor[page];
+        c.box(0,y,w,h,titles()[page],QString("%1 / %2").arg(items.isEmpty()?0:at+1).arg(items.size()));
+        auto row=[&](int line,QString label,QString mid,QString last,QString sub={},bool active=false,bool header=false){
+            const int right=w- (page==Images?qMin(w/2,22):page==Settings? w*2/3 : 15);
+            const int middle=page==Settings?right:right-(page==Images?14:15);
+            auto ink=[&](Ink normal){return active?Focus:header?Dim:normal;};
+            if (active) c.fill(1,line,w-2,Focus);
+            c.put(2,line,middle-3,(active?"> ":"  ")+label,ink(Text));
+            if (page!=Settings) c.put(middle,line,right-middle-1,mid,ink(Purple));
+            c.right(right,line,w-right-2,last,ink(Blue));
+            if (!sub.isEmpty()) {
+                if (active) c.fill(1,line+1,w-2,Focus);
+                c.put(4,line+1,w-6,sub,ink(Dim));
+            }
+        };
+        const QStringList first{tr("Model / author","模型 / 作者"),tr("Model / engine","模型 / 引擎"),"",tr("Job","任务"),tr("Model / author","模型 / 作者"),tr("Engine","工具"),tr("Title / model","标题 / 模型"),tr("Setting","设置项")};
+        const QStringList mid{tr("Quant","量化"),tr("State","状态"),"",tr("Resolution","分辨率"),tr("Scale","规模"),tr("Installed","本地版本"),tr("Engine","引擎"),""};
+        const QStringList last{tr("Size","大小"),tr("Port / tok/s","端口 / tok/s"),"",tr("State / time","状态 / 耗时"),tr("Downloads","下载量"),tr("State","状态"),tr("Updated","最近时间"),tr("Value","当前值")};
+        int top=y+1, bottom=y+h-1;
+        if (page!=Downloads && h>=5) row(top++,first[page],mid[page],last[page],{},false,true);
+        int step=page==Downloads && bottom-top>=3?3:page!=Settings && bottom-top>=6?2:1;
+        int count=qMax(1,(bottom-top)/step);
+        int start=qMin(qMax(0,at-count/2),qMax(0,int(items.size())-count));
+        if (items.isEmpty()) c.put(3,top,w-6,loading?tr("Loading…","读取中…"):page==Discover?
+            tr("Press / to search","按 / 输入模型名或作者"):tr("No entries","暂无记录"),Dim);
+        for (int i=start;i<items.size() && i<start+count;++i) {
+            int line=top+(i-start)*step;
+            const auto m=items[i].toMap();
+            bool active=i==at;
+            QString a,b,d,sub;
+            switch (page) {
+            case Models:
+                a=str(m,"name"); b=str(m,"quant"); d=bytes(m,"bytes"); sub=str(m,"author",str(m,"cliAlias"));
+                for (const auto &instance : data.rows[Instances]) {
+                    auto job=instance.toMap();
+                    if (job.value("modelId")==idOf(m) && job.value("state")=="ready")
+                        sub+="   "+tr("● Running","● 运行中");
+                }
+                break;
+            case Instances:
+                a=str(m,"model"); b=stateText(str(m,"state")); sub=str(m,"engine");
+                d=":"+str(m,"port")+" "+num(m.value("tokensPerSecond",-1).toDouble());break;
+            case Images:
+                a=str(m,"name"); b=resolution(m);
+                d=stateText(str(m,"state"))+"  "+(m.contains("seconds")?num(m.value("seconds").toDouble())+"s":"—");
+                sub=str(m,"prompt");break;
+            case Downloads: {
+                a=str(m,"name"); b=stateText(phase(m)); d=percent(m);
+                if (step<3) break;
+                row(line,a,b,d,{},active);
+                const auto total=m.value("total").toLongLong();
+                const auto done=m.value("done").toLongLong();
+                c.meter(4,line+1,w-7,total>0?double(done)/total:0,phase(m)=="paused"?Amber:Mint);
+                c.put(4,line+2,w-21,sizeText(done)+" / "+bytes(m,"total"),Dim);
+                c.right(w-17,line+2,15,sizeText(m.value("speed").toLongLong())+"/s",Blue);
+                continue;
+            }
+            case Discover:
+                a=str(m,"repo").section('/',1); sub=str(m,"repo").section('/',0,0);
+                b=str(m,"size"); d=QLocale(QLocale::English).toString(m.value("downloads").toLongLong());break;
+            case Engines: {
+                a=str(m,"name"); b=str(m,"current");
+                auto checked=latest.value(identity(m)).toMap();
+                d=m.value("custom").toBool()?tr("Custom","自定义"):b=="—"?tr("Not installed","未安装"):
+                    checked.isEmpty()?tr("Installed","已安装"):checked.value("available").toBool()?tr("Update","可更新"):tr("Current","已最新");
+                sub=m.value("choices").toStringList().value(m.value("choice").toInt());break;
+            }
+            case Sessions: a=str(m,"title"); b=str(m,"engine"); d=stamp(m); sub=str(m,"model");break;
+            case Settings: a=str(m,"title"); d=str(m,"value");break;
+            }
+            row(line,a,b,d,step>1?sub:QString(),active);
+        }
+    }
+
+    void details(Canvas &c,int x,int y,int w,int h) const {
+        auto m=selected();
+        auto id=identity(m);
+        QStringList headings{tr("Model details","模型详情"),tr("Instance details","实例详情"),tr("Task details","任务详情"),
+            tr("Generation details","生成详情"),tr("Quantization","选择量化"),tr("Versions","版本信息"),
+            tr("Conversation preview","会话预览"),tr("Setting details","设置说明")};
+        int end=y+h-1;
+        auto extra=[&](int n) {
+            if (h>=n+10 && !m.isEmpty()) {h-=n;return n;}
+            return 0;
+        };
+        int lower=page==Models?extra(9):page==Downloads?extra(5):page==Discover?extra(6):
+                  page==Engines || page==Settings?extra(6):0;
+        if (lower) end-=lower;
+        c.box(x,y,w,h,headings[page]);
+        int i=y+1;
+        auto line=[&](QString s,Ink ink=Text) { if (i<end) c.put(x+2,i++,w-4,s,ink); };
+        auto pair=[&](QString k,QString v,Ink ink=Text){
+            if (i>=end) return;
+            int n=qMin(w/2,width(k)+1);
+            c.put(x+2,i,n-1,k,Dim);
+            c.right(x+2+n,i++,w-n-4,v,ink);
+        };
+        auto paragraph=[&](QString s,Ink ink=Dim){
+            for (auto &l : wrap(s,w-4)) line(l,ink);
+        };
+        auto panel=[&](QString title){
+            if (!lower) return;
+            i=end+2;
+            c.box(x,end+1,w,lower,title);
+            end+=lower;
+        };
+        if (m.isEmpty()) {
+            if (page==Discover) line(tr("Select a repository first","选择模型后显示版本"),Dim);
+            if (page==Downloads) pair(tr("Total speed","总网速"),sizeText(rate())+"/s",Blue);
+            return;
+        }
+        switch (page) {
+        case Models: {
+            line(str(m,"name")+(lower?"":"   "+str(m,"cliAlias")),Mint);
+            line("ID  "+id);
+            line(str(m,"repo"),Dim);
+            if (lower) pair(tr("Alias","别名"),str(m,"cliAlias"),Mint);
+            pair(tr("Engine","推理引擎"),engine.isEmpty()?"—":engine,Purple);
+            const auto saved=LaunchProfile::saved(engine,id);
+            pair(tr("Context","上下文"),QString::number(LaunchProfile::context(saved)),Blue);
+            pair(tr("Vision file","视觉组件"),m.value("vision").toBool()?tr("Present","已配置"):tr("None","无"));
+            pair(tr("Quantization","量化版本"),str(m,"quant")+" "+str(m,"editionLabel",""),Purple);
+            pair(tr("Files","文件数量"),str(m,"parts"));
+            panel(tr("Memory estimate","内存预估"));
+            double gb=m.value("bytes").toDouble()/1073741824.;
+            pair(tr("Weights","所选权重"),bytes(m,"bytes"),gb>device.budget()?Amber:Blue);
+            qint64 active=0;
+            for (const auto &item : data.rows[Instances]) {
+                const auto job=item.toMap();
+                if (job.value("state")!="failed" && !(job.value("modelId")==id && job.value("engine")==engine))
+                    active+=job.value("weightBytes").toLongLong();
+            }
+            if (lower) pair(tr("Other instances","其他实例"),sizeText(active));
+            gb+=active/1073741824.;
+            pair(tr("Budget","建议预算"),num(device.budget())+" GiB");
+            pair(tr("RAM","物理内存"),num(device.ram)+" GiB");
+            if (device.ram>0 && gb>0 && i<end) c.meter(x+2,i++,w-4,gb/device.ram,gb>device.budget()?Amber:Mint);
+            if (gb>device.budget()) line(tr("Over budget · KV cache extra","超出预算 · 缓存另需内存"),Amber);
+            break;
+        }
+        case Instances:
+            line(str(m,"model"),Mint);
+            line("127.0.0.1:"+str(m,"port")+"/v1",Blue);
+            pair("PID",str(m,"pid")); pair(tr("Engine","推理引擎"),str(m,"engine"),Purple);
+            pair(tr("Context","上下文"),str(m,"context"));
+            pair(tr("Resident","常驻内存"),bytes(m,"residentBytes"),Blue);
+            pair(tr("Weights","权重"),bytes(m,"weightBytes"));
+            pair(tr("Tokens in / out","输入 / 输出"),str(m,"inputTokens")+" / "+str(m,"outputTokens"));
+            pair(tr("Est. power","估算功率"),num(m.value("watts",-1).toDouble())+" W",Mint);
+            paragraph(str(m,"error",""),Red);
+            break;
+        case Downloads: {
+            line(str(m,"name"),Mint);
+            pair(tr("Quant","量化版本"),str(m,"quant"),Purple);
+            pair(tr("Route","网络路由"),str(m,"route"),Blue);
+            pair(tr("Files","文件进度"),str(m,"index")+" / "+str(m,"count"));
+            pair(tr("Progress","已下载"),sizeText(m.value("done").toLongLong())+" / "+bytes(m,"total"));
+            double speed=m.value("speed").toDouble();
+            double remaining=m.value("total").toDouble()-m.value("done").toDouble();
+            pair(tr("Remaining","剩余时间"),speed>0 && remaining>0?QString::number(qCeil(remaining/speed))+" s":"—");
+            if (m.contains("error")) paragraph(str(m,"error",""),Red);
+            panel(tr("Overview","下载概览"));
+            pair(tr("Total speed","总网速"),sizeText(rate())+"/s",Blue);
+            int active=0;
+            for (const auto &v : data.rows[Downloads]) active+=phase(v.toMap())=="downloading";
+            pair(tr("Downloading","正在下载"),QString::number(active),Mint);
+            break;
+        }
+        case Images:
+            line(str(m,"name"),Mint);
+            pair(tr("Resolution","分辨率"),resolution(m),Blue);
+            pair(tr("Elapsed","单张耗时"),m.contains("seconds")?num(m.value("seconds").toDouble())+" s":
+                str(m,"state")=="running"?str(data.images,"progress"):"—");
+            paragraph(str(m,"prompt"),Text);
+            pair(tr("Steps","采样步数"),str(m,"steps")); pair("CFG",str(m,"cfg")); pair("Seed",str(m,"seed"));
+            pair(tr("Energy","用电"),str(m,"wh")+" Wh");
+            if (m.contains("reason")) paragraph(str(m,"reason"),Red);
+            if (m.contains("path")) paragraph(str(m,"path"));
+            break;
+        case Discover: {
+            line(str(m,"repo"),Blue);
+            if (variants.isEmpty()) {line(tr("Enter  Load versions","Enter  查看可用版本"),Dim);break;}
+            int count=qMax(1,end-i-(lower?0:4));
+            int first=qBound(0,variant-count/2,qMax(0,int(variants.size())-count));
+            for (int j=first;j<first+count && j<variants.size();++j) {
+                auto v=variants[j].toMap();
+                pair((variant==j?"> ":"  ")+str(v,"quant"),(recommend==j?"AI  ":"")+bytes(v,"bytes"),variant==j?Mint:Text);
+            }
+            panel(tr("Download plan","下载计划"));
+            auto v=version();
+            line(str(v,"editionLabel","")+" "+idOf(v),Purple);
+            auto file=v.value("files").toList().value(0).toMap();
+            line(QFileInfo(str(file,"path")).fileName(),Dim);
+            pair(tr("Projectors","可用视觉组件"),QString::number(v.value("projectors").toList().size()));
+            pair(tr("Model downloads","模型下载"),routeName(data.modelSystem),Blue);
+            if (recommend<0) line(tr("Manual selection","需手动选择版本"),Amber);
+            break;
+        }
+        case Engines: {
+            auto checked=latest.value(id).toMap();
+            line(str(m,"name"),Mint);
+            pair(tr("Installed","本地版本"),str(m,"current"));
+            pair(tr("Latest","最新版本"),str(checked,"version",tr("U Check","U 检查")),Mint);
+            pair(tr("Rollback","可回退版本"),str(m,"backup"));
+            pair(tr("Route","工具下载"),routeName(toolSystem()),Blue);
+            paragraph(str(m,"directory"));
+            panel(tr("Platform","平台匹配"));
+            line(QSysInfo::prettyProductName()+" · "+QSysInfo::currentCpuArchitecture(),Blue);
+            paragraph(m.value("choices").toStringList().join(" / "));
+            break;
+        }
+        case Sessions: {
+            line(str(m,"title"),Mint);
+            line(str(m,"model")+" · "+stamp(m),Dim);
+            const auto &msgs=preview;
+            for (int j=qMax(0,int(msgs.size())-qMin(4,(end-i)/2));j<msgs.size();++j) {
+                auto msg=msgs[j].toMap();
+                bool user=msg.value("role")=="user";
+                line(user?tr("You","你"):tr("Assistant","助手"),user?Blue:Mint);
+                line(str(msg,"content"));
+            }
+            break;
+        }
+        case Settings:
+            line(str(m,"title"),Mint);
+            paragraph(str(m,"value"),Blue);
+            paragraph(str(m,"description"));
+            if (lower) {
+                panel(tr("Terminal","终端信息"));
+                pair(tr("Terminal type","终端类型"),qEnvironmentVariable("TERM","VT"));
+                pair(tr("Session","会话"),qEnvironmentVariableIsSet("SSH_CONNECTION")?"SSH":tr("Local","本地"));
+                pair(tr("Platform","平台"),QSysInfo::prettyProductName(),Blue);
+                pair(tr("Character set","字符集"),simple()?"ASCII":"Unicode");
+            }
+            break;
+        }
+    }
+    void guide(Canvas &c,int w,int h) const {
+        c.put(2,0,w-4,tr("Keyboard shortcuts","快捷键"),Mint);
+        const QStringList heads{tr("Navigation","导航"),tr("Models and instances","模型与实例"),tr("Tasks and discovery","任务与发现"),tr("Tools and sessions","工具与会话")};
+        const QList<QStringList> lines{
+            {"0–8   "+tr("Switch page","跳转到指定页面"),"Tab   "+tr("Next page","切换页面"),
+             "J/K   "+tr("Select","选择上一条或下一条"),"R     "+tr("Refresh","刷新"),"Q     "+tr("Quit","退出")},
+            {"S/E   "+tr("Start / engine","启动 / 切换引擎"),"C     "+tr("Chat","终端对话"),"L/F   "+tr("Logs / filter","日志 / 筛选级别"),
+             "X     "+tr("Stop instance","停止实例"),"T     "+tr("Chart range","时间范围")},
+            {"P     "+tr("Pause / resume / promote","暂停 / 继续 / 提前"),"X     "+tr("Cancel","取消任务"),"/     "+tr("Search","搜索模型"),
+             "A/V   "+tr("Match / version","匹配 / 版本"),"D     "+tr("Download plan","下载计划")},
+            {"U     "+tr("Check engines","检查工具更新"),"B     "+tr("Roll back","版本回退"),"Enter "+tr("Apply / continue","应用 / 继续对话"),
+             "X/Z   "+tr("Delete / clear chats","删除 / 清空会话"),"Esc   "+tr("Return","返回")}};
+        int half=(h-2)/2;
+        for (int j=0;j<4;++j) {
+            int x=j%2*(w/2),y=1+j/2*half;
+            c.box(x,y,w/2,half,heads[j]);
+            for (int i=0;i<lines[j].size() && i<half-2;++i) c.put(x+2,y+1+i,w/2-4,lines[j][i],i%2?Dim:Text);
+        }
+        c.put(2,h-1,w-4,tr("Esc Back   ? Back","Esc 返回   ? 返回"),Blue);
+    }
+
+    void reader(Canvas &c,int w,int h) const {
+        const bool logs=!logId.isEmpty();
+        c.box(0,2,w,h-4,logs?tr("Instance logs","实例日志"):tr("Terminal chat","终端对话"),logs?logId:str(chat,"model"));
+        auto label=logs?tr("F Filter","F 筛选")+"   ["+filters[filter]+"]":
+            str(chat,"engine")+"   "+num(chat.value("tokensPerSecond",-1).toDouble())+" tok/s";
+        c.put(2,3,w-4,label,Blue);
+        c.rule(2,4,w-4);
+        QList<QPair<QString,Ink>> lines;
+        auto add=[&](QString s,Ink ink){
+            for (auto &l : wrap(s,w-4)) lines.append({l,ink});
+        };
+        if (logs) {
+            for (auto &l : data.logs) {
+                if (filter && !l.contains(filters[filter],Qt::CaseInsensitive)) continue;
+                add(l,l.contains("WARN",Qt::CaseInsensitive)?Amber:l.contains("ERROR",Qt::CaseInsensitive)?Red:Text);
+            }
+        } else {
+            auto message=[&](bool user,QString content) {
+                add(user?tr("You","你"):tr("Assistant","助手"),user?Blue:Mint);
+                for (auto &l : content.split('\n')) add(l,Text);
+            };
+            for (const auto &v : transcript) message(v.toObject()["role"]=="user",v.toObject()["content"].toString());
+            if (streaming) message(false,answer);
+        }
+        int count=h-(logs?8:10);
+        int start=qMax(0,int(lines.size())-count-scroll);
+        for (int i=0;i<count && i+start<lines.size();++i) c.put(2,i+5,w-4,lines[start+i].first,lines[start+i].second);
+        if (!logs) {
+            c.rule(2,h-5,w-4);
+            c.put(2,h-4,w-4,streaming?tr("Generating…  Esc Cancel","生成中…  Esc 中止"):"> "+tail(input,w-8)+"_",Mint);
+        }
+        c.put(1,h-2,w-2,notice,Amber);
+        c.put(1,h-1,w-2,logs?tr("PgUp/PgDn Scroll    Esc Back","PgUp/PgDn 滚动   Esc 返回"):
+            tr("Enter Send   /clear Reset   /exit Back","Enter 发送   /clear 重置上下文   /exit 返回"),Dim);
+    }
+    static QString tail(QString value,int n) {
+        if (width(value)<=n) return value;
+        QTextBoundaryFinder f(QTextBoundaryFinder::Grapheme,value);
+        f.toEnd();
+        auto end=value.size();
+        for (auto i=f.toPreviousBoundary();i>=0;i=f.toPreviousBoundary()) {
+            n-=cells(QStringView(value).sliced(i,end-i));
+            if (n<0) break;
+            end=i;
+        }
+        return value.mid(end);
+    }
+    void dialog(Canvas &c,int w,int h) const {
+        int n=qMin(w-2,78);
+        auto lines=wrap(question,n-4);
+        if (!memory.isEmpty()) lines+=wrap(memory,n-4);
+        if (pending.value("op")=="start" && memory.isEmpty()) {
+            auto m=selected();
+            if (idOf(m)==pending.value("modelId")) {
+                lines<<str(m,"name")+"   "+str(m,"quant")+"   "+bytes(m,"bytes");
+                lines<<tr("Budget","建议预算")+" "+num(device.budget())+" GiB   RAM "+num(device.ram)+" GiB";
+            }
+        }
+        if (pending.value("action")=="pull") {
+            auto m=pending.value("model").toMap();
+            lines<<idOf(m);
+            for (auto v : m.value("files").toList()) {
+                auto f=v.toMap();
+                lines+=wrap(str(f,"role")+"  "+str(f,"path")+"  "+bytes(f,"size"),n-4);
+            }
+        }
+        int height=qMin(h,int(lines.size())+5), x=(w-n)/2, y=(h-height)/2;
+        for (int i=0;i<height;++i) c.fill(x,y+i,n);
+        int start=qMin(scroll,int(lines.size())-height+5);
+        c.box(x,y,n,height,tr("Confirm","确认操作"),lines.size()>height-5?"PgUp/PgDn":"");
+        for (int i=0;i<height-5;++i) c.put(x+2,y+1+i,n-4,lines[start+i],i==0 || !memory.isEmpty()?Amber:Text);
+        c.rule(x+2,y+height-3,n-4);
+        c.put(x+2,y+height-2,n-4,tr("[y/N] Y Confirm   Enter / Esc Cancel","[y/N] Y 确认   Enter / Esc 取消"),Mint);
+    }
+    QStringList render(QSize size) const {
+        int w=qBound(1,size.width()-1,240),h=qBound(1,size.height(),100);
+        if (w<47 || h<12) return {tr("Resize to 48x12 · Q quit","请放大到 48×12 · Q 退出").left(w)};
+        Canvas c(w,h,simple(),light());
+        if (help) { guide(c,w,h);return c.lines(); }
+        c.put(1,0,29,(simple()?QString("> "):QString("◢◣ "))+"ModelIsle  v" STUDIO_VERSION,Mint);
+        QString status=loading?tr("Loading","正在读取"):data.pid?
+            tr("Online","在线")+" PID "+QString::number(data.pid):tr("Daemon stopped","后台未启动");
+        if (data.gateway) status+="  API :"+QString::number(data.gateway);
+        if (data.api) status+="  Images :"+QString::number(data.api);
+        if (w>75 && device.ram>0) status=QSysInfo::currentCpuArchitecture()+"   "+num(device.ram)+" GiB   "+status;
+        c.right(29,0,w-30,status,data.pid?Mint:Dim);
+        if (!logId.isEmpty() || !chat.isEmpty()) {reader(c,w,h);return c.lines();}
+        const QStringList tabs=chinese?QStringList{"总览","模型","实例","下载","生图","发现","工具","会话","设置"}:
+            QStringList{"Home","Models","Instances","Downloads","Images","Find","Engines","Chats","Prefs"};
+        int cell=w/9;
+        for (int j=0;j<9;++j) {
+            bool current=page==(j+8)%9;
+            QString text=QString::number(j);
+            if (w>=(chinese?72:108)) text+=" "+tabs[j];
+            else if (current) text+=" "+tabs[j];
+            if (w<(chinese?72:108)) {
+                int start=page==Overview?0:page+1;
+                int x=j*3+(j>start?14:0);
+                c.put(x,1,current?17:3,(current?"[":" ")+text+(current?"]":" "),current?Tab:Dim);
+            } else c.put(j*cell,1,cell,(current?"[":" ")+text+(current?"]":" "),current?Tab:Dim);
+        }
+        c.rule(0,2,w);
+        const int end=h-3;
+        if (page==Overview) overview(c,w,end);
+        else {
+            const bool split=w>=95;
+            int left=split?w*61/100:w;
+            int top=3,bottom=split?end:3+qMax(3,(end-3)*55/100);
+            if (page==Discover && bottom-top>=6) {
+                c.box(0,top,left,3,tr("Search models","搜索模型"),"GGUF");
+                c.put(2,top+1,left-4,"/ "+(searching?tail(input,left-9)+"_":term),searching?Mint:Blue);
+                top+=3;
+            }
+            int detailTop=bottom;
+            if (page==Instances && bottom-top>=12) {
+                int plot=qMin(10,(bottom-top)/2);
+                bottom-=plot;
+                chart(c,0,bottom,left,plot,false,str(selected(),"generation"));
+            }
+            if (page==Models && bottom-top>=10) {
+                int height=qBound(3,int(data.engines.size())+2,6);
+                bottom-=height;
+                c.box(0,bottom,left,height,tr("Inference engine","推理引擎"),tr("E Switch","E 切换"));
+                int r=bottom+1;
+                if (data.engines.isEmpty()) c.put(2,r,left-4,tr("6  Install an engine","6  安装推理工具"),Dim);
+                for (const auto &name : data.engines) {
+                    if (r>=bottom+height-1) break;
+                    Map tool;
+                    for (const auto &v : data.tools) if (idOf(v.toMap())==name) tool=v.toMap();
+                    bool on=engine==name;
+                    c.put(2,r,left/2-3,(on?(simple()?"* ":"◉ "):(simple()?"  ":"○ "))+str(tool,"name",name),on?Mint:Dim);
+                    c.right(left/2,r++,left-left/2-2,str(tool,"current")+"   "+tool.value("choices").toStringList().value(tool.value("choice").toInt()),Dim);
+                }
+            }
+            rows(c,left,top,bottom-top);
+            if (!split && end-detailTop<4) c.put(2,end-2,w-4,"ID  "+identity(selected()),Blue);
+            if (split) details(c,left+1,3,w-left-1,end-3);
+            else if (end-detailTop>=4) details(c,0,detailTop,w,end-detailTop);
+        }
+        c.put(1,h-3,w-2,searching?"/ "+tail(input,w-7)+"_":keys(),Mint);
+        c.put(1,h-2,w-2,busy?tr("Working…","正在执行…"):notice.isEmpty()?data.error:notice,Amber);
+        c.put(1,h-1,w-2,searching?tr("Enter Search   Esc Back","Enter 搜索   Esc 返回"):
+            tr("Tab Switch   ↑↓ Select   R Refresh   ? Help   Q Quit","Tab 切换   ↑↓ 选择   R 刷新   ? 帮助   Q 退出"),Blue);
+        if (!pending.isEmpty()) dialog(c,w,h);
+        return c.lines();
+    }
+
+    void submit(Map req) {
+        submitted=std::move(req);
+        busy=true;
+        action=QtConcurrent::run(act,submitted);
+    }
+    void downloadPlan() {
+        auto m=version();
+        if (m.isEmpty()) {notice=tr("Press Enter for versions","请按 Enter 加载版本");return;}
+        for (const auto &v : data.rows[Models]) if (idOf(v.toMap())==idOf(m)) {
+            notice=tr("Already installed","本地已安装");return;
+        }
+        auto match=Match::language(device,{m});
+        List files;
+        qint64 total=0;
+        for (const auto &file : m.value("files").toList())
+            if (file.toMap().value("role")=="weight") files<<file;
+        if (files.isEmpty()) {notice=tr("No weights","没有主权重");return;}
+        if (match.value("vision").toBool()) files<<m.value("projectors").toList().at(match.value("projector").toInt());
+        for (const auto &f : files) total+=f.toMap().value("size").toLongLong();
+        m.remove("projectors");
+        m["files"]=files;
+        question=str(m,"repo")+" · "+str(m,"quant")+" · "+sizeText(total)+" · "+routeName(data.modelSystem);
+        if (!match.value("ok").toBool()) question+=" · "+str(match,"reason");
+        pending={{"op","download"},{"action","pull"},{"model",m},{"proxy",route()}};
+    }
+    void openChat(const Map &instance,QString sid={}) {
+        if (instance.value("state")!="ready") {
+            notice=tr("Start a matching instance first","请先启动对应模型和引擎的实例");
+            return;
+        }
+        transcript={};
+        if (!sid.isEmpty()) {
+            auto messages=History::messages(sid);
+            if (messages.isEmpty()) {notice=tr("Conversation unavailable","会话不可用");return;}
+            for (const auto &v : messages) {
+                auto m=v.toMap();
+                if (m.value("image").toBool()) {
+                    notice=tr("Image context unavailable","缺少历史图片，无法继续此会话");return;
+                }
+                transcript.append(QJsonObject{{"role",str(m,"role")},{"content",str(m,"content","")}});
+            }
+        }
+        input.clear();
+        session=sid;
+        chat=instance;
+        scroll=0;
+    }
+    void sendMessage() {
+        auto prompt=input;
+        input.clear();
+        notice.clear();
+        scroll=0;
+        if (prompt=="/exit") {chat.clear();timer.invalidate();return;}
+        if (prompt=="/clear") {session.clear();transcript={};return;}
+        if (prompt.trimmed().isEmpty()) return;
+        transcript.append(QJsonObject{{"role","user"},{"content",prompt}});
+        streaming=true;
+        answer.clear();
+        screen.draw(render(screen.size()));
+        QElapsedTimer frame;
+        frame.start();
+        try {
+            answer=streamReply(chat,transcript,[&](const QString &token){
+                answer+=token;
+                if (frame.hasExpired(75)) {screen.draw(render(screen.size()));frame.restart();}
+            },[&]{
+                int key=screen.key(true,0);
+                if (key==Terminal::Quit) quit=true;
+                return quit || key==27 || key==3;
+            });
+            transcript.append(QJsonObject{{"role","assistant"},{"content",answer}});
+            if (!answer.isEmpty() && !History::append(str(chat,"engine"),Ipc::archiveKey(chat),session,prompt,answer,false))
+                notice=tr("Cannot save conversation","会话保存失败");
+        } catch (const Failure &e) {
+            notice=e.message;
+            transcript.removeLast();
+            input=prompt;
+        }
+        streaming=false;
+    }
+    void edit(int key) {
+        if (key==27) {
+            input.clear();
+            searching=false;
+            chat.clear();
+            timer.invalidate();
+        } else if (key==13 || key==10) {
+            if (!searching) {sendMessage();return;}
+            searching=false;
+            term=input.trimmed();
+            input.clear();
+            variants.clear();
+            data.rows[Discover].clear();
+            cursor[Discover]=0;
+            if (!term.isEmpty()) submit({{"op","search"},{"query",term},{"proxy",route()}});
+        } else if (key==127 || key==8) {
+            QTextBoundaryFinder f(QTextBoundaryFinder::Grapheme,input);
+            f.toEnd();
+            if (!input.isEmpty()) input.truncate(f.toPreviousBoundary());
+        } else if (key==21) input.clear();
+        else if (input.size()<(searching?256:32768)) {
+            if (key>=32 && key<127) input+=QChar(key);
+            if (key>=0x10000) input+=QChar::fromUcs4(key-0x10000);
+        }
+    }
     void choose(int key) {
-        const auto m=selected();
-        const auto id=idOf(m);
+        auto m=selected();
+        auto id=identity(m);
+        const bool enter=key==10 || key==13;
+        if (key=='t' && (page==Overview || page==Instances)) {span=(span+1)%3;return;}
+        if (page==Discover) {
+            if (key=='/') { searching=true;input.clear();return; }
+            if (id.isEmpty()) return;
+            if (enter || ((key=='a' || key=='v') && variants.isEmpty()))
+                submit({{"op","versions"},{"query",id},{"proxy",route()}});
+            else if (key=='v') variant=(variant+1)%variants.size();
+            else if (key=='a') {
+                if (recommend>=0) variant=recommend;
+                else notice=tr("No automatic match","无自动匹配版本");
+            } else if (key=='d') downloadPlan();
+            return;
+        }
+        if (page==Settings && enter && !id.isEmpty()) {
+            if (id=="home") notice=tr("Set MODELISLE_HOME before launch","请在启动前设置 MODELISLE_HOME");
+            else if (id=="model" || id=="toolSystem") {
+                question=str(m,"title")+" → "+routeName(id=="model"?!data.modelSystem:!toolSystem());
+                pending={{"op","setting"},{"id",id}};
+            } else saveSetting(id);
+            return;
+        }
+        if (page==Engines) {
+            if (key=='u') {submit({{"op","tools"},{"proxy",route(true)}});return;}
+            if (id.isEmpty() || (!enter && key!='b')) return;
+            if (m.value("custom").toBool()) {notice=tr("Unmanaged installation","外部安装，无法替换");return;}
+            auto checked=latest.value(id).toMap();
+            if (enter && checked.isEmpty()) {
+                submit({{"op","tool"},{"action","check"},{"id",id},{"proxy",route(true)}});
+                return;
+            }
+            auto target=key=='b'?str(m,"backup",""):str(checked,"version","");
+            if (target.isEmpty() || target==str(m,"current")) {notice=tr("No other version available","无可用版本");return;}
+            auto verb=key=='b'?"rollback":str(m,"current","").isEmpty()?"install":"update";
+            question=QString(verb)+"  "+str(m,"name")+"  "+str(m,"current")+" → "+target+"  "+routeName(toolSystem());
+            pending={{"op","tool"},{"action",verb},{"id",id},{"proxy",route(true)},{"current",m.value("current").toString()},{"version",target}};
+            return;
+        }
         if (id.isEmpty()) return;
+        if (page==Sessions) {
+            if (enter) {
+                for (const auto &v : data.rows[Instances]) {
+                    auto instance=v.toMap();
+                    if (Ipc::archiveKey(instance)==str(m,"model") && str(instance,"engine")==str(m,"engine")
+                        && instance.value("state")=="ready") {openChat(instance,id);return;}
+                }
+                notice=tr("First start the matching model and engine","请先启动会话对应的模型及引擎");
+            } else if (key=='x' || key=='z') {
+                removal={};
+                if (key=='x') removal.id=id;
+                if (!History::planChatRemoval(removal) || removal.sessions.isEmpty()) {
+                    notice=tr("Cannot review conversations","无法核对会话");return;
+                }
+                question=key=='x'?tr("Delete conversation · ","删除会话 · ")+str(m,"title"):
+                    tr("Delete ALL workspace chats permanently · ","永久清空当前工作区全部会话 · ")+QString::number(removal.sessions.size());
+                pending={{"op","erase"}};
+            }
+            return;
+        }
+        if (page==Instances && (key=='c' || enter)) {openChat(m);return;}
+        if (page==Images && m.value("state")!="queued" && m.value("state")!="running") return;
         if (page==Models && key=='e' && !data.engines.isEmpty()) {
             engine=data.engines[(data.engines.indexOf(engine)+1)%data.engines.size()];
             return;
         }
-        if (page==Models && key=='s') {
+        if (page==Models && (key=='s' || enter)) {
             if (engine.isEmpty()) { notice=tr("Install a supported engine first","请先安装支持后台运行的引擎"); return; }
             question=tr("Start via ","启动引擎 ")+engine;
             pending={{"op","start"},{"engine",engine},{"modelId",id}};
         } else if (page==Instances && key=='l') {
             logId=id;
-            timer.invalidate();
-            return;
-        } else if (page==Instances && key=='c') {
-            if (m.value("state")!="ready") { notice=tr("Instance is not ready","实例尚未就绪"); return; }
-            screen.leave();
-            try { interactiveChat(m); }
-            catch (const Failure &e) { notice=e.message; }
-            screen.enter();
+            filter=0;
             timer.invalidate();
             return;
         } else if (page==Instances && key=='x') {
@@ -310,9 +1007,24 @@ struct Dashboard {
                 memory=LaunchMemory::describe(result,chinese);
                 question=LaunchMemory::risk(chinese);
                 page=Models;
-            } else if (result.contains("code")) notice=LaunchMemory::describe(result,chinese);
+            } else if (result.contains("code") || !result.value("error").toString().isEmpty()) notice=LaunchMemory::describe(result,chinese);
+            else if (submitted.value("op")=="search") {
+                data.rows[Discover]=result.value("items").toList();
+                cursor[Discover]=0;
+            } else if (submitted.value("op")=="versions") {
+                variants=result.value("items").toList();
+                recommend=result.value("index").toInt();
+                variant=qMax(0,recommend);
+            } else if (submitted.value("op")=="tools") {
+                latest=result.value("updates").toMap();
+                notice=str(result,"notice",tr("Checked","检查完成"));
+            } else if (submitted.value("op")=="tool") {
+                latest[idOf(result)]=result;
+                notice=submitted.value("action")=="check"?tr("Enter to review installation","按 Enter 核对安装信息"):str(result,"directory");
+            }
             else {
                 notice=tr("Request accepted","操作已提交");
+                if (submitted.value("action")=="pull") page=Downloads;
                 if (result.contains("generation")) { page=Instances; focus=idOf(result); }
             }
             timer.invalidate();
@@ -329,15 +1041,16 @@ struct Dashboard {
                 }
             }
         }
-        if (!fetching && (!timer.isValid() || timer.hasExpired(1500))) {
+        if (!fetching && (!timer.isValid() || (interval()>0 && timer.hasExpired(interval()*1000)))) {
             fetching=true;
-            refresh=QtConcurrent::run(observe,logId);
+            refresh=QtConcurrent::run(observe,logId,page);
             timer.start();
         }
     }
     int run() {
         QSize previous;
-        for (;;) {
+        settingsRows();
+        while (!quit) {
             poll();
             const auto size=screen.size();
             if (dirty || previous!=size) {
@@ -345,36 +1058,56 @@ struct Dashboard {
                 dirty=false;
                 previous=size;
             }
-            auto key=screen.key();
+            auto key=screen.key(searching || !chat.isEmpty());
             if (!key) continue;
             dirty=true;
-            if (key==Terminal::Quit || key==3 || key==4 || key=='q' || key=='Q') break;
-            if (busy) continue;
+            if (key==Terminal::Quit || key==3 || key==4) break;
+            if (busy) {
+                if (key=='q' || key=='Q') break;
+                continue;
+            }
+            if (!searching && chat.isEmpty() && (key=='q' || key=='Q')) break;
             if (size.width()<48 || size.height()<12) { pending.clear(); memory.clear(); continue; }
+            if (!pending.isEmpty() || !logId.isEmpty() || !chat.isEmpty()) {
+                if (key==Terminal::PageDown || key==Terminal::PageUp) {
+                    int delta=key==Terminal::PageDown?1:-1;
+                    scroll=qBound(0,scroll+delta*(pending.isEmpty()?-4:4),100000);
+                    continue;
+                }
+            }
+            if (searching || !chat.isEmpty()) {edit(key);continue;}
             if (!pending.isEmpty()) {
                 if (key=='y' || key=='Y') {
-                    submitted=pending;
-                    action=QtConcurrent::run(act,submitted);
-                    busy=true;
+                    if (pending.value("op")=="setting") saveSetting(idOf(pending));
+                    else if (pending.value("op")=="erase") {
+                        bool changed=false;
+                        if (!History::eraseChats(removal,changed)) notice=tr("Delete failed","删除失败");
+                        else notice=changed?tr("History changed. Review again.","会话已变化，请重新确认"):tr("Deleted","已删除");
+                        timer.invalidate();
+                    } else submit(pending);
                 } else notice=tr("No change","已取消操作");
                 pending.clear();
+                scroll=0;
                 memory.clear();
                 continue;
             }
             notice.clear();
             if (!logId.isEmpty()) {
+                if (key=='f' || key=='F') {filter=(filter+1)%filters.size();scroll=0;}
                 if (key==27 || key=='l' || key=='L') { logId.clear(); timer.invalidate(); }
                 continue;
             }
+            scroll=0;
             if (key=='?' || key==27) { help=key=='?' && !help; continue; }
             if (help) continue;
             if (key>='A' && key<='Z') key+='a'-'A';
+            int previousPage=page; auto old=cursor[Discover];
             int &index=cursor[page];
             int limit=qMax(0,int(data.rows[page].size())-1);
             const int step=qMin(size.height(),100)-9;
-            if (key>='1' && key<='4') page=key-'1';
-            else if (key==9 || key==Terminal::Right) page=(page+1)%Count;
-            else if (key==Terminal::Left) page=(page+Count-1)%Count;
+            if (key>='0' && key<='8') page=(key-'0'+8)%Pages;
+            else if (key==9 || key==Terminal::Right) page=(page+1)%Pages;
+            else if (key==Terminal::Left) page=(page+Pages-1)%Pages;
             else if (key==Terminal::Up || key=='k') index=qMax(0,index-1);
             else if (key==Terminal::Down || key=='j') index=qMin(limit,index+1);
             else if (key==Terminal::Home) index=0;
@@ -383,6 +1116,9 @@ struct Dashboard {
             else if (key==Terminal::PageDown) index=qMin(limit,index+step);
             else if (key=='r') timer.invalidate();
             else choose(key);
+            if (page==Sessions) loadPreview();
+            if (old!=cursor[Discover]) variants.clear();
+            if (previousPage!=page) timer.invalidate();
         }
         return 0;
     }

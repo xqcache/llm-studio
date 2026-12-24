@@ -23,6 +23,7 @@ class Instances : public QObject {
     Map launch(const Map &request);
     void stop(Instance &job);
   public:
+    QVariant systemWatts;
     Instances();
     bool busy() const;
     Data::List list() const;

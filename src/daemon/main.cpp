@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
         }
         if (op == "status" || op == "observe" || op == "shutdown")
             return {{"running",op=="status"},{"pid",app.applicationPid()},{"version",STUDIO_VERSION},
-                    {"instances",instances.list()},{"gateway",gateway.command({{"action","status"}})}};
+                    {"systemWatts",instances.systemWatts},{"instances",instances.list()},{"gateway",gateway.command({{"action","status"}})}};
         if (op == "gateway") return gateway.command(req);
         if (op == "image") {
 #ifdef STUDIO_IMAGE_QUEUE

@@ -103,6 +103,7 @@ List Instances::list() const {
         auto info = j.info;
         if (j.child) {
             const auto rss = residentBytes(j.child->processId());
+            info["pid"]=j.child->processId();
             if (rss > 0) info["residentBytes"] = rss;
         }
         items << info;
@@ -301,12 +302,13 @@ Map Instances::launch(const Map &req) {
 }
 
 void Instances::tick(bool imageActive) {
-    if (!busy() && !imageActive) { previousMachine={}; return; }
+    if (!busy() && !imageActive) { previousMachine={}; systemWatts.clear(); return; }
     int active=imageActive ? 1 : 0;
     for (const auto &j : jobs) if (j.child) ++active;
     for (const auto &tool : Registry::tools)
         if (QFileInfo::exists(path(tool.record()))) ++active;
     const auto watts=Energy::machineWatts();
+    systemWatts=watts?QVariant(*watts):QVariant();
     if (!QFileInfo::exists(path("run/desktop.lock")))
         History::machine(QDateTime::currentDateTime(),watts,previousMachine);
     else previousMachine={};

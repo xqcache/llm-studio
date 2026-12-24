@@ -63,7 +63,7 @@ int checkAllEngines(const QString &route) {
 }
 } // namespace
 
-int engines(QStringList args, const QString &preface, bool quiet) {
+static int executeEngine(QStringList args, const QString &preface, bool quiet, Map *review) {
     const auto route = takeRoute(args,true);
     if (args==QStringList{"check","--all"}) return checkAllEngines(route);
     if (args.contains("--all")) fail(2,tr("--all is only valid with engine check","--all 仅用于单独检查全部工具"));
@@ -85,7 +85,7 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     if (action!="check" && row()["custom"].toBool()) fail(3,"Cannot replace unmanaged installation");
     selectChannel(tools,index);
     if (!rollback) {
-        if (!json) send(stderr,tr("Checking for updates…\n","正在检查更新…\n").toUtf8());
+        if (!review && !json) send(stderr,tr("Checking for updates…\n","正在检查更新…\n").toUtf8());
         tools.check(index,route);
         waitForTools(tools);
     }
@@ -94,6 +94,8 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     if (target.isEmpty()) fail(1,rollback ? "Backup unavailable" : tools.property("status").toString());
     Map result{{"route",route},{"id",args[1]},{"current",before},{"version",target},{"source",Registry::tools[index].release},
                {"packages",meta["packages"]},{"available",meta["available"]}};
+    if (review && action!="check" && (review->value("version")!=target || review->value("current")!=before))
+        fail(3,tr("Version changed. Check again.","版本已变化，请重新检查"));
     const auto directory = QDir::toNativeSeparators(meta["directory"].toString());
     const auto location = tr("Install directory: ","安装目录：") + directory;
     result["directory"] = directory;
@@ -101,7 +103,8 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     for (const auto &v : meta["packages"].toList()) plan += "\n"+v.toMap().value("name").toString();
     if (action=="check" || (!rollback && !meta["available"].toBool())) {
         if (!before.isEmpty()) plan += "\n" + location;
-        print(result,plan);
+        if (review) *review=result;
+        else print(result,plan);
         return 0;
     }
     if (!yes) confirm(preface+plan);
@@ -120,7 +123,7 @@ int engines(QStringList args, const QString &preface, bool quiet) {
     bool downloading = false;
     QObject observer;
     QObject::connect(job, &Tools::progressChanged, &observer, [&] {
-        if (json) return;
+        if (review || json) return;
         if (job->downloading()) {
             downloading = true;
             const auto total = job->totalBytes() > 0 ? job->totalBytes() : meta["size"].toLongLong();
@@ -132,15 +135,25 @@ int engines(QStringList args, const QString &preface, bool quiet) {
                 send(stderr,tr("Verifying SHA-256 and installing…\n","正在校验 SHA-256 并安装…\n").toUtf8());
         }
     });
-    if (!json) send(stderr, (rollback ? tr("Rolling back…\n","正在回退…\n")
+    if (!review && !json) send(stderr, (rollback ? tr("Rolling back…\n","正在回退…\n")
                                       : tr("Preparing download…\n","正在准备下载…\n")).toUtf8());
     tools.install(index,rollback,route);
     waitForTools(tools);
     if (row()["current"].toString()!=target) fail(1,tools.property("status").toString());
     result["current"] = target;
     const auto summary = args[1] + " " + (before.isEmpty() ? target : before + " → " + target);
-    if (!quiet) print(result,summary + "\n" + location);
+    if (review) *review=result;
+    else if (!quiet) print(result,summary + "\n" + location);
     else if (!json) send(stderr,(location + "\n").toUtf8());
     return 0;
+}
+
+int engines(QStringList args, const QString &preface, bool quiet) {
+    return executeEngine(args,preface,quiet,nullptr);
+}
+
+Map tuiEngine(QString action,QString id,QString route,Map reviewed) {
+    executeEngine({action,id,"--proxy",route,"--yes"},{},true,&reviewed);
+    return reviewed;
 }
 }

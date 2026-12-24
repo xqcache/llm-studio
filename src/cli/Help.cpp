@@ -170,7 +170,11 @@ QString render(const QString &topic) {
         option("    --allow-over-budget","Accept memory pressure for this launch only","仅本次允许超出建议内存预算");
     if (topic=="tui") {
         option("    --once","Print one snapshot and quit","打印一次快照后退出");
-        lines << tr("  Tab switches panels, arrows select, ? shows keys, q quits.",
+        lines << tr("  0 Overview  1 Models  2 Instances  3 Downloads  4 Images",
+                    "  0 总览  1 模型  2 实例  3 下载  4 生图")
+              << tr("  5 Discover  6 Engines  7 Chats  8 Preferences",
+                    "  5 发现  6 工具  7 会话  8 设置")
+              << tr("  Tab switches panels, arrows select, ? shows keys, q quits.",
                     "  Tab 切换页面，方向键选择，? 查看按键，q 退出。")
               << tr("  Pipes, --json and --table always use snapshot mode.",
                     "  管道、--json 和 --table 自动使用快照模式。");

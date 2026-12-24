@@ -124,6 +124,25 @@ def interactive():
 
     try:
         expect("sample")
+        resize(30, 120)
+        expect("Memory estimate")
+        expect("Generation speed", b"0")
+        expect("5 min", b"t")
+        expect("Search models", b"5")
+        expect("demo", b"/demo")
+        expect("Fixture-4B-GGUF", b"\n")
+        expect("Q4_K_M", b"\n")
+        expect("Q8_0.gguf", b"v")
+        expect("Cancel", b"d")
+        expect("No change", b"\n")
+        expect("Engines", b"6")
+        expect("Conversations", b"7")
+        expect("Preferences", b"8")
+        expect("Theme", b"jjj")
+        expect("Light", b"\n")
+        expect("+-", b"j\n")
+        assert json.loads((config / "tui.json").read_text())["ascii"]
+        expect("Local models", b"1")
         expect("Keyboard shortcuts", b"?")
         expect("ModelIsle", b"?")
         expect("second", b"\033[B")
@@ -143,8 +162,13 @@ def interactive():
         expect("ready", b"\x1b")
         expect("> ", b"c")
         # The synthetic worker streams the same text back. Wait for a second prompt.
-        assert b"fixture" in expect("> ", b"fixture\n")
+        expect("fixture", b"fixture")
+        assert b"fixture" in expect("> _", b"\n")
         expect("ready", b"/exit\n")
+        expect("fixture", b"7")
+        expect("Delete conversation", b"x")
+        expect("No change", b"n")
+        expect("ready", b"2")
         expect("Stop instance", b"x")
         expect("No change", b"n")
         expect("Pause / resume", b"\t")
@@ -220,6 +244,17 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         file = dict(rfilename="demo.Q4.gguf", size=4, lfs={"sha256": hashlib.sha256(b"test").hexdigest()})
         info = dict(id="fixture/repo", sha="a" * 40, siblings=[file])
         pending.write_text(json.dumps({"pending": [dict(key=key, model=info, downloadProxyOverride="direct")]}))
+        def cache(url, obj):
+            digest = hashlib.sha256(("https://hf-mirror.com/api/models" + url).encode()).hexdigest()
+            target = root / "cache/metadata" / ("cli-" + digest + ".json")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(obj))
+
+        repo = "sample/Fixture-4B-GGUF"
+        cache("?search=demo&filter=gguf&limit=100", [dict(id=repo, downloads=4)])
+        cache("/"+repo+"?blobs=true", dict(id=repo, sha="b"*40, siblings=[
+            dict(file, rfilename="Fixture-4B.Q4_K_M.gguf", size=2**30),
+            dict(file, rfilename="Fixture-4B.Q8_0.gguf", size=2048*2**30)]))
         profile = dict(id="art", name="Canvas", engine="sd", kind="checkpoint", model="models/demo.gguf")
         (config / "pictures.json").write_text(json.dumps(dict(profiles=[profile], selected="art")))
         server = root / "engines/images/sd" / ("sd-server" + exe.suffix)

@@ -35,6 +35,7 @@ struct Terminal::State {
     termios saved{};
     Handler hangup{};
     bool paste=false;
+    QStringDecoder decoder{QStringDecoder::Utf8};
     int readByte(int ms) {
         pollfd p{STDIN_FILENO,POLLIN,0};
         int n=::poll(&p,1,ms);
@@ -119,11 +120,11 @@ void Terminal::draw(const QStringList &rows) {
     last=rows;
 }
 
-int Terminal::key() {
+int Terminal::key(bool editing,int waitMs) {
     if (closing) return Quit;
     auto &s=*state;
 #ifdef Q_OS_WIN
-    auto wait=WaitForSingleObject(s.in,65);
+    auto wait=WaitForSingleObject(s.in,waitMs);
     if (wait==WAIT_TIMEOUT) return 0;
     INPUT_RECORD event;
     DWORD read;
@@ -139,11 +140,18 @@ int Terminal::key() {
     case VK_NEXT: return PageDown;
     case VK_HOME: return Home;
     case VK_END: return End;
-    default: return k.uChar.UnicodeChar<128 ? k.uChar.UnicodeChar : 0;
+    default: return k.uChar.UnicodeChar<128 ? k.uChar.UnicodeChar : (editing ? 0x10000+k.uChar.UnicodeChar : 0);
     }
 #else
-    int ch=s.readByte(65);
-    if (ch!=27) return s.paste && ch>0 ? 0 : ch;
+    int ch=s.readByte(waitMs);
+    if (ch!=27) {
+        if (ch<=0) return ch;
+        if (s.paste && (!editing || ch<32 || ch==127)) return 0;
+        if (ch<128) return ch;
+        if (!editing) return 0;
+        const QString decoded=s.decoder(QByteArray(1,char(ch)));
+        return decoded.isEmpty()?0:0x10000+int(decoded.toUcs4().first());
+    }
     int second=s.readByte(35);
     if (!second) return s.paste ? 0 : 27;
     if (second!='[' && second!='O') return 0;

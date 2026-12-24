@@ -66,6 +66,8 @@ Map Transfer::status() const {
             {"index", index + 1},
             {"count", parts.size()},
             {"id", modelId()}};
+    const auto route=DownloadRoute::resolve(job.value("downloadProxyOverride"),property("tool").toBool());
+    result["route"]=route=="system" || route=="direct" ? route : QString("custom");
     if (job.contains("draftBase")) {
         result["kind"] = "draft";
         result["revision"] = job.value("draftPackage").toMap().value("revision");

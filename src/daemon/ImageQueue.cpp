@@ -9,7 +9,7 @@ Map summary(const Map &job, const char *state) {
     const auto m=job.value("model").toMap();
     Map row{{"state",state},{"name",m.value("name")},{"model",Map{{"name",m.value("name")}}},
             {"prompt",job.value("prompt").toString().left(96)}};
-    for (const auto *key : {"id","profile","width","height","seed","queuedAt","seconds","resultWidth","resultHeight","wh"})
+    for (const auto *key : {"id","profile","width","height","seed","steps","cfg","queuedAt","seconds","resultWidth","resultHeight","wh"})
         if (job.contains(key)) row[key]=job[key];
     return row;
 }
@@ -57,7 +57,18 @@ Map ImageQueue::snapshot() const {
 
 Map ImageQueue::command(const Map &req) {
     const auto action=req.value("action").toString();
-    if (action=="watch" || action=="jobs") return snapshot();
+    if (action=="watch" || action=="jobs") {
+        auto state=snapshot();
+        if (action=="watch" && req.value("recent").toBool()) {
+            List rows;
+            for (const auto &r : recent) {
+                rows<<r;
+                if (rows.size()>=20) break;
+            }
+            state["recent"]=rows;
+        }
+        return state;
+    }
     if (!pictures) create();
     auto &p=*pictures;
     problem.clear();

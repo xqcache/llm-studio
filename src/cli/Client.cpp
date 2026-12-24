@@ -88,9 +88,6 @@ void removeChats(QStringList args) {
 }
 
 void chat(const Map &info, QString prompt, bool temporary) {
-    const auto id = idOf(info);
-    QNetworkAccessManager net;
-    net.setProxy(QNetworkProxy::NoProxy);
     QJsonArray messages;
     auto &input = consoleInput();
     bool interactive = prompt.isEmpty() && terminal() && !json;
@@ -110,56 +107,14 @@ void chat(const Map &info, QString prompt, bool temporary) {
             if (prompt=="/clear") { messages = {}; session.clear(); continue; }
             if (prompt.trimmed().isEmpty()) continue;
         }
-        checked(Ipc::call({{"op","touch"},{"id",id},{"generation",info.value("generation")}}));
         messages.append(QJsonObject{{"role","user"},{"content",prompt}});
-        QNetworkRequest req(QUrl("http://127.0.0.1:"+info.value("port").toString()+"/v1/chat/completions"));
-        req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-        LaunchProfile::authorize(req,info);
-        req.setTransferTimeout(120000);
-        QJsonObject body{{"model",info.value("model").toString()},{"messages",messages},{"stream",true}};
-        bool ok=false;
-        const auto temperature=info.value("temperature").toDouble(&ok);
-        if (ok) body["temperature"]=temperature;
-        const int limit=qMin(info.value("replyLimit").toInt(),info.value("context").toInt());
-        if (limit>0) body["max_tokens"]=limit;
-        auto *r = net.post(req,QJsonDocument(body).toJson(QJsonDocument::Compact));
-        QEventLoop loop;
-        QString answer;
-        bool complete = false;
-        auto consume = [&] {
-            while (r->canReadLine()) {
-                auto line = r->readLine().trimmed();
-                if (!line.startsWith("data:")) continue;
-                auto data = line.mid(5).trimmed();
-                if (data == "[DONE]") { complete = true; continue; }
-                const auto a = QJsonDocument::fromJson(data).object()["choices"].toArray();
-                if (a.isEmpty()) continue;
-                const auto choice = a.first().toObject();
-                const auto token = choice["delta"].toObject()["content"].toString();
-                if (choice["finish_reason"].isString()) complete = true;
-                answer += token;
-                if (!json && !bordered) {
-                    // A response may contain terminal control sequences.
-                    static const QRegularExpression unsafe("[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]");
-                    send(stdout,interactive ? QString(token).remove(unsafe).toUtf8() : token.toUtf8());
-                }
+        auto answer=streamReply(info,messages,[&](const QString &token){
+            if (!json && !bordered) {
+                // A response may contain terminal control sequences.
+                static const QRegularExpression unsafe("[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]");
+                send(stdout,interactive ? QString(token).remove(unsafe).toUtf8() : token.toUtf8());
             }
-        };
-        QTimer timer;
-        QObject::connect(&timer,&QTimer::timeout,&loop,[&]{ if (canceled) r->abort(); });
-        timer.start(100);
-        QTimer heartbeat;
-        QObject::connect(&heartbeat,&QTimer::timeout,&loop,[&]{ Ipc::call({{"op","touch"},{"id",id}}); });
-        heartbeat.start(15000);
-        QObject::connect(r,&QNetworkReply::readyRead,&loop,consume);
-        QObject::connect(r,&QNetworkReply::finished,&loop,&QEventLoop::quit);
-        if (!r->isFinished()) loop.exec();
-        consume();
-        r->deleteLater();
-        if (canceled) fail(130,"Canceled");
-        if (r->error()) fail(1,r->errorString());
-        if (!complete) fail(1,"Incomplete chat stream");
+        },[]{return false;});
         if (json || bordered) print({{"model",info.value("model")},{"answer",answer}},{});
         else send(stdout,"\n");
         if (interactive && !temporary && !answer.isEmpty() &&
@@ -168,6 +123,60 @@ void chat(const Map &info, QString prompt, bool temporary) {
         messages.append(QJsonObject{{"role","assistant"},{"content",answer}});
     } while (interactive);
 }
+}
+
+QString streamReply(const Map &info, const QJsonArray &messages,
+                    const std::function<void(const QString &)> &emitToken,
+                    const std::function<bool()> &abort) {
+    const auto id = idOf(info);
+    QNetworkAccessManager net;
+    net.setProxy(QNetworkProxy::NoProxy);
+    checked(Ipc::call({{"op","touch"},{"id",id},{"generation",info.value("generation")}}));
+    QNetworkRequest req(QUrl("http://127.0.0.1:"+info.value("port").toString()+"/v1/chat/completions"));
+    req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    LaunchProfile::authorize(req,info);
+    req.setTransferTimeout(120000);
+    QJsonObject body{{"model",info.value("model").toString()},{"messages",messages},{"stream",true}};
+    bool ok=false;
+    const auto temperature=info.value("temperature").toDouble(&ok);
+    if (ok) body["temperature"]=temperature;
+    const int limit=qMin(info.value("replyLimit").toInt(),info.value("context").toInt());
+    if (limit>0) body["max_tokens"]=limit;
+    auto *r = net.post(req,QJsonDocument(body).toJson(QJsonDocument::Compact));
+    QEventLoop loop;
+    QString answer;
+    bool complete = false;
+    auto consume = [&] {
+        while (r->canReadLine()) {
+            auto line = r->readLine().trimmed();
+            if (!line.startsWith("data:")) continue;
+            auto data = line.mid(5).trimmed();
+            if (data == "[DONE]") { complete = true; continue; }
+            const auto a = QJsonDocument::fromJson(data).object()["choices"].toArray();
+            if (a.isEmpty()) continue;
+            const auto choice = a.first().toObject();
+            const auto token = choice["delta"].toObject()["content"].toString();
+            if (choice["finish_reason"].isString()) complete = true;
+            answer += token;
+            emitToken(token);
+        }
+    };
+    QTimer timer;
+    QObject::connect(&timer,&QTimer::timeout,&loop,[&]{ if (canceled || abort()) r->abort(); });
+    timer.start(100);
+    QTimer heartbeat;
+    QObject::connect(&heartbeat,&QTimer::timeout,&loop,[&]{ Ipc::call({{"op","touch"},{"id",id}}); });
+    heartbeat.start(15000);
+    QObject::connect(r,&QNetworkReply::readyRead,&loop,consume);
+    QObject::connect(r,&QNetworkReply::finished,&loop,&QEventLoop::quit);
+    if (!r->isFinished()) loop.exec();
+    consume();
+    r->deleteLater();
+    if (canceled) fail(130,"Canceled");
+    if (r->error()) fail(1,r->errorString());
+    if (!complete) fail(1,"Incomplete chat stream");
+    return answer;
 }
 
 QString instanceLog(const QString &id) {

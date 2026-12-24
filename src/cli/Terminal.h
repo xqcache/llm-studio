@@ -10,7 +10,7 @@ public:
     Terminal();
     ~Terminal();
     QSize size() const;
-    int key();
+    int key(bool editing=false,int waitMs=65);
     void draw(const QStringList &rows);
     void leave();
     void enter();

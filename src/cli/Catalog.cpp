@@ -360,6 +360,40 @@ static int updateModel(QStringList args, bool apply, bool offline, const QString
     return 0;
 }
 
+static List searchCatalog(const QString &text,const QString &author,const QString &scale,
+                          bool offline,const QString &route) {
+    QUrl url(Registry::modelEndpoint+"api/models");
+    QUrlQuery query;
+    query.addQueryItem("search",text);
+    query.addQueryItem("filter","gguf");
+    query.addQueryItem("limit","100");
+    if (!author.isEmpty()) query.addQueryItem("author",author);
+    url.setQuery(query);
+    List rows;
+    for (const auto &item : metadata(url,offline,route).array()) {
+        auto obj = item.toObject();
+        auto repo = obj["id"].toString();
+        if (!safeRepo(repo)) continue;
+        auto size = parameterScale(repo);
+        if (!scale.isEmpty() && scale.compare(size,Qt::CaseInsensitive)) continue;
+        rows << Map{{"repo",repo},{"size",size},{"downloads",obj["downloads"].toInteger()}};
+    }
+    return rows;
+}
+
+Map tuiCatalog(const QString &query,bool versions,const QString &route) {
+    const bool offline=qEnvironmentVariableIntValue("HF_HUB_OFFLINE")==1;
+    if (!versions) return {{"items",searchCatalog(query,{},{},offline,route)}};
+    if (!safeRepo(query)) fail(2,"Specify author/repository");
+    auto obj=metadata(QUrl(Registry::modelEndpoint+"api/models/"+query+"?blobs=true"),offline,route).object();
+    if (obj["id"].toString().compare(query,Qt::CaseInsensitive)) fail(1,"Unexpected repository");
+    auto rows=parse(obj.toVariantMap());
+    if (rows.isEmpty()) fail(4,tr("No verifiable weights","未找到可校验的完整权重"));
+    auto device=Match::deviceFor();
+    auto best=Match::language(device,rows);
+    return {{"items",rows},{"index",best.value("ok").toBool()?best.value("index").toInt():-1}};
+}
+
 static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     const auto cmd = args.takeFirst();
     if (cmd=="downloads" || cmd=="download") {
@@ -384,22 +418,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
         auto author = take(args,"--author");
         auto scale = take(args,"--size");
         if (args.size()!=1 || args[0].startsWith('-')) fail(2,tr("Invalid or missing arguments.","参数有误或不完整。"));
-        QUrl url(Registry::modelEndpoint+"api/models");
-        QUrlQuery query;
-        query.addQueryItem("search",args[0]);
-        query.addQueryItem("filter","gguf");
-        query.addQueryItem("limit","100");
-        if (!author.isEmpty()) query.addQueryItem("author",author);
-        url.setQuery(query);
-        List rows;
-        for (const auto &item : metadata(url,offline,route).array()) {
-            auto obj = item.toObject();
-            auto repo = obj["id"].toString();
-            if (!safeRepo(repo)) continue;
-            auto size = parameterScale(repo);
-            if (!scale.isEmpty() && scale.compare(size,Qt::CaseInsensitive)) continue;
-            rows << Map{{"repo",repo},{"size",size},{"downloads",obj["downloads"].toInteger()}};
-        }
+        auto rows=searchCatalog(args[0],author,scale,offline,route);
         table(rows,{"repo","size","downloads"});
         return 0;
     }
