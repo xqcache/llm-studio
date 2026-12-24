@@ -27,6 +27,7 @@ bool eraseChats(const ChatRemoval &plan, bool &changed);
 List chats(const QString &engine, const QString &model);
 List messages(const QString &id);
 List pictures(const QString &kind);
+Map pictureRecord(const QString &kind, const QString &id);
 bool picture(const QString &kind, const QString &id, const Map &record);
 bool erase(const QString &id);
 }

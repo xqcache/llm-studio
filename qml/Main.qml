@@ -409,18 +409,19 @@ ApplicationWindow {
             })
             return
         }
-        if (library.submitting || studio.services.busy) {
+        if (library.submitting || studio.services.busy || pictures.submitting) {
             e.accepted = false
             msg("正在提交后台操作，请稍候")
             return
         }
+        const localImages = !pictures.shared && pictures.jobs.length > 0
         const localTransfers = library.sharedDownloads ? [] : transfer.tasks
-        if (!exitConfirmed && (toolsManager.busy || localTransfers.length || pictures.jobs.length || pictures.downloads.length || pictures.installation)) {
+        if (!exitConfirmed && (toolsManager.busy || localTransfers.length || localImages || pictures.downloads.length || pictures.installation)) {
             e.accepted = false;
             const tasks = [];
             for (const t of toolsManager.engines)
                 if (t.active) tasks.push(t.name + " · " + t.task.status);
-            if (pictures.jobs.length || pictures.installation) tasks.push("图片生成 · " + (pictures.installation || pictures.jobs.length + " 项任务"))
+            if (localImages || pictures.installation) tasks.push("图片生成 · " + (pictures.installation || pictures.jobs.length + " 项任务"))
             for (const t of localTransfers.concat(pictures.downloads))
                 tasks.push("模型" + t.status.phase + " · " + t.status.name);
             ask("仍有任务，确定退出？", tasks.join("\n") +

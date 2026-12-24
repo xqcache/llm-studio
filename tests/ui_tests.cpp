@@ -153,8 +153,12 @@ class StudioUi : public QObject {
         const auto original = settings();
         const auto server = path("engines/llama.cpp/llama-server");
         const auto weight = path("models/fixture.gguf");
+        const auto oldPictures = read("config/pictures.json");
         auto restore = qScopeGuard([&] {
+            Ipc::call({{"op","image"},{"action","stop"}});
             Ipc::call({{"op","shutdown"}});
+            if (oldPictures.isEmpty()) QFile::remove(path("config/pictures.json"));
+            else write("config/pictures.json",oldPictures);
             write("config/settings.json",original);
             QFile::remove(path("config/models.json"));
             QFile::remove(path("config/profiles/llama/example.json"));
@@ -199,12 +203,27 @@ class StudioUi : public QObject {
             QTRY_VERIFY(view.studio.property("log").toString().contains("Health probe"));
             QVERIFY(service->send("hello",QUrl()));
             QTRY_COMPARE(service->property("answer").toString(),QStringLiteral("hello"));
+            auto &images=view.studio.images;
+            images.share();
+            QSignalSpy polished(&images,&Pictures::optimized);
+            images.optimizeManaged("scene",generation);
+            QTRY_COMPARE(polished.size(),1);
+            QCOMPARE(polished.first().first().toString(),QStringLiteral("polished"));
+            QVERIFY(port.listen(QHostAddress::LocalHost,0));
+            const int imagePort=port.serverPort();
+            port.close();
+            images.listen(true,imagePort,false,{});
+            QTRY_VERIFY(images.listening());
         }
         // A new window must reconnect without starting a second process.
         TestWindow again;
         auto *w=again.window();
         QVERIFY(w && QTest::qWaitForWindowExposed(w));
         auto *service=qobject_cast<DaemonSession *>(again.studio.services());
+        again.studio.images.share();
+        QTRY_VERIFY(again.studio.images.listening());
+        again.studio.images.listen(false,0,false,{});
+        QTRY_VERIFY(!again.studio.images.listening());
         QTRY_COMPARE(service->selection(),generation);
         QCOMPARE(service->instances().size(),1);
         auto *stop=findVisual(w->contentItem(),"stopInstance");

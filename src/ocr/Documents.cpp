@@ -1,3 +1,4 @@
+#include "daemon/Ocr.h"
 #include "Documents.h"
 #include "engine/Studio.h"
 #include <QClipboard>
@@ -466,7 +467,6 @@ void Documents::next() {
         QString layer;
         QByteArray jpeg;
         QUrl thumb;
-        bool valid = true;
     };
     preparing = true;
     notify(QString("准备页面 %1 / %2").arg(total - queue.size() + 1).arg(total));
@@ -479,13 +479,9 @@ void Documents::next() {
         if (paused || chat->generating() || chat->chatModel != model || chat->chatRequest.url() != endpoint)
             return next();
         auto data = task->result();
-        if (!data.valid) {
-            paused=true;
-            return notify("后台实例已变化，文档未发送");
-        }
         submit(i, data.layer, data.jpeg, data.thumb);
     });
-    task->setFuture(QtConcurrent::run([p = items[i], resolution = dpi(), extract = job.value("layer").toBool(), check = chat->documentCheck()] {
+    task->setFuture(QtConcurrent::run([p = items[i], resolution = dpi(), extract = job.value("layer").toBool()] {
         Prepared data;
         auto image = p.render(resolution, extract ? &data.layer : nullptr);
         if (!image.isNull()) {
@@ -494,7 +490,6 @@ void Documents::next() {
             if (data.layer.isEmpty() || data.layer.contains(QChar::ReplacementCharacter))
                 data.jpeg = encode(image, "JPEG");
         }
-        if (check && !data.jpeg.isEmpty()) data.valid=check();
         return data;
     }));
 }
@@ -518,21 +513,8 @@ void Documents::submit(int i, const QString &layer, const QByteArray &jpeg, cons
     if (jpeg.size() > 16 * 1024 * 1024)
         return complete(i, {}, "图片过大或无法编码，请降低精度或裁剪");
 
-    const auto data = QString::fromLatin1("data:image/jpeg;base64," + jpeg.toBase64());
-    QJsonArray content{QJsonObject{{"type", "text"}, {"text", instruction(job)}},
-                       QJsonObject{{"type", "image_url"}, {"image_url", QJsonObject{{"url", data}}}}};
-    QJsonObject body{{"model", model},
-                     {"stream", false},
-                     {"temperature", 0},
-                     {"max_tokens", chat->chatParameters.value("replyLimit", 4096).toInt()},
-                     {"messages", QJsonArray{QJsonObject{{"role", "user"}, {"content", content}}}},
-                     {"chat_template_kwargs", QJsonObject{{"enable_thinking", false}}}};
-    auto request = chat->chatRequest;
-    request.setTransferTimeout(300000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     chat->pageActive = true;
-    reply = chat->network.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    reply = chat->recognize(instruction(job),jpeg);
     active = i;
     p.status = "识别中";
     connect(reply, &QNetworkReply::finished, this, [this, i] {
@@ -540,12 +522,7 @@ void Documents::submit(int i, const QString &layer, const QByteArray &jpeg, cons
         r->deleteLater();
         auto obj = QJsonDocument::fromJson(r->readAll()).object();
         const auto choice = obj["choices"].toArray().at(0).toObject();
-        auto answer = choice["message"].toObject()["content"].toString().trimmed();
-        static const QRegularExpression wrapper(R"(^```(?:md|markdown)\s*\n([\s\S]*)\n```$)",
-                                                QRegularExpression::CaseInsensitiveOption);
-        auto match = wrapper.match(answer);
-        if (match.hasMatch())
-            answer = match.captured(1).trimmed();
+        const auto answer = Ocr::content(choice);
         QString error;
         if (r->error() != QNetworkReply::NoError || obj.contains("error"))
             error = ChatSession::replyError(r, obj);

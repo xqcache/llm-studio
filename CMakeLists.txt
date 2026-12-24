@@ -56,6 +56,16 @@ if(STUDIO_BUILD_DAEMON)
     find_package(Qt6 CONFIG REQUIRED COMPONENTS Sql HINTS ${studio_qt_hints})
     target_sources(modelisled PRIVATE src/core/History.cpp src/energy/Energy.cpp src/monitor/Usage.cpp src/daemon/Telemetry.cpp)
     target_link_libraries(modelisled PRIVATE studio-catalog Qt6::Sql)
+    target_sources(modelisled PRIVATE src/daemon/Ocr.cpp)
+    # QImage codecs work with QCoreApplication. No platform window, Quick or QML is needed.
+    find_package(Qt6 QUIET COMPONENTS Gui HINTS ${studio_qt_hints})
+    if(TARGET Qt6::Gui)
+        target_compile_definitions(modelisled PRIVATE STUDIO_IMAGE_QUEUE)
+        target_link_libraries(modelisled PRIVATE Qt6::Gui)
+        target_sources(modelisled PRIVATE src/daemon/ImageQueue.cpp src/images/Pictures.cpp
+            src/images/Adapters.cpp src/images/Catalog.cpp src/images/Dependencies.cpp src/images/ImageApi.cpp)
+        qt_add_resources(modelisled image_worker PREFIX "/" FILES scripts/image-worker.py)
+    endif()
     if(APPLE)
         qt_add_resources(modelisled worker PREFIX "/" FILES scripts/splash-control.py)
         target_sources(modelisled PRIVATE src/energy/MacSensors.cpp)
@@ -88,7 +98,7 @@ file(GLOB_RECURSE views RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
 list(APPEND views resources/language-recommendations.json resources/image-recommendations.json scripts/image-worker.py scripts/mac-llama.py scripts/update-tool.py scripts/splash-control.py)
 set(studio_sources
     src/models/StudioMatch.cpp
-    src/images/Pictures.cpp src/images/Catalog.cpp src/images/Dependencies.cpp src/images/Adapters.cpp src/images/ImageApi.cpp
+    src/images/Remote.cpp src/images/Pictures.cpp src/images/Catalog.cpp src/images/Dependencies.cpp src/images/Adapters.cpp src/images/ImageApi.cpp
     src/ocr/Documents.cpp src/ocr/Export.cpp
     src/core/Workspace.cpp
     src/engine/ChatSession.cpp src/engine/DaemonSession.cpp src/engine/DesktopDownloads.cpp

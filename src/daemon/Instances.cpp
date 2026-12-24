@@ -205,6 +205,7 @@ Map Instances::launch(const Map &req) {
         return error(4,"No readable model weights");
     if (vision.isEmpty() && (saved.value("vision").toBool() || saved.value("ocr").toBool()))
         return error(4,"Missing vision projector");
+    if (req.value("requireVision").toBool() && vision.isEmpty()) return error(4,"Vision projector required");
     const auto ctx = req.value("context",LaunchProfile::context(saved)).toInt();
     if (engine=="splash" && ctx%1024) return error(2,"Splash context must be a multiple of 1024");
     const int port = req.value("port",0).toInt();
@@ -297,9 +298,9 @@ Map Instances::launch(const Map &req) {
     return job.info;
 }
 
-void Instances::tick() {
-    if (!busy()) { previousMachine={}; return; }
-    int active=0;
+void Instances::tick(bool imageActive) {
+    if (!busy() && !imageActive) { previousMachine={}; return; }
+    int active=imageActive ? 1 : 0;
     for (const auto &j : jobs) if (j.child) ++active;
     for (const auto &tool : Registry::tools)
         if (QFileInfo::exists(path(tool.record()))) ++active;

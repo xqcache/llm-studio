@@ -45,6 +45,10 @@ Pictures::Pictures(QObject *host) : QObject(host) {
         progress = QString("已用 %1 秒").arg(now / 1000);
         emit changed();
     });
+#ifdef STUDIO_HEADLESS
+    // The worker consumes explicit local profiles only. Never run discovery on startup.
+    return;
+#endif
     scan();
     bool directories = false;
     for (const auto &engine : engines())
@@ -97,8 +101,10 @@ void Pictures::configure(Map options) {
         return;
     }
     options.remove("profiles");
+    const bool idleChanged=settings.value("idle",5)!=options.value("idle",5);
     settings = options;
-    if (loaded() && jobs.isEmpty()) {
+    if (shared() && loaded() && idleChanged) remote({{"action","reload"}});
+    else if (!shared() && loaded() && jobs.isEmpty()) {
         idle.stop();
         const int minutes = settings.value("idle", 5).toInt();
         if (minutes >= 0)
@@ -196,6 +202,13 @@ QString Pictures::estimate(double bytes) const {
     auto gpu = parent()->property("resources").toMap().value("gpuFree").toDouble();
     if (gpu > 0)
         available = qMin(available, gpu);
+#elif defined(Q_OS_LINUX)
+    QFile memory("/proc/meminfo");
+    if (memory.open(QIODevice::ReadOnly)) {
+        const auto lines=memory.readAll().split('\n');
+        for (const auto &line : lines)
+            if (line.startsWith("MemAvailable:")) available=line.simplified().split(' ').value(1).toDouble()*1024;
+    }
 #endif
     if (available <= 0)
         return "兼容性未知";
@@ -273,12 +286,15 @@ bool Pictures::submit(Map job, int count) {
         emit message("请检查步数、引导系数、种子及强度范围");
         return false;
     }
+    if (remote) return remote({{"action","submit"},{"job",job},{"count",count}});
+    submittedIds.clear();
     job["queuedAt"] = queueTime();
     for (int i = 0; i < count; ++i) {
         job["model"] = m;
         job["seed"] = int((seed < 0 ? QRandomGenerator::global()->generate() : seed + i) & 0x7fffffff);
         if (!job.contains("client"))
             job["id"] = id();
+        submittedIds << idOf(job);
         jobs << job;
     }
     emit jobsChanged();
@@ -305,11 +321,17 @@ void Pictures::next() {
 void Pictures::cancel(int row) {
     if (row < 0 || row >= jobs.size())
         return;
+    if (remote) {
+        remote({{"action","cancel"},{"id",idOf(jobs.at(row).toMap())}});
+        return;
+    }
     if (row == 0 && generating()) {
         done({}, "已取消");
         return;
     }
-    auto sock = clients.take(idOf(jobs.takeAt(row).toMap()));
+    const auto cancelled=jobs.takeAt(row).toMap();
+    emit completed(cancelled,"已取消");
+    auto sock = clients.take(idOf(cancelled));
     emit jobsChanged();
     if (sock)
         respond(sock, 409, {{"error", "cancelled"}});
@@ -317,12 +339,20 @@ void Pictures::cancel(int row) {
 }
 void Pictures::promote(int row) {
     if (row > 1 && row < jobs.size()) {
+        if (remote) {
+            remote({{"action","promote"},{"id",idOf(jobs.at(row).toMap())}});
+            return;
+        }
         jobs.move(row, 1);
         emit jobsChanged();
         emit changed();
     }
 }
 void Pictures::release() {
+    if (remote) {
+        remote({{"action","release"}});
+        return;
+    }
     if (!generating()) {
         idle.stop();
         resetWorker();
@@ -344,7 +374,8 @@ void Pictures::done(QImage image, QString error) {
     auto key = idOf(job);
     auto sock = clients.take(key);
     job.remove("client");
-    if (references.isValid() && job.value("init").toString().startsWith(references.path() + "/"))
+    const auto temporaryReference=job.value("init").toString();
+    if (references.isValid() && temporaryReference.startsWith(references.path() + "/"))
         job.remove("init");
     const double seconds = qMax<qint64>(1, elapsed.elapsed()) / 1000.;
     job["seconds"] = seconds;
@@ -390,6 +421,7 @@ void Pictures::done(QImage image, QString error) {
                      {"data", List{Map{{"b64_json", QString::fromLatin1(b.toBase64())}}}}});
         }
     }
+    emit completed(job,error);
     current.clear();
     jobs.removeFirst();
     emit jobsChanged();
@@ -463,7 +495,7 @@ void Pictures::copy(QString key) {
     if (under(home(), "outputs/images/" + key + ".png"))
         QGuiApplication::clipboard()->setImage(stripped(QImage(path("outputs/images/" + key + ".png"))));
 }
-#ifndef Q_OS_MACOS
+#if !defined(Q_OS_MACOS) || defined(STUDIO_HEADLESS)
 bool Pictures::supportsPhotos() const { return false; }
 void Pictures::choosePhoto() {}
 #endif

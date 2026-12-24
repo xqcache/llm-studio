@@ -27,5 +27,5 @@ class Instances : public QObject {
     bool busy() const;
     Data::List list() const;
     Map command(const Map &request);
-    void tick();
+    void tick(bool imageActive);
 };

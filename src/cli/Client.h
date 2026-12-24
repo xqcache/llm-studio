@@ -4,6 +4,7 @@ namespace Cli {
 QString usageHelp(QStringList args);
 bool showHelp(QStringList args);
 int service(QStringList args);
+int media(QStringList args);
 int catalog(QStringList args);
 QString prepareRun(const QString &input, const QString &engine, QStringList options, int &context, bool registered);
 void ensureDaemon();

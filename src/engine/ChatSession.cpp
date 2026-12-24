@@ -1,4 +1,5 @@
 #include "ChatSession.h"
+#include "daemon/Ocr.h"
 #include "core/History.h"
 #include <QImageReader>
 #include <QGuiApplication>
@@ -98,6 +99,14 @@ QString ChatSession::replyError(QNetworkReply *reply, const QJsonObject &body) {
     if (code >= 300)
         return QString("HTTP %1 · %2").arg(code).arg(error.isEmpty() ? reply->errorString() : error);
     return error.isEmpty() ? reply->errorString() : error;
+}
+
+QNetworkReply *ChatSession::recognize(const QString &prompt,const QByteArray &image) {
+    auto request=chatRequest;
+    request.setTransferTimeout(300000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    request.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+    return network.post(request,Ocr::payload(chatModel,chatParameters.value("replyLimit",4096).toInt(),prompt,image));
 }
 
 bool ChatSession::send(QString prompt, QUrl attachment) {

@@ -430,6 +430,14 @@ bool eraseChats(const ChatRemoval &plan, bool &changed) {
 bool erase(const QString &id) {
     return run([&](DB db){sql(db,"DELETE FROM chat_sessions WHERE id=?",{id});});
 }
+Map pictureRecord(const QString &kind, const QString &id) {
+    Map result;
+    run([&](DB db) {
+        auto q=sql(db,"SELECT payload FROM picture_records WHERE kind=? AND id=?",{kind,id});
+        if (q.next()) result=decode(q.value(0));
+    },false);
+    return result;
+}
 List pictures(const QString &kind) {
     List records;
     run([&](DB db) {

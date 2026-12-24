@@ -29,6 +29,8 @@ const Entry commands[] = {
     {"ps", "", "List background instances", "列出后台实例"},
     {"logs", "ID", "Show recent instance logs", "查看实例的近期日志"},
     {"stop", "ID", "Stop a background instance", "停止后台实例"},
+    {"image", "COMMAND", "Generate images and manage the shared queue", "生成图片与管理共享队列"},
+    {"ocr", "FILE", "Recognize a local document using a vision instance", "用本机视觉实例识别文档"},
     {"chat", "COMMAND", "Manage local chat history", "管理本机对话历史"},
     {"", "", "Downloads and tools", "下载与工具"},
     {"downloads", "", "List download tasks", "列出下载任务"},
@@ -45,6 +47,15 @@ const Entry commands[] = {
 };
 
 const Entry actions[] = {
+    {"image list","","Show local image profiles","列出本地生图配置"},
+    {"image generate","PROMPT","Generate a PNG in the gallery","生成 PNG 并保存到图片库"},
+    {"image jobs","","List pending and running jobs","查看排队和运行中的任务"},
+    {"image status","ID","Show job state or result path","查看任务状态或结果路径"},
+    {"image cancel","ID","Cancel one image job","取消指定生图任务"},
+    {"image promote","ID","Run a queued job next","将指定任务移到下一位"},
+    {"image release","","Unload the idle image worker","释放空闲的生图模型"},
+    {"image start","","Start the local image API","启动本机生图 API"},
+    {"image stop","","Stop the image API","停止生图 API"},
     {"alias set", "ID NAME", "Assign a custom alias", "指定自定义别名"},
     {"alias reset", "ID", "Restore the automatic alias", "恢复自动别名"},
     {"engine list", "", "List available engines and local versions", "列出支持的工具和本地版本"},
@@ -154,6 +165,31 @@ QString render(const QString &topic) {
         option("    --prompt TEXT","Send a single prompt","发送一次提问");
         option("    --temporary","Skip saving interactive chat history","不保存交互式对话历史");
     }
+    if (topic=="ocr") {
+        option("    --instance ID","Select a running vision instance","选择运行中的视觉实例");
+        option("    --model MODEL","Start or reuse a local vision model","启动或复用本地视觉模型");
+        option("    --engine ID","Engine for --model (default: llama)","配合 --model 指定工具，默认 llama");
+        option("    --prompt TEXT","Override recognition instructions","自定义识别要求");
+        option("    --output PATH","Write Markdown to a new file","将 Markdown 写入新文件");
+#ifdef STUDIO_PDF
+        option("    --page N","Recognize one PDF page (default: all)","只识别第 N 页 PDF，默认全部");
+#endif
+    }
+    if (topic=="image generate") {
+        option("    --model NAME","Profile ID or name (default: selected)","配置 ID 或名称，默认使用当前配置");
+        option("    --size WxH","Dimensions, e.g. 1024x1024","分辨率，如 1024x1024");
+        option("    --steps N","Sampling steps","采样步数");
+        option("    --cfg N","Guidance scale","引导系数");
+        option("    --seed N","Seed (-1 for random)","种子，-1 为随机");
+        option("    --negative TEXT","Negative prompt","负面提示词");
+        option("    --init FILE","Reference image","参考图");
+        option("    --strength N","Reference strength, 0 to 1","参考图强度，0 到 1");
+        option("    --lora FILE","Local LoRA weights","本地 LoRA 文件");
+        option("    --scale N","LoRA scale","LoRA 权重系数");
+        option("    --output PATH","Also copy the PNG to a new file","另存 PNG 到新文件");
+        option("-d","Return the job ID without waiting","后台生成并返回任务 ID");
+    }
+    if (topic=="image start") option("    --port PORT","Loopback port (default 8091)","本机监听端口，默认 8091");
     if (topic=="stop") option("    --all","Stop all instances instead of specifying an ID","停止全部后台实例，无需指定 ID");
     if (topic=="gateway start") option("    --port PORT","Listen on this port (default: 11435)","设置监听端口，默认 11435");
     if (pull || update || topic=="serve") option("-d","Run in the background","在后台运行");

@@ -187,6 +187,7 @@ static int execute(QStringList args) {
                                             "工作目录不可用，请重新连接磁盘或将 MODELISLE_HOME 设为独立工作目录的绝对路径。"));
     const auto lang = read("config/settings.json").value("language").toString();
     if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
+    if (cmd=="image" || cmd=="ocr") return media(args);
     if (cmd=="alias") { changeAlias(args.mid(1)); return 0; }
     if (cmd=="rm" || cmd=="remove" || cmd=="delete") { removeModel(args.mid(1)); return 0; }
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));

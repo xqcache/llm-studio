@@ -1,6 +1,7 @@
 #include "DaemonSession.h"
 #include "LaunchProfile.h"
 #include "daemon/Start.h"
+#include "daemon/Ocr.h"
 #include "core/History.h"
 #include <QtConcurrent>
 
@@ -207,10 +208,8 @@ bool DaemonSession::select(QString generation) {
     }
     return false;
 }
-std::function<bool()> DaemonSession::documentCheck() const {
-    return [id=idOf(selected),gen=selection()] {
-        return !gen.isEmpty() && !Ipc::call({{"op","touch"},{"id",id},{"generation",gen}}).contains("error");
-    };
+QNetworkReply *DaemonSession::recognize(const QString &prompt,const QByteArray &image) {
+    return new Ocr::Reply(selected,prompt,image,this);
 }
 // Verify ownership on the IPC channel immediately before posting any prompt.
 void DaemonSession::postChat(QNetworkRequest request, QByteArray body) {

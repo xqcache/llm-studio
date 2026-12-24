@@ -68,6 +68,7 @@ int main(int argc, char** argv)
     Library library(nullptr,shared);
     DesktopDownloads downloads(library);
     Studio studio(&library);
+    if (shared) studio.images.share();
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("toolsManager", &tools);
     engine.rootContext()->setContextProperty("studio", &studio);

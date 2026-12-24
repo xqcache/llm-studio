@@ -1,4 +1,4 @@
-add_executable(modelisle main.cpp ModelNames.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
+add_executable(modelisle main.cpp Media.cpp ModelNames.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
 target_compile_definitions(modelisle PRIVATE STUDIO_HEADLESS)
 set(script_root "${PROJECT_SOURCE_DIR}/scripts")
 qt_add_resources(modelisle cli_scripts PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES
@@ -6,6 +6,11 @@ qt_add_resources(modelisle cli_scripts PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" F
 find_package(Qt6 CONFIG REQUIRED COMPONENTS Sql HINTS ${studio_qt_hints})
 target_sources(modelisle PRIVATE ../core/History.cpp ../energy/Energy.cpp)
 target_link_libraries(modelisle PRIVATE studio-core Qt6::Sql)
+find_package(Qt6 QUIET COMPONENTS Pdf HINTS ${studio_qt_hints})
+if(TARGET Qt6::Pdf)
+    target_link_libraries(modelisle PRIVATE Qt6::Pdf)
+    target_compile_definitions(modelisle PRIVATE STUDIO_PDF)
+endif()
 set_target_properties(modelisle PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 if(NOT STUDIO_BUILD_GUI)
     install(TARGETS modelisle RUNTIME DESTINATION bin)
@@ -29,6 +34,9 @@ if(BUILD_TESTING)
             target_link_libraries(daemon_fixture PRIVATE Qt6::Core Qt6::Network)
             find_package(Qt6 QUIET COMPONENTS Gui)
             if(TARGET Qt6::Gui)
+                add_test(NAME media_smoke COMMAND "${Python3_EXECUTABLE}" -IB
+                    "${PROJECT_SOURCE_DIR}/tests/media_smoke.py" "$<TARGET_FILE:modelisle>" "$<TARGET_FILE:daemon_fixture>")
+                set_tests_properties(media_smoke PROPERTIES TIMEOUT 60)
                 add_executable(services_test ../../tests/services_test.cpp ../engine/DaemonSession.cpp ../engine/DesktopDownloads.cpp
                     ../engine/ChatSession.cpp ../core/History.cpp ../energy/Energy.cpp)
                 target_link_libraries(services_test PRIVATE studio-catalog Qt6::Sql Qt6::Gui)

@@ -22,7 +22,7 @@ class DaemonSession final : public ChatSession {
     QPointer<QFutureWatcher<Map>> validating;
     void apply(const Map &report);
     void issue(Map request);
-    std::function<bool()> documentCheck() const override;
+    QNetworkReply *recognize(const QString &prompt,const QByteArray &image) override;
     void postChat(QNetworkRequest request, QByteArray body) override;
   public:
     DaemonSession();

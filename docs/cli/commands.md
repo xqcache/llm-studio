@@ -4,7 +4,7 @@
 
 ## 从源码构建
 
-需要 CMake 3.24+、C++20、Qt 6 的 Core、Network、Concurrent、Sql 和 SQLite 插件。测试及工具安装器使用 Python 3。保持 Qt 工具链和库路径与本机一致。可向 CMake 传入 `-DCMAKE_PREFIX_PATH=...`。
+需要 CMake 3.24+、C++20、Qt 6 的 Core、Network、Concurrent、Sql 和 SQLite 插件。构建后台生图功能需要 Qt Gui 的图像编解码器，识别 PDF 还需要 Qt PDF 和 JPEG 插件。两项均可在无显示器环境使用。缺少这些模块时仍可识别 PNG 和 JPEG。测试及工具安装器使用 Python 3。保持 Qt 工具链和库路径与本机一致。可向 CMake 传入 `-DCMAKE_PREFIX_PATH=...`。
 
 ```sh
 cmake -S . -B build-cli -DSTUDIO_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -132,6 +132,45 @@ modelisle chat clear
 
 `chat rm` 使用完整会话 ID。`chat clear` 会永久删除当前工作空间中桌面端和命令行保存的所有会话及其消息，包括最近 100 条以外的历史。模型、图片库、能耗和 Token 统计保留。两条命令都可用 `--dry-run` 预览，默认需要确认。自动化执行删除时必须显式提供 `--yes`。交互对话中的 `/clear` 只重置当前上下文。删除不会中断正在生成的回复，迟到的回复也不会恢复已删除的会话。要继续保存新对话，请输入 `/clear` 或在桌面端新建会话。
 
+## 图片生成与文档识别
+
+### 用本地配置生图
+
+先用 `image list` 查看当前工作目录里的生图配置。命令只复用已有的工具、权重和组件，不会自动下载。默认使用当前选中的配置，也可以用 `--model` 指定配置 ID 或唯一名称。
+
+```sh
+modelisle image list --table
+modelisle image generate "雨后的山间小路" --size 1024x1024 --seed 42 --output scene.png
+modelisle image generate "清晨的薄雾" --model PROFILE --init scene.png --strength 0.6 -d
+modelisle image jobs --table
+modelisle image status JOB_ID --json
+modelisle image promote JOB_ID
+modelisle image cancel JOB_ID
+```
+
+将 PROFILE 和 JOB_ID 换成实际配置和任务 ID。前台完成后打印图片路径，按 Ctrl+C 会请求取消本次任务。`-d` 立即返回任务 ID，不能和 `--output` 同用。每张 PNG 都保存到工作目录的 `outputs/images/`，`--output` 另存一份，不覆盖现有文件。可用 `--steps`、`--cfg`、`--negative`、`--lora` 和 `--scale` 调整参数，效果取决于引擎和模型。
+
+只用终端时，可在空工作目录的 `config/pictures.json`（Windows 为 `config/windows/pictures.json`）登记已有配置。以下单文件示例需要本地已安装对应工具。已有配置应保留，避免覆盖原文件。
+
+```json
+{"selected":"local","profiles":[{"id":"local","name":"Local","engine":"sd","kind":"checkpoint","model":"models/images/example.safetensors","steps":25,"cfg":6}]}
+```
+
+桌面与终端共用后台生成队列，关闭窗口后继续处理。重启后台不会恢复未完成的队列。最近 128 个任务的结束状态保留在后台内存，已保存的图片可在重启后凭 ID 查询。`image release` 释放空闲的生图模型。`image start --port 8091` 在本机开启 `/v1/images/generations`，用 `image stop` 关闭接口。直接生成无需开启这个接口。
+
+### 识别图片或 PDF
+
+```sh
+modelisle ps
+modelisle ocr page.png --output page.md
+modelisle ocr document.pdf --page 2 --instance INSTANCE_ID
+modelisle ocr page.jpg --model MODEL --engine llama --json
+```
+
+默认使用唯一就绪的视觉实例。多个实例可用时，用 `--instance` 指定 `ps` 中的 ID。没有实例时，用 `--model` 指定已登记且配好视觉投影的本地模型，按需启动的临时实例空闲 5 分钟后退出。可用 `--prompt` 自定义识别要求。
+
+单页 PNG 或 JPEG 最多 16 MiB。支持 PDF 的构建默认按页顺序识别全文，`--page` 从 1 开始。输出默认为 Markdown 文本，`--output` 写入新文件。识别内容不进入聊天历史。更新程序后，若后台仍为旧版，请等任务完成并停止已启动的服务，再运行 `modelisle daemon restart`。
+
 ## 移除本地模型
 
 先运行 `modelisle list`，把下面的 MODEL 替换为已登记的本地 GGUF 模型 ID 或唯一名称。命令也可写成 `modelisle remove` 或 `modelisle delete`。不接受任意文件路径。
@@ -152,6 +191,6 @@ modelisle rm MODEL
 - 工作台自动连接当前模型的就绪实例。「共享实例」中可以指定其他实例对话、复制 API 地址、查看日志、启停网关或停止单个实例。终端使用 `modelisle logs ID` 和 `modelisle stop ID`，ID 取自 `modelisle ps`。关闭窗口后常驻实例继续运行，临时实例保留原有空闲超时。
 - 常驻内存指进程驻留的物理内存，不包含独立显存。系统无法提供读数时仅显示权重大小。多个语言模型实例并行时，只累计能分摊到进程的能耗，避免把同一份整机或 GPU 用电重复记到每个实例。缺少读数时不提供估算。
 - 「偏好设置 → 登录时启动后台服务」默认关闭。打开后，下次登录只启动当前用户的 `modelisled`，不自动加载模型或开启网关。切换工作目录前请先结束相关任务。
-- 桌面安装包包含 `modelisled` 时，语言模型、视觉投影和 DFlash2 的下载由后台服务管理。可在「下载管理」或用 `modelisle downloads` 查看同一队列，通过 `modelisle download pause ID`、`resume ID`、`cancel ID` 控制任务。一次下载使用提交时选定的连接方式。应用重新打开时会恢复任务列表，已暂停的下载需手动继续。无后台程序的独立桌面构建仍使用本地下载。图片生成和推理工具安装继续由各自模块管理。
+- 桌面安装包包含 `modelisled` 时，语言模型、视觉投影和 DFlash2 的下载由后台服务管理。可在「下载管理」或用 `modelisle downloads` 查看同一队列，通过 `modelisle download pause ID`、`resume ID`、`cancel ID` 控制任务。一次下载使用提交时选定的连接方式。应用重新打开时会恢复任务列表，已暂停的下载需手动继续。无后台程序的独立桌面构建仍使用本地下载。生图模型下载和推理工具安装继续由各自模块管理。
 - 网关默认关闭，只提供已启动实例的文本推理，不下载或自动唤醒模型。仅在可信本机使用，不要将端口转发到公网。
-- [后续阶段](../development/roadmap.md)包含图像、OCR、TUI、离线导出、Studiofile 和扩展工具。
+- [后续阶段](../development/roadmap.md)包含 TUI、离线导出、Studiofile 和扩展工具。

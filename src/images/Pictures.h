@@ -6,6 +6,9 @@
 
 class Pictures final : public QObject {
     Q_OBJECT
+    friend class ImageQueue;
+    Q_PROPERTY(bool shared READ shared CONSTANT)
+    Q_PROPERTY(bool submitting READ submitting NOTIFY changed)
     Q_PROPERTY(QObject *feed READ feed CONSTANT)
     Q_PROPERTY(QVariantList engines READ engines NOTIFY catalogChanged)
     Q_PROPERTY(QVariantList profiles MEMBER profiles NOTIFY catalogChanged)
@@ -37,12 +40,15 @@ class Pictures final : public QObject {
     QObject *feed() { return &discovery; }
     explicit Pictures(QObject *host);
     ~Pictures() override;
-    qint64 queueTime() const { return queueClock.elapsed(); }
-    bool generating() const { return !current.isEmpty(); }
-    bool loaded() const { return worker.state() != QProcess::NotRunning; }
-    bool listening() const { return api.isListening(); }
+    void share();
+    bool shared() const { return bool(remote); }
+    bool submitting() const { return pending; }
+    qint64 queueTime() const { return shared() ? remoteClock : queueClock.elapsed(); }
+    bool generating() const { return shared() ? remoteActive : !current.isEmpty(); }
+    bool loaded() const { return shared() ? remoteLoaded : worker.state() != QProcess::NotRunning; }
+    bool listening() const { return shared() ? remoteListening : api.isListening(); }
     bool occupied() const {
-        return !jobs.isEmpty() || loaded() || listening() || !transfers.isEmpty() || !installation.isEmpty();
+        return pending || !jobs.isEmpty() || loaded() || listening() || !transfers.isEmpty() || !installation.isEmpty();
     }
     QVariantList inventory() const;
     QVariantList gallery() const;
@@ -87,6 +93,7 @@ class Pictures final : public QObject {
     Q_INVOKABLE void release();
     Q_INVOKABLE void listen(bool start, int port, bool lan, QString key);
     Q_INVOKABLE void optimize(QString prompt);
+    Q_INVOKABLE void optimizeManaged(QString prompt, QString generation);
     Q_INVOKABLE void preset(QString name, QVariantMap data);
     Q_INVOKABLE void presetsFile(QUrl file, bool save);
     Q_INVOKABLE void favorite(QString id);
@@ -101,6 +108,7 @@ class Pictures final : public QObject {
     Q_INVOKABLE void restore(QUrl file);
     Q_INVOKABLE void interrupt();
   signals:
+    void completed(QVariantMap job, QString error);
     void changed();
     void jobsChanged();
     void catalogChanged();
@@ -121,6 +129,14 @@ class Pictures final : public QObject {
   private:
     using Map = QVariantMap;
     using List = QVariantList;
+    std::function<bool(Map)> remote;
+    bool pending=false, observing=false, remoteActive=false, remoteListening=false, remoteLoaded=false;
+    qint64 remoteClock=0;
+    int remoteRevision=0;
+    QString lastImage, lastFailure;
+    void polish(QString prompt, QNetworkRequest request, QString model);
+    QStringList submittedIds;
+    void applyRemote(Map report);
     List profiles, files, results, candidates, records, presets, jobs;
     Map settings, current, residency, releases;
     QString queryStatus, queryTerm, inspecting;

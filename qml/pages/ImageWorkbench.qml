@@ -327,10 +327,10 @@ RowLayout {
                         Btn {
                             text: "优化"
                             objectName: "optimizePrompt"
-                            tip: win.ready ? "使用当前语言模型润色提示词" : "润色需要先启动本机对话模型"
+                            tip: (win.ready || win.defaultChat) ? "使用当前语言模型润色提示词" : "润色需要先启动本机对话模型"
                             kind: "link"
                             onClicked: {
-                                if (!win.ready) {
+                                if (!win.ready && !win.defaultChat) {
                                     win.ask("优化提示词需要对话模型",
                                             "请在「运行总览 → 语言模型」选择并启动对话模型，再回到工作台点击「优化」。原始提示词会保留。生图使用的文本编码器只负责理解提示词。",
                                             "前往语言模型", () => { win.imageMode = false; win.page = 0 })
@@ -338,7 +338,8 @@ RowLayout {
                                     prompt.forceActiveFocus()
                                     win.msg("请先输入要润色的提示词")
                                 } else {
-                                    paint.service.optimize(prompt.text)
+                                    if (win.defaultChat) paint.service.optimizeManaged(prompt.text,win.defaultChat)
+                                    else paint.service.optimize(prompt.text)
                                 }
                             }
                         }

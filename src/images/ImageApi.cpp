@@ -1,6 +1,10 @@
 #include "Pictures.h"
 using namespace Data;
 void Pictures::listen(bool start, int portNumber, bool lan, QString key) {
+    if (remote) {
+        remote({{"action",start?"start":"stop"},{"port",portNumber},{"lan",lan},{"key",key}});
+        return;
+    }
     if (!start) {
         api.close();
         token.clear();
@@ -109,6 +113,10 @@ void Pictures::receive(QTcpSocket *sock, QByteArray data) {
         return reject(401, "unauthorized");
     if (content != "application/json")
         return reject(415, "use application/json");
+#ifdef STUDIO_HEADLESS
+    settings=read("config/pictures.json");
+    profiles=settings.take("profiles").toList();
+#endif
     auto obj = QJsonDocument::fromJson(data.mid(end + 4)).object();
     auto name = obj.value("model").toString();
     auto m = profile(settings.value("selected").toString());
@@ -161,6 +169,9 @@ void Pictures::optimize(QString prompt) {
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     if (cfg.value("engine") == "splash" && qEnvironmentVariableIsSet("SPLASH_API_KEY"))
         req.setRawHeader("Authorization", "Bearer " + qgetenv("SPLASH_API_KEY"));
+    polish(prompt,req,alias.toString());
+}
+void Pictures::polish(QString prompt, QNetworkRequest req, QString alias) {
     req.setTransferTimeout(120000);
     auto reply = loopback.post(
         req, json(Map{{"model", alias},
@@ -184,3 +195,7 @@ void Pictures::optimize(QString prompt) {
             emit optimized(result);
     });
 }
+
+#ifdef STUDIO_HEADLESS
+void Pictures::optimizeManaged(QString,QString) {}
+#endif

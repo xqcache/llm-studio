@@ -1,6 +1,10 @@
 #include "Protocol.h"
+#include "Ocr.h"
 #include "Gateway.h"
 #include "Downloads.h"
+#ifdef STUDIO_IMAGE_QUEUE
+#include "ImageQueue.h"
+#endif
 #include <QLocalServer>
 #include <QNetworkProxyFactory>
 #ifndef Q_OS_WIN
@@ -40,13 +44,24 @@ int main(int argc, char **argv) {
     Instances instances;
     Gateway gateway(instances);
     Downloads downloads;
+#ifdef STUDIO_IMAGE_QUEUE
+    ImageQueue images;
+    auto imageBusy=[&]{ return images.busy(); };
+#else
+    auto imageBusy=[] { return false; };
+#endif
     QElapsedTimer idle;
     idle.start();
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &app, [&] {
-        instances.tick();
+#ifdef STUDIO_IMAGE_QUEUE
+        instances.tick(images.generating());
+        if (images.loaded()) idle.restart();
+#else
+        instances.tick(false);
+#endif
         downloads.release();
-        if (instances.busy() || downloads.busy() || gateway.running()) idle.restart();
+        if (instances.busy() || downloads.busy() || gateway.running() || imageBusy()) idle.restart();
         if (argc > 1 && idle.hasExpired(60000)) app.quit();
     });
     timer.start(1000);
@@ -54,7 +69,7 @@ int main(int argc, char **argv) {
         if (req.value("protocol").toInt() != Ipc::version) return Ipc::error(2,"Protocol mismatch");
         auto op = req.value("op").toString();
         if (op == "shutdown") {
-            if (instances.busy() || downloads.busy() || gateway.running()) return Ipc::error(3,"Stop instances and gateway or pause transfers first");
+            if (instances.busy() || downloads.busy() || gateway.running() || imageBusy()) return Ipc::error(3,"Stop instances and APIs, finish image jobs or pause transfers first");
             server.close();
             QTimer::singleShot(100, &app, &QCoreApplication::quit);
         }
@@ -62,6 +77,13 @@ int main(int argc, char **argv) {
             return {{"running",op=="status"},{"pid",app.applicationPid()},{"version",STUDIO_VERSION},
                     {"instances",instances.list()},{"gateway",gateway.command({{"action","status"}})}};
         if (op == "gateway") return gateway.command(req);
+        if (op == "image") {
+#ifdef STUDIO_IMAGE_QUEUE
+            return images.command(req);
+#else
+            return Ipc::error(4,"Rebuild modelisled with Qt image codecs");
+#endif
+        }
         if (op == "watchDownloads") return downloads.snapshot();
         if (op == "download") {
             const auto result = downloads.command(req);
@@ -74,14 +96,22 @@ int main(int argc, char **argv) {
         while (auto *socket = server.nextPendingConnection()) {
             socket->setReadBufferSize(Ipc::maxFrame+1);
             QObject::connect(socket,&QLocalSocket::disconnected,socket,&QObject::deleteLater);
-            QTimer::singleShot(5000,socket,[socket]{socket->abort();});
+            QTimer::singleShot(10000,socket,[socket]{
+                if (!socket->property("submitted").toBool()) socket->abort();
+            });
             auto receive = [&,socket] {
                 if (socket->property("answered").toBool()) return;
                 if (!socket->canReadLine() && socket->bytesAvailable() <= Ipc::maxFrame) return;
                 socket->setProperty("answered",true);
-                const bool tooLarge = socket->bytesAvailable() > Ipc::maxFrame;
-                auto req = tooLarge ? Map{} : QJsonDocument::fromJson(socket->readLine()).object().toVariantMap();
-                if (req.value("op")!="observe" && req.value("op")!="watchDownloads") idle.restart();
+                const auto header=socket->readLine(Ipc::maxFrame+1);
+                const bool tooLarge = !header.endsWith('\n');
+                auto req = tooLarge ? Map{} : QJsonDocument::fromJson(header).object().toVariantMap();
+                if (req.value("op")=="ocr") {
+                    idle.restart();
+                    Ocr::receive(socket,instances,req);
+                    return;
+                }
+                if (req.value("op")!="observe" && req.value("op")!="watchDownloads" && req.value("action")!="watch") idle.restart();
                 auto result = tooLarge ? Ipc::error(2,"Frame too large") : handle(req);
                 auto data = Ipc::frame(result);
                 socket->write(data.size() > Ipc::maxFrame ? Ipc::frame(Ipc::error(1,"Response too large")) : data);
