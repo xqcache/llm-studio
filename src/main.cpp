@@ -4,6 +4,8 @@
 #include <sys/stat.h>
 #endif
 #include "engine/Studio.h"
+#include "engine/DesktopDownloads.h"
+#include "daemon/Start.h"
 #include "engine/Tools.h"
 #include <QDir>
 #include <QFontDatabase>
@@ -42,14 +44,29 @@ int main(int argc, char** argv)
     for (const auto &sub : Data::workspaceDirectories())
         if (!QDir().mkpath(Data::path(sub)))
             return 2;
-    QLockFile lock(Data::path("run/studio.lock"));
+    QLockFile lock(Data::path("run/desktop.lock"));
     lock.setStaleLockTime(0);
     if (!lock.tryLock(50)) {
         qCritical() << "ModelIsle is already open";
         return 3;
     }
+    const bool shared = QFileInfo(Ipc::daemonPath()).isExecutable();
+    QLockFile writer(Data::path("run/studio.lock"));
+    writer.setStaleLockTime(0);
+    if (!writer.tryLock(250)) {
+        // A running download must not prevent reopening the UI. An older
+        // standalone desktop still holds this lock for its whole lifetime.
+        QLockFile daemon(Data::path("run/llmsd.lock"));
+        qint64 owner = 0, server = 0;
+        if (!shared || !writer.getLockInfo(&owner,nullptr,nullptr) ||
+            !daemon.getLockInfo(&server,nullptr,nullptr) || owner!=server) {
+            qCritical() << "Workspace in use";
+            return 3;
+        }
+    } else if (shared) writer.unlock();
     Tools tools;
-    Library library;
+    Library library(nullptr,shared);
+    DesktopDownloads downloads(library);
     Studio studio(&library);
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("toolsManager", &tools);

@@ -75,11 +75,50 @@ QStringList Studio::lines(QString query, QString filter) const {
     }
     return result.mid(qMax<qsizetype>(0, result.size() - 1000));
 }
+Map Studio::sharedInstance() const {
+    if (!engine || state!="off" || changing || current.isEmpty()) return {};
+    for (const auto &entry : background.instances()) {
+        const auto row = entry.toMap();
+        if (row.value("modelId")==idOf(current) && row.value("engine")==engine->id && row.value("state")!="failed")
+            return row;
+    }
+    return {};
+}
+
+void Studio::pollSharedMetrics() {
+    const auto row = sharedInstance();
+    const auto generation = row.value("generation").toString();
+    if (metricGeneration!=generation) {
+        metricGeneration = generation;
+        points.clear();
+        previous.clear();
+        metrics.clear();
+        emit sample();
+    }
+    if (generation.isEmpty() || probe || row.value("state")!="ready" || row.value("metricsFormat")!="llamacpp") return;
+    const int port = row.value("port").toInt();
+    if (port<1024 || port>65535) return;
+    QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/metrics").arg(port)));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(2000);
+    auto *reply = local.get(request);
+    probe = reply;
+    connect(reply,&QNetworkReply::finished,this,[this,reply,generation] {
+        reply->deleteLater();
+        if (probe!=reply) return;
+        probe.clear();
+        const auto active = sharedInstance();
+        if (active.value("generation")!=generation || active.value("state")!="ready") return;
+        metrics["context"] = active.value("context");
+        llamaMetrics(reply->error() ? QByteArray{} : reply->readAll());
+    });
+}
 void Studio::report(QString next, QString reason) {
     state = next;
     detail = reason;
-    if (next == "off") {
-        uptime = "00:00:00";
+    if (next == "off") uptime = "00:00:00";
+    if ((next=="off" && sharedInstance().isEmpty()) || (next!="off" && !metricGeneration.isEmpty())) {
+        metricGeneration.clear();
         points.clear();
         previous.clear();
         if (!metrics.isEmpty()) {
@@ -114,6 +153,7 @@ void Studio::poll() {
             emit message("服务已退出，请查看运行日志");
         pid = 0;
         report("off", record.isEmpty() ? "服务未启动" : "进程记录已失效");
+        pollSharedMetrics();
         return;
     }
     const int target = record["pid"].toInt();

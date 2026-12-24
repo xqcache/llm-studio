@@ -42,7 +42,7 @@ void Studio::chooseTool(QString id) {
         return;
     }
     Guard guard;
-    auto next = prefs;
+    auto next = settings();
     next["defaultEngine"] = id;
     if (!guard.locked || QFileInfo::exists(path("run/splash.pid")) || QFileInfo::exists(path("run/llama.pid"))
         || !write("config/settings.json", next)) {
@@ -226,7 +226,7 @@ void Studio::chooseHome(QUrl folder, bool migrate) {
         emit moveResult("迁移后应用将退出，请先完成文档识别并导出或清除临时结果",false);
         return;
     }
-    if (images.occupied() || homeOverridden() || state != "off" || changing || library->transfer.busy() || library->property("busy").toBool()) {
+    if (library->submitting() || images.occupied() || homeOverridden() || state != "off" || changing || library->transfer.busy() || library->property("busy").toBool()) {
         emit moveResult("请先停止服务并完成当前任务",false);
         return;
     }
@@ -251,6 +251,16 @@ void Studio::chooseHome(QUrl folder, bool migrate) {
         emit moveResult("请先停止后台实例、网关和 modelisled，再迁移工作目录",false);
         return;
     }
+    if (library->sharedDownloads()) {
+        catalogLock = std::make_unique<QLockFile>(path("run/studio.lock"));
+        catalogLock->setStaleLockTime(0);
+        if (!catalogLock->tryLock()) {
+            catalogLock.reset();
+            migrationLock.reset();
+            emit moveResult("工作目录正忙，请稍后重试",false);
+            return;
+        }
+    }
     timer.stop();
     History::closeForMove();
     moveJob = std::make_shared<Data::WorkspaceMove>(target);
@@ -261,6 +271,7 @@ void Studio::chooseHome(QUrl folder, bool migrate) {
         if (!moveJob->completed) {
             error = moveWatcher.isCanceled() ? "已取消迁移" : moveWatcher.result();
             moveJob.reset();
+            catalogLock.reset();
             migrationLock.reset();
             timer.start();
         }
@@ -331,7 +342,7 @@ void Studio::preferences(QString cache, bool reduced) {
         emit message("请使用绝对路径");
         return;
     }
-    auto next = prefs;
+    auto next = settings();
     next["cache"] = cache;
     next.remove("proxy");
     next.remove("useProxy");
@@ -346,7 +357,7 @@ void Studio::preferences(QString cache, bool reduced) {
 #ifndef Q_OS_WIN
 bool Studio::save(Map draft) {
     Guard guard;
-    if (!guard.locked || changing || current.isEmpty() || !safe(idOf(current)) || idOf(current).contains('/') || library->transfer.modelId() == idOf(current)) {
+    if (!guard.locked || changing || current.isEmpty() || !safe(idOf(current)) || idOf(current).contains('/') || library->transfer.contains(idOf(current))) {
         emit message("服务正在切换或模型正在更新");
         return false;
     }
@@ -393,7 +404,7 @@ void Studio::stop() {
         execute("stop");
 }
 void Studio::choose(QString id) {
-    if (changing || library->transfer.modelId() == id || library->find(id).isEmpty() || idOf(current) == id)
+    if (changing || library->transfer.contains(id) || library->find(id).isEmpty() || idOf(current) == id)
         return;
     if (isXiaomiOcr(library->find(id)) && (state != "off" || !engine || engine->id != "llama")) {
         emit message(state != "off" ? "请等服务停止后再切换模型"
@@ -412,7 +423,7 @@ void Studio::choose(QString id) {
     auto select = [this, id, restart] {
         {
             Guard g;
-            auto next = prefs;
+            auto next = settings();
             next["active"] = id;
             if (!g.locked || QFileInfo::exists(path(engine->record())) ||
                 library->find(id).isEmpty() || !write("config/settings.json", next)) {

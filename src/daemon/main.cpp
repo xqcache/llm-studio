@@ -62,6 +62,7 @@ int main(int argc, char **argv) {
             return {{"running",op=="status"},{"pid",app.applicationPid()},{"version",STUDIO_VERSION},
                     {"instances",instances.list()},{"gateway",gateway.command({{"action","status"}})}};
         if (op == "gateway") return gateway.command(req);
+        if (op == "watchDownloads") return downloads.snapshot();
         if (op == "download") {
             const auto result = downloads.command(req);
             downloads.release();
@@ -80,7 +81,7 @@ int main(int argc, char **argv) {
                 socket->setProperty("answered",true);
                 const bool tooLarge = socket->bytesAvailable() > Ipc::maxFrame;
                 auto req = tooLarge ? Map{} : QJsonDocument::fromJson(socket->readLine()).object().toVariantMap();
-                if (req.value("op")!="observe") idle.restart();
+                if (req.value("op")!="observe" && req.value("op")!="watchDownloads") idle.restart();
                 auto result = tooLarge ? Ipc::error(2,"Frame too large") : handle(req);
                 auto data = Ipc::frame(result);
                 socket->write(data.size() > Ipc::maxFrame ? Ipc::frame(Ipc::error(1,"Response too large")) : data);

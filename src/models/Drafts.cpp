@@ -164,6 +164,8 @@ void Library::startDraft(Map package, Map model, QString route, Map plan) {
 }
 
 void Library::bindDraft(QString id, QString folder) {
+    QLockFile writer(path("run/studio.lock"));
+    if (!acquireWriter(writer)) return;
     Guard guard;
     auto next = items;
     if (!guard.locked || waiting || transfer.busy() || read("config/models.json").value("models").toList() != items ||
@@ -195,6 +197,8 @@ void Library::bindDraft(QString id, QString folder) {
 }
 
 void Library::removeDraft(QString folder) {
+    QLockFile writer(path("run/studio.lock"));
+    if (!acquireWriter(writer)) return;
     Guard guard;
     if (!guard.locked || waiting || transfer.busy() || !validFolder(folder) ||
         read("config/models.json").value("models").toList() != items || !references(items,folder).isEmpty()) {

@@ -6,11 +6,12 @@ import "../dialogs"
 Card {
     id: plot
     objectName: "performance"
+    readonly property bool live: win.ready || win.activeInstance?.state === "ready"
     readonly property bool prefill: !!studio.viewSettings.chartPrefill
     readonly property int scaleIndex: Math.max(0, [1, 5, 60].indexOf(studio.viewSettings.chartMinutes))
     readonly property int minutes: [1, 5, 60][scaleIndex]
     readonly property var currentRate: studio.metrics[prefill ? "prefill" : "speed"]
-    readonly property bool idle: win.ready && currentRate === 0 && !studio.metrics[prefill ? "prefilling" : "decoding"]
+    readonly property bool idle: plot.live && currentRate === 0 && !studio.metrics[prefill ? "prefilling" : "decoding"]
     property var values: []
     property real ceiling: prefill ? 6000 : 160
     property real displayed: 0
@@ -72,7 +73,7 @@ Card {
         RowLayout {
             LabelText {
                 objectName: "liveRate"
-                text: !win.ready || plot.currentRate == null ? "—" : plot.idle ? "空闲" : plot.displayed.toFixed(plot.prefill ? 0 : 1)
+                text: !plot.live || plot.currentRate == null ? "—" : plot.idle ? "空闲" : plot.displayed.toFixed(plot.prefill ? 0 : 1)
                 font.pixelSize: plot.idle ? 24 : 35
                 color: plot.idle ? win.colors.muted : win.colors.text
                 font.weight: Font.DemiBold
@@ -200,14 +201,15 @@ Card {
             LabelText {
                 anchors.centerIn: parent
                 color: win.colors.muted
-                visible: !win.ready
-                text: win.off ? "服务启动后显示实时曲线" : studio.detail
+                visible: !plot.live
+                text: win.activeInstance ? (win.activeInstance.state === "starting" ? "实例加载中" : "实例正在停止") :
+                          win.off ? "服务启动后显示实时曲线" : studio.detail
             }
             MouseArea {
                 id: chartMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                ToolTip.visible: containsMouse && win.ready
+                ToolTip.visible: containsMouse && plot.live
                 ToolTip.text: Number(plot.values[Math.round(mouseX / width * 40)] || 0).toFixed(1) + " tok/s"
             }
         }

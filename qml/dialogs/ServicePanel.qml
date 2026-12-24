@@ -3,18 +3,14 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../components"
 
-Popup {
+Card {
     id: panel
+    objectName: "serviceInstances"
+    implicitHeight: body.implicitHeight + 20
     readonly property var services: studio.services
     readonly property bool idle: !services.busy && !studio.movingHome
     readonly property bool canSwitch: idle && !services.generating && !studio.chat.generating
-    parent: Overlay.overlay
-    anchors.centerIn: parent
-    modal: true
-    width: Math.min(760, win.width - 50)
-    padding: 22
-    background: Card {}
-    onAboutToShow: services.refresh()
+    Component.onCompleted: services.refresh()
     function copyApi(port) {
         studio.copy("http://127.0.0.1:" + port + "/v1")
         win.msg("已复制本机 API 地址")
@@ -28,48 +24,78 @@ Popup {
         win.imageMode = false
         win.showServiceChat = true
         win.page = 9
-        panel.close()
     }
     function confirmStop(token, alias) {
         win.ask("停止后台实例？", alias + " 的请求将中断，桌面服务不受影响。", "停止",
                 () => services.stopInstance(token))
     }
-    contentItem: ColumnLayout {
-        spacing: 14
+    ColumnLayout {
+        id: body
+        anchors.fill: parent
+        anchors.margins: 10
+        spacing: 6
         RowLayout {
-            PanelTitle { text: "后台实例"; Layout.fillWidth: true }
-            Btn {
-                text: "返回桌面对话"
-                visible: !!panel.services.selection
-                enabled: panel.canSwitch
-                kind: "soft"
-                onClicked: panel.talk("")
-            }
-            Btn { text: "关闭"; kind: "link"; onClicked: panel.close() }
-        }
-        LabelText {
+            Layout.leftMargin: 8
             Layout.fillWidth: true
-            text: panel.services.warning || "与命令行共享本机实例。关闭窗口后常驻实例继续运行。"
-            color: panel.services.warning ? win.colors.warning : win.colors.secondary
+            PanelTitle { text: "共享实例 · " + list.count; Layout.rightMargin: 8 }
+            LabelText {
+                Layout.fillWidth: true
+                color: panel.services.warning ? win.colors.warning : win.colors.secondary
+                text: panel.services.warning || (win.width > 1190 ? "关闭窗口后，常驻实例继续运行" : "")
+            }
+            Btn {
+                visible: panel.services.gatewayPort > 0
+                text: "网关 :" + panel.services.gatewayPort
+                kind: "link"
+                tip: "复制网关 API 地址"
+                onClicked: panel.copyApi(panel.services.gatewayPort)
+            }
+            Btn {
+                text: panel.services.gatewayPort ? "停止网关" : "启动网关"
+                kind: "link"
+                enabled: panel.idle
+                onClicked: {
+                    if (panel.services.gatewayPort)
+                        win.ask("停止本机网关？", "使用网关的应用将无法继续访问后台实例。", "停止", () => panel.services.gateway(false))
+                    else panel.services.gateway(true)
+                }
+            }
+            LabelText { visible: start.visible; text: "上下文"; color: win.colors.secondary }
+            ChoiceBox {
+                id: contextSize
+                visible: start.visible
+                Layout.preferredWidth: 90
+                model: ["4K","8K","16K","32K","64K","128K"]
+                currentIndex: 0
+            }
+            Btn {
+                id: start
+                visible: win.has && !!win.engine.background
+                readonly property bool running: panel.services.instances.some(m =>
+                    m.modelId === studio.current.id && m.engine === win.engineId && !m.temporary &&
+                    m.context === (4096 << contextSize.currentIndex) && m.state !== "failed")
+                text: running ? "已启动" : "启动常驻实例"
+                tip: "在后台运行当前模型，使用独立端口"
+                kind: "soft"
+                enabled: !running && panel.idle && win.off && !win.currentToolBusy && !studio.changing && panel.services.available
+                onClicked: panel.services.serve(studio.current.id,win.engineId,4096 << contextSize.currentIndex)
+            }
         }
+        Rule { visible: list.count > 0; Layout.fillWidth: true }
         ListView {
             id: list
             clip: true
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(65, Math.min(260, count * 65))
+            visible: count > 0
+            Layout.leftMargin: 8
+            Layout.preferredHeight: Math.min(3, count) * 58
             model: panel.services.instances
             ScrollBar.vertical: ScrollBar {}
-            LabelText {
-                anchors.centerIn: parent
-                visible: !list.count
-                color: win.colors.muted
-                text: "暂无后台实例"
-            }
             delegate: RowLayout {
                 required property var modelData
                 readonly property bool ready: modelData.state === "ready"
                 width: list.width - 12
-                height: 65
+                height: 58
                 ColumnLayout {
                     Layout.fillWidth: true
                     LabelText {
@@ -82,7 +108,9 @@ Popup {
                         color: win.colors.secondary
                         font.pixelSize: 12
                         text: (({ready:"就绪", starting:"启动中", stopping:"停止中", failed:"失败"})[modelData.state] || modelData.state)
-                              + " · " + modelData.engine + " · 端口 " + modelData.port + " · 上下文 " + modelData.context
+                              + " · " + modelData.engine + " · 端口 " + modelData.port + " · 上下文 " + (modelData.context % 1024 ? modelData.context : modelData.context / 1024 + "K")
+                              + (modelData.residentBytes ? " · 常驻内存 " + win.downloadSize(modelData.residentBytes) :
+                                 modelData.weightBytes ? " · 权重 " + win.downloadSize(modelData.weightBytes) : "")
                               + (modelData.temporary ? " · 临时" : " · 常驻")
                     }
                 }
@@ -94,51 +122,6 @@ Popup {
                     enabled: panel.idle && modelData.state !== "stopping"
                     onClicked: modelData.state === "failed" ? panel.services.stopInstance(modelData.generation)
                                                            : panel.confirmStop(modelData.generation, modelData.model)
-                }
-            }
-        }
-        Rule { Layout.fillWidth: true }
-        RowLayout {
-            LabelText {
-                Layout.fillWidth: true
-                text: !win.has ? "请先选择本地模型" : !win.engine.background ? "当前工具暂不支持后台实例" :
-                      !win.off ? "请先停止桌面服务" : (studio.current.family || studio.current.id) + " · " + win.engine.name
-            }
-            LabelText { text: "上下文"; color: win.colors.secondary }
-            ChoiceBox {
-                id: contextSize
-                Layout.preferredWidth: 94
-                model: ["4K","8K","16K","32K","64K","128K"]
-                currentIndex: 0
-            }
-            Btn {
-                text: "启动常驻实例"
-                kind: "major"
-                enabled: panel.idle && win.has && win.off && !win.currentToolBusy && !studio.changing &&
-                         !!win.engine.background && panel.services.available
-                onClicked: panel.services.serve(studio.current.id,win.engineId,4096 << contextSize.currentIndex)
-            }
-        }
-        Rule { Layout.fillWidth: true }
-        RowLayout {
-            LabelText {
-                Layout.fillWidth: true
-                text: "本机网关 · " + (panel.services.gatewayPort ? "127.0.0.1:" + panel.services.gatewayPort : "已关闭")
-            }
-            Btn {
-                text: "复制 API"
-                kind: "link"
-                visible: panel.services.gatewayPort > 0
-                onClicked: panel.copyApi(panel.services.gatewayPort)
-            }
-            Btn {
-                text: panel.services.gatewayPort ? "停止网关" : "启动网关"
-                kind: "soft"
-                enabled: panel.idle && (panel.services.available || panel.services.gatewayPort > 0)
-                onClicked: {
-                    if (panel.services.gatewayPort)
-                        win.ask("停止本机网关？", "使用网关的应用将无法继续访问后台实例。", "停止", () => panel.services.gateway(false))
-                    else panel.services.gateway(true)
                 }
             }
         }

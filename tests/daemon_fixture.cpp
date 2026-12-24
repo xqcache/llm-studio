@@ -28,6 +28,10 @@ int main(int argc, char **argv) {
                 if (raw.startsWith("GET /v1/models ")) {
                     qInfo() << "Health probe";
                     response = QJsonDocument(QJsonObject{{"data",QJsonArray{QJsonObject{{"id",alias}}}}}).toJson();
+                } else if (raw.startsWith("GET /metrics ")) {
+                    type = "text/plain";
+                    response = "llamacpp:prompt_tokens_total 12\nllamacpp:tokens_predicted_total 24\n"
+                               "llamacpp:tokens_predicted_seconds_total 2\nllamacpp:prompt_seconds_total 1\n";
                 } else if (raw.startsWith("POST /v1/chat/completions ")) {
                     qInfo() << "Chat request";
                     auto request = QJsonDocument::fromJson(raw.mid(pos+4)).object();

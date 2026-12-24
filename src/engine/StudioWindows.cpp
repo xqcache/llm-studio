@@ -173,7 +173,7 @@ void Studio::chooseTool(QString tool) {
             (idOf(candidate.entry) != idOf(current) && !candidate.entry.value("files").toList().isEmpty()))
             continue;
         Guard guard;
-        auto next = prefs;
+        auto next = settings();
         next["activeTool"] = tool;
         next["active"] = idOf(candidate.entry);
         if (!guard.locked || !write("config/settings.json", next)) {
@@ -317,7 +317,7 @@ void Studio::choose(QString id) {
         return;
     }
     Guard guard;
-    auto next = prefs;
+    auto next = settings();
     next["active"] = id;
     if (!guard.locked || !write("config/settings.json", next)) {
         emit message("无法保存当前模型");
@@ -377,6 +377,7 @@ void Studio::poll() {
     refreshEnergy(record);
     if (inference.ready && !probe)
         collectLocalMetrics();
+    else if (state=="off") pollSharedMetrics();
 }
 
 void Studio::collectLocalMetrics() {

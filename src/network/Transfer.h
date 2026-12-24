@@ -31,6 +31,8 @@ class Transfer : public QObject {
     bool contains(const QString &id) const;
     Q_INVOKABLE void interruptAll();
     friend class Library;
+    // Mirror jobs owned by modelisled without opening their files locally.
+    void synchronize(const QVariantList &rows, std::function<void(QString, QString)> control);
     friend class DownloadTest;
     explicit Transfer(QObject *p = nullptr);
     QVariantMap status() const;
@@ -57,6 +59,7 @@ class Transfer : public QObject {
     QElapsedTimer clock;
     QString phase, problem;
     QVariantMap job;
+    std::function<void(QString, QString)> remote;
     QVariantList parts;
     qint64 total = 0, done = 0, base = 0;
     int index = 0;

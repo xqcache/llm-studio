@@ -81,7 +81,7 @@ void DaemonSession::issue(Map request) {
 }
 void DaemonSession::serve(QString model, QString engine, int context) {
     if (model.isEmpty() || engine.isEmpty()) return;
-    issue({{"op","start"},{"model",model},{"engine",engine},{"context",context},{"temporary",false}});
+    issue({{"op","start"},{"modelId",model},{"model",model},{"engine",engine},{"context",context},{"temporary",false}});
 }
 void DaemonSession::gateway(bool enable) {
     issue({{"op","gateway"},{"action",enable?"start":"stop"}});

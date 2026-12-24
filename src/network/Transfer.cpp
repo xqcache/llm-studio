@@ -8,6 +8,31 @@ Transfer::Transfer(QObject *p) : QObject(p) {
         emit changed();
     });
 }
+void Transfer::synchronize(const List &rows, std::function<void(QString, QString)> control) {
+    QList<Transfer *> next;
+    for (const auto &entry : rows) {
+        const auto state = entry.toMap();
+        const auto id = idOf(state);
+        if (id.isEmpty()) continue;
+        Transfer *task = nullptr;
+        for (auto *t : others)
+            if (t->modelId() == id) { task = t; break; }
+        if (!task) {
+            task = new Transfer(this);
+            task->remote = control;
+        }
+        if (task->job != state) {
+            task->job = state;
+            emit task->changed();
+        }
+        next << task;
+    }
+    if (next == others) return;
+    for (auto *t : others)
+        if (!next.contains(t)) t->deleteLater();
+    others = next;
+    emit tasksChanged();
+}
 List Transfer::tasks() const {
     List result;
     if (!job.isEmpty()) result << QVariant::fromValue(const_cast<Transfer *>(this));
@@ -25,6 +50,7 @@ void Transfer::interruptAll() {
     for (auto *t : others) t->interruptForExit();
 }
 Map Transfer::status() const {
+    if (remote) return job;
     auto size = done;
     for (int i = index; i < parts.size(); ++i) {
         const auto part = parts[i].toMap();
@@ -86,6 +112,7 @@ void Transfer::reconnectModel() {
     next();
 }
 void Transfer::pause() {
+    if (remote) return remote("pause", modelId());
     if (phase != "下载中")
         return;
     detach();
@@ -93,6 +120,7 @@ void Transfer::pause() {
     emit changed();
 }
 void Transfer::resume() {
+    if (remote) return remote("resume", modelId());
     if (phase != "失败" && phase != "已暂停")
         return;
     problem.clear();
@@ -104,6 +132,7 @@ void Transfer::interruptForExit() {
 }
 
 void Transfer::cancel() {
+    if (remote) return remote("cancel", modelId());
     if (phase == "校验中" || phase == "安装中" || job.isEmpty())
         return;
     detach();

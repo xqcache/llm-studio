@@ -1,4 +1,10 @@
 #include "Instances.h"
+#if defined(Q_OS_MACOS)
+#include <libproc.h>
+#elif defined(Q_OS_WIN)
+#include <qt_windows.h>
+#include <psapi.h>
+#endif
 #include "models/Removal.h"
 #include "engine/Registry.h"
 #include "models/Match.h"
@@ -6,6 +12,31 @@ using namespace Data;
 using Ipc::error;
 
 namespace {
+// Resident process memory excludes separate device allocations. Do not
+// substitute the on-disk weight size when the OS cannot provide this value.
+qint64 residentBytes(qint64 pid) {
+    if (pid <= 0) return 0;
+#if defined(Q_OS_MACOS)
+    proc_taskinfo info{};
+    if (proc_pidinfo(int(pid),PROC_PIDTASKINFO,0,&info,sizeof info)==sizeof info)
+        return qint64(info.pti_resident_size);
+#elif defined(Q_OS_WIN)
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,FALSE,DWORD(pid));
+    if (process) {
+        PROCESS_MEMORY_COUNTERS counters{};
+        const bool ok = GetProcessMemoryInfo(process,&counters,sizeof counters);
+        CloseHandle(process);
+        if (ok) return qint64(counters.WorkingSetSize);
+    }
+#elif defined(Q_OS_LINUX)
+    QFile status("/proc/"+QString::number(pid)+"/status");
+    if (status.open(QIODevice::ReadOnly)) {
+        for (const auto &line : status.readAll().split('\n'))
+            if (line.startsWith("VmRSS:")) return line.simplified().split(' ').value(1).toLongLong()*1024;
+    }
+#endif
+    return 0;
+}
 struct Launch {
     QString program;
     QStringList args;
@@ -34,7 +65,14 @@ bool Instances::busy() const {
 }
 List Instances::list() const {
     List items;
-    for (const auto &j : jobs) items << j.info;
+    for (const auto &j : jobs) {
+        auto info = j.info;
+        if (j.child) {
+            const auto rss = residentBytes(j.child->processId());
+            if (rss > 0) info["residentBytes"] = rss;
+        }
+        items << info;
+    }
     return items;
 }
 void Instances::stop(Instance &job) {
@@ -143,6 +181,8 @@ Map Instances::launch(const Map &req) {
     Map info{{"model",model},{"engine",engine},{"port",test.serverPort()},{"id",id},
              {"context",ctx},{"temporary",temporary},{"state","starting"}};
     info["modelId"] = modelId.isEmpty() ? id : modelId;
+    if (adapter==llamaServer) info["metricsFormat"] = "llamacpp";
+    info["weightBytes"] = bytes;
     info["generation"] = QUuid::createUuid().toString(QUuid::Id128);
     // Direct file launches have per-context IDs. Protect the underlying weight too.
     const auto leaseKey = modelId.isEmpty() ? ModelRemoval::fileLeaseKey(weights) : modelId;

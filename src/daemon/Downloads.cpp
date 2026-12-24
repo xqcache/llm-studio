@@ -10,6 +10,25 @@ int Downloads::active() const {
     }
     return count;
 }
+List Downloads::statuses() const {
+    List rows;
+    if (library) for (const auto &v : library->transfer.tasks()) {
+        auto *task = v.value<Transfer *>();
+        rows << failed.value(task->modelId(),task->status());
+    }
+    return rows;
+}
+Map Downloads::snapshot() {
+    // Observers must not repeatedly acquire the writer lock and reconstruct
+    // paused transfers, or keep an otherwise idle automatic daemon alive.
+    if (library) return {{"items",statuses()}};
+    const auto modified = QFileInfo(path("config/downloads.json")).lastModified();
+    if (!modified.isValid()) return {{"items",List{}}};
+    if (savedAt==modified) return {{"items",inactive}};
+    const auto result = command({{"action","list"}});
+    release();
+    return result;
+}
 void Downloads::release() {
     if (library && !active()) {
         // Library reopens persisted jobs as paused. Keep terminal diagnostics
@@ -19,6 +38,8 @@ void Downloads::release() {
             const auto state = t->status();
             if (state.value("phase")=="失败") failed.insert(t->modelId(),state);
         }
+        inactive = statuses();
+        savedAt = QFileInfo(path("config/downloads.json")).lastModified();
         library.reset();
         lock.reset();
     }
@@ -29,7 +50,7 @@ Map Downloads::command(const Map &req) {
         if (!QDir().mkpath(path("config/profiles")) || !QDir().mkpath(path("models")) ||
             !QDir().mkpath(path("cache/downloads")) || !QDir().mkpath(path("run/studio-windows")))
             return Ipc::error(1,"Cannot create workspace");
-        // Until GUI IPC is active, never race the legacy desktop catalog writer.
+        // Exclusive catalog writer, independent of the desktop window lifetime.
         lock = std::make_unique<QLockFile>(path("run/studio.lock"));
         lock->setStaleLockTime(0);
         if (!lock->tryLock()) return Ipc::error(3,"Workspace in use by desktop");
@@ -44,16 +65,19 @@ Map Downloads::command(const Map &req) {
         QObject::connect(library.get(),&Library::message,library.get(),[this](QString message) { lastError=message; });
     }
     const bool draft = action=="updateDraft";
-    if (action=="pull" || action=="update" || draft) {
+    const bool selection = action=="enqueue";
+    if (action=="pull" || action=="update" || draft || selection) {
         if (active() >= 3) return Ipc::error(3,"Three active transfers; retry later");
         const auto model = req.value("model").toMap();
-        const auto id = idOf(model);
+        const auto record = req.value("record").toMap();
+        const auto id = selection ? record.value("key").toString() : idOf(model);
         const auto base = req.value("base").toString();
         const auto proxy = req.value("proxy");
         lastError.clear();
         const bool update = action=="update" || draft;
         bool queued;
-        if (draft)
+        if (selection) queued = library->enqueueRecord(record);
+        else if (draft)
             queued = library->enqueueDraftUpdate(id,req.value("metadata").toMap(),base,proxy);
         else if (update) queued = library->enqueueUpdate(model,base,proxy);
         else queued = library->enqueueVerified(model,proxy);
@@ -71,10 +95,9 @@ Map Downloads::command(const Map &req) {
         return {{"id",id}};
     }
     auto id = req.value("id").toString();
-    List items;
+    if (action=="list") return {{"items",statuses()}};
     for (const auto &v : library->transfer.tasks()) {
         auto *task = v.value<Transfer *>();
-        if (action=="list") { items << failed.value(task->modelId(),task->status()); continue; }
         if (id!=task->modelId()) continue;
         if (action=="pause") task->pause();
         else if (action=="resume" || action=="retry") {
@@ -87,13 +110,12 @@ Map Downloads::command(const Map &req) {
         } else if (action=="cancel") {
             failed.remove(id);
             task->cancel();
-            if (task->busy()) return Ipc::error(3,"Transfer cannot be canceled during verification");
+            if (library->transfer.contains(id)) return Ipc::error(3,"Transfer cannot be canceled during verification");
             draftRevisions.remove(id);
             return {{"id",id},{"phase","canceled"}};
         } else if (action!="status") return Ipc::error(2,"Invalid download operation");
         return failed.value(id,task->status());
     }
-    if (action=="list") return {{"items",items}};
     if (action=="status" && failed.contains(id)) return failed.value(id);
     if (action=="status" && !library->find(id).isEmpty()) {
         if (draftRevisions.contains(id))

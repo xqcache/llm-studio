@@ -115,7 +115,7 @@ class Studio : public QObject {
 
   private:
     DaemonSession background;
-    std::unique_ptr<QLockFile> migrationLock;
+    std::unique_ptr<QLockFile> migrationLock, catalogLock;
     std::shared_ptr<Data::WorkspaceMove> moveJob;
     QFutureWatcher<QString> moveWatcher;
     void refresh();
@@ -162,6 +162,9 @@ class Studio : public QObject {
 #endif
     void readCounters();
     void llamaMetrics(const QByteArray &body);
+    QString metricGeneration;
+    void pollSharedMetrics();
+    QVariantMap sharedInstance() const;
     void updateMetrics(QVariantMap data);
     const ToolSpec *engine = nullptr;
     Library *library;

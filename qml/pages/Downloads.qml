@@ -7,6 +7,11 @@ ColumnLayout {
     spacing: win.gap
     RowLayout {
         ModelDownloadProxy {}
+        LabelText {
+            visible: library.sharedDownloads && (transfer.tasks.length > 0 || library.submitting)
+            text: library.submitting ? "正在提交后台任务…" : "关闭窗口后，语言模型仍会继续下载"
+            color: win.colors.secondary
+        }
         Item { Layout.fillWidth: true }
         Btn { text: "推理工具"; onClicked: win.page = 7 }
     }

@@ -111,7 +111,7 @@ int main(int argc, char **argv) {
         if (gpu && (*gpu > dt * 1000.))
             gpu.reset(); // invalid/reset energy counter
         const auto at = QDateTime::currentDateTime();
-        const bool gui = QFileInfo::exists(path("run/studio.lock"));
+        const bool gui = QFileInfo::exists(path("run/desktop.lock"));
         const auto system = machineWatts();
         if (!probe) History::machine(at,gui ? std::nullopt : system,previousMachine);
         meter.add({at, dt, cpu, gpu, load, probe ? system : std::nullopt, system});

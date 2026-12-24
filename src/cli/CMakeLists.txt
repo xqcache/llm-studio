@@ -29,9 +29,9 @@ if(BUILD_TESTING)
             target_link_libraries(daemon_fixture PRIVATE Qt6::Core Qt6::Network)
             find_package(Qt6 QUIET COMPONENTS Gui)
             if(TARGET Qt6::Gui)
-                add_executable(services_test ../../tests/services_test.cpp ../engine/DaemonSession.cpp
+                add_executable(services_test ../../tests/services_test.cpp ../engine/DaemonSession.cpp ../engine/DesktopDownloads.cpp
                     ../engine/ChatSession.cpp ../core/History.cpp ../energy/Energy.cpp)
-                target_link_libraries(services_test PRIVATE studio-core Qt6::Sql Qt6::Gui)
+                target_link_libraries(services_test PRIVATE studio-catalog Qt6::Sql Qt6::Gui)
                 set_target_properties(services_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
                 add_test(NAME desktop_bridge COMMAND services_test "$<TARGET_FILE:daemon_fixture>")
                 set_tests_properties(desktop_bridge PROPERTIES TIMEOUT 45)

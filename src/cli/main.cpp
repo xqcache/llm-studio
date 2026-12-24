@@ -39,11 +39,13 @@ static void config(QStringList args) {
     const auto verb = args.value(0);
     if (verb == "set" && args.size() == 3) {
         const auto key = args[1], value = args[2];
-        if (!QDir().mkpath(path("run")) || !QDir().mkpath(path("config/profiles")))
+        if (!QDir().mkpath(path("run/studio-windows")) || !QDir().mkpath(path("config/profiles")))
             fail(1, tr("Cannot create settings directory", "无法创建设置目录"));
         QLockFile lock(path("run/studio.lock"));
         lock.setStaleLockTime(0);
         if (!lock.tryLock()) fail(3, tr("Workspace busy", "工作目录正忙"));
+        Guard guard;
+        if (!guard.locked) fail(3, tr("Workspace busy", "工作目录正忙"));
         prefs = readConfig(file);
         if (key == "models.proxy" && (value == "true" || value == "false"))
             prefs["modelDownloadProxy"] = value == "true";
@@ -149,8 +151,8 @@ static void removeModel(QStringList args) {
     if (!QDir().mkpath(path("run/studio-windows"))) fail(1,ModelRemoval::message(ModelRemoval::Error::Write,chinese));
     QLockFile lock(path("run/studio.lock"));
     lock.setStaleLockTime(0);
-    if (!lock.tryLock()) fail(3,tr("Workspace busy. Close the desktop app or finish active downloads.",
-                                 "工作空间正在使用，请退出桌面应用或等待下载完成。"));
+    if (!lock.tryLock()) fail(3,tr("Workspace busy. Finish active downloads or try again.",
+                                 "工作空间正忙，请等待下载完成或稍后重试。"));
     readConfig("config/settings.json");
     if (!readConfig("config/downloads.json").value("pending").toList().isEmpty())
         fail(3,ModelRemoval::message(ModelRemoval::Error::Busy,chinese));

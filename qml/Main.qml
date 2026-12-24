@@ -70,7 +70,6 @@ ApplicationWindow {
     readonly property bool imageSection: [0,3,4,7].includes(page)
     readonly property var imagePages: ["ImageOverview","","","ImageLibrary","ImageDiscover","","","ImageTools"]
     ModelFiles { id: modelFiles }
-    ServicePanel { id: servicePanel }
     Connections {
         target: studio.services
         function onNotice(text) { win.msg(text) }
@@ -174,6 +173,9 @@ ApplicationWindow {
     property bool motion: !studio.settings.reduceMotion
     property bool ready: studio.state === "running"
     property bool off: studio.state === "off"
+    readonly property var activeInstance: off && has ? studio.services.instances.find(m =>
+        m.modelId === studio.current.id && m.engine === engineId && m.state !== "failed") : null
+    readonly property int runningInstances: studio.services.instances.filter(m => m.state === "ready").length
     readonly property bool externalService: ready && !studio.canPower && !!studio.profile.apiBase
     property bool has: !!studio.current.id
     property bool compact: height < 760
@@ -383,19 +385,25 @@ ApplicationWindow {
             })
             return
         }
-        if (!exitConfirmed && (toolsManager.busy || transfer.tasks.length || pictures.jobs.length || pictures.downloads.length || pictures.installation)) {
+        if (library.submitting || studio.services.busy) {
+            e.accepted = false
+            msg("正在提交后台操作，请稍候")
+            return
+        }
+        const localTransfers = library.sharedDownloads ? [] : transfer.tasks
+        if (!exitConfirmed && (toolsManager.busy || localTransfers.length || pictures.jobs.length || pictures.downloads.length || pictures.installation)) {
             e.accepted = false;
             const tasks = [];
             for (const t of toolsManager.engines)
                 if (t.active) tasks.push(t.name + " · " + t.task.status);
             if (pictures.jobs.length || pictures.installation) tasks.push("图片生成 · " + (pictures.installation || pictures.jobs.length + " 项任务"))
-            for (const t of transfer.tasks.concat(pictures.downloads))
+            for (const t of localTransfers.concat(pictures.downloads))
                 tasks.push("模型" + t.status.phase + " · " + t.status.name);
             ask("仍有任务，确定退出？", tasks.join("\n") +
                 "\n\n退出将中断未完成的任务。已下载的模型分片会保留，未安装的工具临时文件会清理。", "中断并退出", function () {
                 win.exitConfirmed = true;
                 win.pictures.interrupt();
-                transfer.interruptAll();
+                if (!library.sharedDownloads) transfer.interruptAll();
                 toolsManager.interruptForExit();
                 Qt.callLater(win.finishExit);
             });
@@ -623,17 +631,16 @@ ApplicationWindow {
                     Layout.fillWidth: true
                 }
                 Btn {
-                    objectName: "backgroundServices"
-                    visible: ((win.page === 0 && !win.imageMode) || (win.page === 9 && !win.painting)) &&
-                             (studio.services.available || studio.services.instances.length > 0 || !!studio.services.selection || studio.services.gatewayPort > 0)
-                    text: "后台实例 · " + studio.services.instances.length
+                    visible: win.page === 9 && !win.painting && !!studio.services.selection
+                    text: "返回桌面对话"
                     kind: "soft"
-                    onClicked: servicePanel.open()
+                    enabled: !studio.services.generating && !studio.chat.generating
+                    onClicked: studio.services.select("")
                 }
                 RowLayout {
                     visible: win.page < 3 && !(win.page === 0 && win.imageMode)
                     spacing: 10
-                    property color stateTint: win.ready ? win.colors.positive : win.off ? win.colors.muted : studio.state === "waiting" ? win.colors.warning : win.colors.accent
+                    property color stateTint: win.ready || (win.off && win.runningInstances) ? win.colors.positive : win.off ? win.colors.muted : studio.state === "waiting" ? win.colors.warning : win.colors.accent
                     Equalizer {
                         ink: parent.stateTint
                     }
@@ -641,7 +648,8 @@ ApplicationWindow {
                         text: ({
                                 running: "运行中",
                                 starting: "加载中",
-                                off: studio.services.instances.length ? "桌面已停止" : "已停止",
+                                off: win.runningInstances ? win.runningInstances + " 个实例运行中" :
+                                     win.activeInstance ? (win.activeInstance.state === "starting" ? "加载中" : "停止中") : "已停止",
                                 waiting: "等待内存",
                                 stopping: "停止中",
                                 unavailable: "暂不可用",
@@ -665,7 +673,20 @@ ApplicationWindow {
                         onClicked: studio.launch(win.launchDraft)
                     }
                     Btn {
+                        text: "停止实例"
+                        visible: !!win.activeInstance
+                        enabled: !studio.services.busy && win.activeInstance?.state !== "stopping"
+                        kind: "danger"
+                        glyph: "stop"
+                        onClicked: {
+                            const instance = win.activeInstance
+                            win.ask("停止实例？", instance.model + " · 端口 " + instance.port + " 的请求将中断。", "停止",
+                                    () => studio.services.stopInstance(instance.generation))
+                        }
+                    }
+                    Btn {
                         objectName: "power"
+                        visible: !win.activeInstance
                         text: win.off ? "启动服务" : studio.state === "starting" || studio.state === "waiting" ? "取消启动" : "停止"
                         kind: win.off ? "major" : "danger"
                         glyph: win.off ? "play" : "stop"

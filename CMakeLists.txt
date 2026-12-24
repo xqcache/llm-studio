@@ -49,10 +49,14 @@ target_include_directories(studio-core PUBLIC src)
 target_link_libraries(studio-core PUBLIC Qt6::Core Qt6::Network Qt6::Concurrent)
 target_compile_definitions(studio-core PUBLIC STUDIO_VERSION="${STUDIO_VERSION}")
 if(STUDIO_BUILD_DAEMON)
-    add_executable(modelisled src/daemon/main.cpp src/daemon/Gateway.cpp src/daemon/Instances.cpp src/daemon/Downloads.cpp
-        src/models/Library.cpp src/models/Drafts.cpp src/models/Discovery.cpp src/models/VersionCache.cpp)
-    target_compile_definitions(modelisled PRIVATE STUDIO_HEADLESS)
-    target_link_libraries(modelisled PRIVATE studio-core)
+    add_library(studio-catalog STATIC src/models/Library.cpp src/models/Drafts.cpp src/models/Discovery.cpp src/models/VersionCache.cpp)
+    target_compile_definitions(studio-catalog PUBLIC STUDIO_HEADLESS)
+    target_link_libraries(studio-catalog PUBLIC studio-core)
+    add_executable(modelisled src/daemon/main.cpp src/daemon/Gateway.cpp src/daemon/Instances.cpp src/daemon/Downloads.cpp)
+    target_link_libraries(modelisled PRIVATE studio-catalog)
+    if(WIN32)
+        target_link_libraries(modelisled PRIVATE psapi)
+    endif()
     set_target_properties(modelisled PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     if(NOT STUDIO_BUILD_GUI)
         install(TARGETS modelisled RUNTIME DESTINATION bin)
@@ -80,7 +84,7 @@ set(studio_sources
     src/images/Pictures.cpp src/images/Catalog.cpp src/images/Dependencies.cpp src/images/Adapters.cpp src/images/ImageApi.cpp
     src/ocr/Documents.cpp src/ocr/Export.cpp
     src/core/Workspace.cpp
-    src/engine/ChatSession.cpp src/engine/DaemonSession.cpp
+    src/engine/ChatSession.cpp src/engine/DaemonSession.cpp src/engine/DesktopDownloads.cpp
     src/engine/Tools.cpp src/engine/Studio.cpp src/monitor/Monitor.cpp src/monitor/DiskCache.cpp src/monitor/EnergyView.cpp src/monitor/Usage.cpp src/energy/Energy.cpp
     src/models/VersionCache.cpp src/models/Discovery.cpp src/models/Library.cpp src/models/Drafts.cpp)
 if(WIN32)

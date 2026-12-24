@@ -74,7 +74,7 @@ class ModelBackup {
     }
 };
 } // namespace
-Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["models"].toList()) {
+Library::Library(QObject *p, bool shared) : QObject(p), items(read("config/models.json")["models"].toList()), delegated(shared) {
 #if defined(Q_OS_WIN) && !defined(STUDIO_HEADLESS)
     for (const auto &backend : LocalBackend::configured())
         if (!backend.entry.isEmpty() && find(idOf(backend.entry)).isEmpty())
@@ -97,6 +97,7 @@ Library::Library(QObject *p) : QObject(p), items(read("config/models.json")["mod
         emit cardProgress();
     });
     connect(&discovery, &Discovery::loaded, this, &Library::searchChanged);
+    if (delegated) return;
     restoreDownloads();
     connect(&transfer, &Transfer::tasksChanged, this, &Library::saveDownloads);
 }
@@ -111,25 +112,38 @@ static Map downloadMetadata(const Map &model) {
                         {"lfs",Map{{"sha256",f.value("sha256")}}}, {"blobId",f.value("gitBlob")}};
     }
     return {{"id",model.value("repo")},{"sha",model.value("revision")},{"siblings",siblings},
+            {"gguf",Map{{"context_length",model.value("contextLimit")}}},
             {"cardData",Map{{"base_model",model.value("baseModels")}}}};
+}
+static QString fingerprint(const Map &model) {
+    return digest(QString::fromUtf8(QJsonDocument::fromVariant(model).toJson(QJsonDocument::Compact)));
+}
+
+static Map downloadRecord(const Map &model) {
+    Map record{{"key",idOf(model)}};
+    if (model.contains("downloadProxyOverride")) record["downloadProxyOverride"] = model.value("downloadProxyOverride");
+    if (model.contains("draftPackage"))
+        record["package"] = DraftFiles::metadata(model.value("draftPackage").toMap());
+    if (model.value("componentOnly").toBool()) {
+        if (model.contains("draftBase")) {
+            record["draftBase"] = model.value("draftBase");
+            record["draftUpdate"] = record.take("package");
+        } else {
+            record["componentOnly"] = true;
+            record["target"] = idOf(model.value("bindTarget").toMap());
+        }
+    } else {
+        record["model"] = downloadMetadata(model);
+        record["draft"] = model.value("draft");
+    }
+    return record;
 }
 void Library::saveDownloads() {
     List pending;
     for (auto v : transfer.tasks()) {
         const auto &model = v.value<Transfer *>()->job;
-        if (model.value("componentOnly").toBool()) {
-            if (model.contains("draftBase"))
-                pending << Map{{"key",idOf(model)},{"draftBase",model.value("draftBase")},
-                               {"draftUpdate",DraftFiles::metadata(model.value("draftPackage").toMap())},
-                               {"downloadProxyOverride",model.value("downloadProxyOverride")}};
-            continue;
-        }
-        if (!idOf(model).startsWith("hf-") && find(idOf(model)).isEmpty()) continue;
-        Map record{{"model",downloadMetadata(model)},{"key",idOf(model)},{"draft",model.value("draft")}};
-        if (model.contains("draftPackage"))
-            record["package"] = downloadMetadata(model.value("draftPackage").toMap());
-        if (model.contains("downloadProxyOverride")) record["downloadProxyOverride"] = model.value("downloadProxyOverride");
-        pending << record;
+        if (!model.value("componentOnly").toBool() && !idOf(model).startsWith("hf-") && find(idOf(model)).isEmpty()) continue;
+        pending << downloadRecord(model);
     }
     if (!write("config/downloads.json", {{"pending",pending}}))
         emit message("未能保存下载清单，重启后请重新选择相同版本续传");
@@ -137,52 +151,73 @@ void Library::saveDownloads() {
 void Library::restoreDownloads() {
     restoring = true;
     const auto pending = read("config/downloads.json").value("pending").toList();
-    for (const auto &entry : pending) {
-        const auto record = entry.toMap();
-        if (record.contains("draftUpdate")) {
-            enqueueDraftUpdate(record.value("key").toString(),record.value("draftUpdate").toMap(),
-                               record.value("draftBase").toString(),record.value("downloadProxyOverride"));
-            continue;
-        }
-        const auto parsed = parse(record.value("model").toMap());
-        if (parsed.size() != 1) continue;
-        auto model = parsed.first().toMap();
-        const auto key = record.value("key").toString();
-        const auto installed = find(key);
-        const bool addingVision = !installed.isEmpty() && !installed.value("image").toBool()
-                                  && model.value("image").toBool();
-        // Older installations can have a user-assigned ID. Only resume against
-        // that ID when its exact registered files still match this update.
-        if (!installed.isEmpty() && !addingVision) {
-            const auto plan = modelUpdate(installed,parsed);
-            if (plan.value("names").toStringList().isEmpty()) continue;
-        } else if (idOf(model) != key) continue;
-        if (record.contains("downloadProxyOverride")) model["downloadProxyOverride"] = record["downloadProxyOverride"];
-        model.remove("projectors");
-        if (model.value("family").toString().isEmpty())
-            model["family"] = model.value("repo").toString().section('/',-1);
-        const auto draft = record.value("draft").toString();
-        if (draft.isEmpty()) model.remove("draft");
-        else if (draftReady(draft)) model["draft"] = draft;
-        else {
-            const auto metadata = record.value("package").toMap();
-            const auto pkg = draftPackage(metadata,metadata.value("id").toString(),draft);
-            if (pkg.isEmpty() || !under(root(),draft) || QFileInfo::exists(root()+"/"+draft+"/studio-draft.json")) continue;
-            model["draft"] = draft;
-            model["draftPackage"] = pkg;
-        }
-        if (!installed.isEmpty()) {
-            auto update = installed;
-            if (addingVision) update["image"] = true;
-            update["files"] = model.value("files");
-            update["revision"] = model.value("revision");
-            update["bytes"] = model.value("bytes");
-            if (model.contains("downloadProxyOverride")) update["downloadProxyOverride"] = model["downloadProxyOverride"];
-            model = update;
-        }
-        prepare(model, addingVision);
-    }
+    for (const auto &entry : pending) enqueueRecord(entry.toMap());
     restoring = false;
+}
+
+// An IPC request carries the same repository metadata as a saved job. Derive
+// URLs, files, and binding targets again using the writer's current catalog.
+bool Library::enqueueRecord(const Map &record) {
+    const auto key = record.value("key").toString();
+    const auto installed = find(key);
+    const auto route = DownloadRoute::resolve(record.value("downloadProxyOverride"));
+    if (delegated || key.isEmpty() || route.isEmpty() || transfer.contains(key) ||
+        (!restoring && record.value("base") != fingerprint(installed))) return false;
+    if (record.contains("draftUpdate"))
+        return enqueueDraftUpdate(key,record.value("draftUpdate").toMap(),record.value("draftBase").toString(),route);
+    const auto metadata = record.value("package").toMap();
+    if (record.value("componentOnly").toBool()) {
+        const auto pkg = draftPackage(metadata,metadata.value("id").toString());
+        const auto target = record.value("target").toString();
+        if (pkg.isEmpty() || (!target.isEmpty() && (key!=target || installed.isEmpty())) ||
+            (target.isEmpty() && key!="draft-"+digest(pkg.value("folder").toString())) ||
+            (!restoring && restricted(key))) return false;
+        startDraft(pkg,installed,route);
+        return transfer.contains(key);
+    }
+    const auto parsed = parse(record.value("model").toMap());
+    if (parsed.size()!=1) return false;
+    auto model = parsed.first().toMap();
+    const bool addingVision = !installed.isEmpty() && !installed.value("image").toBool() && model.value("image").toBool();
+    if (!installed.isEmpty() && !addingVision) {
+        const auto plan = modelUpdate(installed,parsed);
+        if (plan.value("names").toStringList().isEmpty()) return false;
+        model = plan.value("model").toMap();
+    } else if (idOf(model)!=key) return false;
+    if (addingVision) {
+        if (model.value("repo")!=installed.value("repo")) return false;
+        auto update = installed;
+        update["image"] = true;
+        update["files"] = model.value("files");
+        update["revision"] = model.value("revision");
+        update["bytes"] = model.value("bytes");
+        model = update;
+    }
+    model["downloadProxyOverride"] = route;
+    model.remove("projectors");
+    if (model.value("family").toString().isEmpty())
+        model["family"] = model.value("repo").toString().section('/',-1);
+    const auto draft = installed.isEmpty() ? record.value("draft").toString() : installed.value("draft").toString();
+    if (draft.isEmpty()) model.remove("draft");
+    else if (draftReady(draft)) model["draft"] = draft;
+    else {
+        const auto pkg = draftPackage(metadata,metadata.value("id").toString(),draft);
+        if (pkg.isEmpty() || !DraftFiles::validFolder(draft) || !QDir(root()+"/"+draft).isEmpty()) return false;
+        model["draft"] = draft;
+        model["draftPackage"] = pkg;
+    }
+    prepare(model, addingVision);
+    return transfer.contains(key) || (installed.isEmpty() && !find(key).isEmpty());
+}
+
+void Library::refreshCatalogFromDisk() {
+    const auto catalog = read("config/models.json");
+    if (catalog.value("models").typeId()!=QMetaType::QVariantList && QFileInfo::exists(path("config/models.json"))) return;
+    const auto next = catalog.value("models").toList();
+    if (next == items) return;
+    items = next;
+    updates.clear();
+    emit changed();
 }
 Map Library::find(const QString &id) const {
     for (auto m : models())
@@ -445,7 +480,17 @@ bool Library::registered(const QString &rel, QString except) const {
 qint64 Library::bytesToRemove(QString id) const {
     return ModelRemoval::preview(items,id).bytes;
 }
+bool Library::acquireWriter(QLockFile &writer) {
+    if (!delegated) return true;
+    writer.setStaleLockTime(0);
+    if (!submitting() && writer.tryLock() && read("config/downloads.json").value("pending").toList().isEmpty())
+        return true;
+    emit message("模型库正忙，请先完成或取消下载");
+    return false;
+}
 void Library::remove(QString id) {
+    QLockFile writer(path("run/studio.lock"));
+    if (!acquireWriter(writer)) return;
     if (transfer.busy() || waiting) {
         emit message(ModelRemoval::message(ModelRemoval::Error::Busy,true));
         return;
@@ -584,7 +629,7 @@ void Library::prepare(Map m, bool visionOnly) {
                    rel.section('/', 2);
         files << f;
     }
-    if (restoring) {
+    if (restoring || m.contains("draftPackage")) {
         enqueue(m, files + m.value("draftPackage").toMap().value("files").toList());
         return;
     }
@@ -644,6 +689,13 @@ void Library::enqueue(Map model, List files) {
             return;
         }
     }
+    if (delegated) {
+        auto record = downloadRecord(model);
+        record["base"] = fingerprint(find(idOf(model)));
+        record["downloadProxyOverride"] = DownloadRoute::resolve(model.value("downloadProxyOverride"));
+        emit queueRequested(record);
+        return;
+    }
     if (!transfer.busy()) {
         transfer.begin(model, files, restoring);
         return;
@@ -687,9 +739,12 @@ void Library::commit(Transfer &task, Map m, List staged, int retries) {
         // Both files were verified where they are. Do not move or delete them.
         staged.clear();
     }
-    if (!g.locked || ((!standalone || !target.isEmpty()) && restricted(id)) ||
+    // Compare the serialized catalog: QVariant nulls and numeric types may
+    // change after JSON round-tripping an earlier commit in this same queue.
+    if (!g.locked || QJsonDocument::fromVariant(read("config/models.json").value("models").toList()) !=
+                     QJsonDocument::fromVariant(items) || ((!standalone || !target.isEmpty()) && restricted(id)) ||
         (!standalone && ModelRemoval::filesInUse(m)) ||
-        (!target.isEmpty() && (find(id) != target || read("config/models.json").value("models").toList() != items))) {
+        (!target.isEmpty() && find(id) != target)) {
         task.complete(false, "模型正在使用，停止后重试");
         return;
     }

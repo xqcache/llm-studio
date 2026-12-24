@@ -37,7 +37,7 @@ class WindowsMeter {
             auto gpu = sensors.gpuWatts();
             if (gpu) *gpu *= dt;
             const auto at = QDateTime::currentDateTime();
-            const bool gui = QFileInfo::exists(path("run/studio.lock"));
+            const bool gui = QFileInfo::exists(path("run/desktop.lock"));
             const auto system = machineWatts();
             History::machine(at,gui ? std::nullopt : system,previousMachine);
             meter.add({at,dt,sensors.jobCpuJoules(),gpu,load,{},system});
