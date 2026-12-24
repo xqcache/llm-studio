@@ -16,6 +16,11 @@ using namespace Data;
 #define CHECK(expr) do { if (!(expr)) { qCritical() << __LINE__ << #expr; return 1; } } while (0)
 
 int main(int argc,char **argv) {
+#ifdef Q_OS_MACOS
+    QTemporaryDir user("/tmp/isle-login-XXXXXX");
+    CHECK(user.isValid());
+    CHECK(qputenv("HOME",user.path().toUtf8()) && qputenv("CFFIXED_USER_HOME",user.path().toUtf8()));
+#endif
     QCoreApplication app(argc,argv);
 #ifdef Q_OS_WIN
     QTemporaryDir tmp;
@@ -34,8 +39,25 @@ int main(int argc,char **argv) {
     CHECK(f.open(QIODevice::WriteOnly) && f.write("test")==4);
     f.close();
     Map part{{"role","weight"},{"path","sample.gguf"},{"size",4}};
-    Map item{{"id","sample"},{"alias","fixture"},{"files",List{part}}};
+    Map item{{"id","sample"},{"family","Example"},{"alias","fixture"},{"files",List{part}}};
     CHECK(write("config/models.json",{{"models",List{item}}}));
+    // Persist a desktop profile and ensure per-launch overrides do not modify it.
+    QTcpServer preferred;
+    preferred.setProxy(QNetworkProxy::NoProxy);
+    CHECK(preferred.listen(QHostAddress::LocalHost,0));
+    const int port=preferred.serverPort();
+    preferred.close();
+#ifdef Q_OS_WIN
+    QFile config(home()+"/config/windows-inference.json");
+    CHECK(config.open(QIODevice::WriteOnly));
+    const Map saved{{"llama-sample",Map{{"context",8192},{"temperature","0.25"},
+                      {"apiBase","http://127.0.0.1:"+QString::number(port)+"/v1"}}}};
+    CHECK(config.write(QJsonDocument::fromVariant(saved).toJson())>0);
+    config.close();
+#else
+    CHECK(QDir().mkpath(path("config/profiles/llama")));
+    CHECK(write("config/profiles/llama/sample.json",{{"maxContext","8K"},{"temperature","0.25"},{"port",port}}));
+#endif
     DaemonSession session;
     QObject::connect(&session,&DaemonSession::notice,[](const QString &s){ qWarning()<<s; });
     auto wait = [&](auto done) {
@@ -49,6 +71,26 @@ int main(int argc,char **argv) {
         return false;
     };
     CHECK(session.available());
+#ifdef Q_OS_MACOS
+    // Exercise registration only when the entire login directory is synthetic.
+    CHECK(QFileInfo(QDir::homePath())==QFileInfo(user.path()));
+    {
+        CHECK(!session.loginEnabled());
+        session.setLoginEnabled(true);
+        CHECK(session.loginEnabled());
+        QFile plist(QDir::homePath()+"/Library/LaunchAgents/app.modelisle.daemon.plist");
+        CHECK(plist.open(QIODevice::ReadOnly));
+        QXmlStreamReader xml(&plist);
+        QStringList strings;
+        while (!xml.atEnd()) {
+            xml.readNext();
+            if (xml.isStartElement() && xml.name()==QStringLiteral("string")) strings<<xml.readElementText();
+        }
+        CHECK(!xml.hasError() && strings.contains(home()) && strings.join(" ").contains("modelisled"));
+        session.setLoginEnabled(false);
+        CHECK(!session.loginEnabled());
+    }
+#endif
     session.refresh();
     CHECK(Ipc::call({{"op","status"}}).value("code").toInt()==4);
     session.serve("sample","llama",4096);
@@ -58,10 +100,35 @@ int main(int argc,char **argv) {
 #ifdef Q_OS_MACOS
     CHECK(info["residentBytes"].toLongLong()>0);
 #endif
+    CHECK(info["port"].toInt()==port && info["context"].toInt()==4096 && info["temperature"]=="0.25");
+    CHECK(wait([&]{return session.instances().value(0).toMap().value("outputTokens").toInt()==24;}));
+    const auto other=Ipc::call({{"op","start"},{"engine","llama"},{"modelId","sample"}});
+    CHECK(other.value("context").toInt()==8192 && other.value("port").toInt()!=port);
+    CHECK(other.value("sessionId")!=info["sessionId"]);
+    CHECK(wait([&]{
+        if (session.instances().size()!=2) return false;
+        for (const auto &row : session.instances())
+            if (row.toMap().value("outputTokens").toInt()!=24 || !row.toMap().value("partialEnergy").toBool()) return false;
+        return true;
+    }));
+    Map hours;
+    qint64 revision=-1;
+    CHECK(History::usage("llama",hours,revision));
+    int total=0;
+    for (const auto &hour : hours) total+=hour.toList().value(1).toInt();
+    CHECK(total==48);
+    session.stopInstance(other.value("generation").toString());
+    CHECK(wait([&]{return session.instances().size()==1 && idOf(session.instances().first().toMap())==idOf(info);}));
     const auto gen=info["generation"].toString();
     CHECK(!gen.isEmpty() && session.select(gen));
     CHECK(Ipc::call({{"op","start"},{"engine","unknown"},{"modelId","sample"}}).value("code").toInt()==4);
     CHECK(Ipc::call({{"op","start"},{"modelId","missing"}}).value("code").toInt()==4);
+    auto missing=item;
+    missing["id"]="incomplete";
+    missing["files"]=List{Map{{"role","weight"},{"path","absent.gguf"},{"size",4}}};
+    CHECK(write("config/models.json",{{"models",List{item,missing}}}));
+    CHECK(Ipc::call({{"op","start"},{"modelId","incomplete"}}).value("code").toInt()==4);
+    CHECK(write("config/models.json",{{"models",List{item}}}));
     CHECK(!session.select("wrong"));
     CHECK(Ipc::call({{"op","stop"},{"id",idOf(info)},{"generation","stale"}}).value("code").toInt()==3);
     CHECK(session.send("hello",QUrl()));
@@ -73,6 +140,40 @@ int main(int argc,char **argv) {
     CHECK(wait([&]{ return session.instances().isEmpty() && !session.property("ready").toBool(); }));
     CHECK(!session.send("after stop",QUrl()));
     CHECK(session.select(""));
+#ifdef Q_OS_MACOS
+    CHECK(QDir().mkpath(path("engines/splash/python/bin")));
+    CHECK(QDir().mkpath(path("engines/splash/install")));
+    CHECK(QFile::link(QStandardPaths::findExecutable("python3"),path("engines/splash/python/bin/python3")));
+    QFile launcher(path("engines/splash/install/launcher.py"));
+    CHECK(launcher.open(QIODevice::WriteOnly));
+    launcher.write(R"PY(import sys, os, json, http.server
+def parse_args(args):
+    assert args[args.index("--max-context")+1]=="8K"
+    assert args[args.index("--model")+1]=="fixture"
+    assert "--offline" in args and "--language-only" in args
+if __name__ == "__main__":
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/status"
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(dict(ready=True,instance=dict(pid=os.getpid()),
+                metrics=dict(prefill_input_tokens=5,decode_output_tokens=9))).encode())
+    http.server.HTTPServer(("127.0.0.1",int(sys.argv[sys.argv.index("--port")+1])),Handler).serve_forever()
+)PY");
+    launcher.close();
+    auto options=profile(item);
+    options["port"]=port;
+    CHECK(write("config/profiles/sample.json",options));
+    session.serve("sample","splash",8192);
+    CHECK(wait([&]{return session.instances().value(0).toMap().value("outputTokens").toInt()==9;}));
+    CHECK(profile(item)==options);
+    const auto splash=session.instances().first().toMap();
+    CHECK(splash["engine"]=="splash" && splash["context"].toInt()==8192);
+    CHECK(session.select(splash["generation"].toString()));
+    session.stopInstance(splash["generation"].toString());
+    CHECK(wait([&]{return session.instances().isEmpty() && session.selection().isEmpty();}));
+#endif
     // No external traffic: the loopback fixture accepts CONNECT but never
     // forwards it. Complete the synthetic part ourselves while paused.
     QTcpServer sink;

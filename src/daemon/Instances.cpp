@@ -1,4 +1,9 @@
 #include "Instances.h"
+#include "Telemetry.h"
+#include "monitor/Counters.h"
+#include "energy/Power.h"
+#include "engine/LaunchProfile.h"
+#include "models/DraftFiles.h"
 #if defined(Q_OS_MACOS)
 #include <libproc.h>
 #elif defined(Q_OS_WIN)
@@ -41,7 +46,7 @@ struct Launch {
     QString program;
     QStringList args;
 };
-Launch llamaServer(const QString &file, const QString &vision, const Map &info) {
+Launch llamaServer(const QString &file, const QString &vision, const Map &info, const Map &settings) {
     auto server = path(Registry::find("llama")->directory() + "/llama-server");
 #ifdef Q_OS_WIN
     server += ".exe";
@@ -52,10 +57,39 @@ Launch llamaServer(const QString &file, const QString &vision, const Map &info) 
                      "--parallel","1","--metrics"};
     if (vision.isEmpty()) args << "--no-mmproj";
     else args << "--mmproj" << vision;
+    const QMap<QString,QStringList> options{
+        {"gpuLayers",{"--gpu-layers"}},{"flash",{"--flash-attn"}},{"batch",{"--batch-size"}},
+        {"threads",{"--threads"}},{"kvType",{"--cache-type-k","--cache-type-v"}}};
+    for (auto i=options.begin();i!=options.end();++i) {
+        const auto value=settings.value(i.key()).toString();
+        if (value.isEmpty() || (i.key()=="threads" && value=="auto")) continue;
+        if (!QRegularExpression("^[a-zA-Z0-9_]+$").match(value).hasMatch()) return {};
+        for (const auto &flag : i.value()) args << flag << value;
+    }
+    if (settings.value("ocr").toBool()) args << "--image-min-tokens" << "1024";
     return {server,args};
 }
-using Adapter = Launch (*)(const QString &, const QString &, const Map &);
-const QMap<QString, Adapter> adapters{{"llama",llamaServer}};
+#ifdef Q_OS_MACOS
+Launch splashServer(const QString &, const QString &, const Map &info, Map const &profile) {
+    const auto *spec=Registry::find("splash");
+    QFile script(":/scripts/splash-control.py");
+    if (!script.open(QIODevice::ReadOnly) || !LaunchProfile::installed(spec->id)) return {};
+    auto options=profile;
+    options["port"]=info["port"];
+    options["maxContext"]=QString::number(info["context"].toInt()/1024)+"K";
+    Map job{{"settings",Map{{"active",info["modelId"]},{"cache",settings()["cache"]}}},{"profile",options}};
+    const auto source=QStringLiteral("import sys,os\n__file__=os.path.join(os.getcwd(),'splash-control.py')\nsys.path.insert(0,os.getcwd())\n")+
+        QString::fromUtf8(script.readAll());
+    return {path(spec->python),{"-I","-B","-c",source,"worker",
+        QString::fromUtf8(QJsonDocument::fromVariant(job).toJson(QJsonDocument::Compact))}};
+}
+#endif
+using Adapter = decltype(&llamaServer);
+const QMap<QString, Adapter> adapters{
+#ifdef Q_OS_MACOS
+    {"splash",splashServer},
+#endif
+    {"llama",llamaServer}};
 }
 
 Instances::Instances() { loopback.setProxy(QNetworkProxy::NoProxy); }
@@ -113,10 +147,12 @@ Map Instances::launch(const Map &req) {
     if (!adapter) return error(4,"No daemon adapter for requested engine");
     auto model = req.value("model").toString();
     QString weights, vision, modelId;
+    Map saved;
     qint64 bytes = 0;
     int count = 0;
     const auto file = req.value("file").toString();
     if (!file.isEmpty()) {
+        if (engine=="splash") return error(2,"Splash requires a registered model");
         if (!QDir::isAbsolutePath(file) || !file.endsWith(".gguf",Qt::CaseInsensitive))
             return error(2,"Expected absolute GGUF path");
         QFileInfo info(file);
@@ -138,26 +174,39 @@ Map Instances::launch(const Map &req) {
         }
         if (selected.isEmpty()) return error(4,"No matching local model");
         modelId = idOf(selected);
-        model = selected.value("alias").toString();
+        if (!safe(modelId) || modelId.contains('/')) return error(2,"Invalid model ID");
+        saved = LaunchProfile::saved(engine,modelId);
+        if (engine=="splash") {
+            saved = profile(selected);
+            if (!validProfile(saved)) return error(2,"Invalid Splash profile");
+            const auto draft = selected.value("draft").toString();
+            if (!draft.isEmpty() && saved.value("draftEnabled",true).toBool() && !DraftFiles::validFolder(draft))
+                return error(4,"Invalid draft component");
+        } else if (isXiaomiOcr(selected)) saved["ocr"]=true;
+        model = (engine=="splash" ? selected.value("alias") : saved.value("modelId",selected.value("alias"))).toString();
         if (model.isEmpty()) model = idOf(selected);
         for (const auto &part : selected.value("files").toList()) {
             const auto f = part.toMap();
             const auto role = f.value("role").toString();
             if (role != "weight" && role != "vision") continue;
+            if (role=="vision" && !saved.value("vision",true).toBool()) continue;
             const auto rel = f.value("path").toString();
             if (!under(path("models"),rel)) return error(2,"Invalid component path");
             QFileInfo item(path("models/"+rel));
             if (!item.isFile() || !item.isReadable() || item.size() != f.value("size").toLongLong())
                 return error(4,"Missing or incomplete component: "+rel);
             if (role == "vision") vision = item.absoluteFilePath();
-            else if (++count == 1) weights = item.absoluteFilePath();
+            else if (++count == 1 || item.absoluteFilePath()<weights) weights = item.absoluteFilePath();
             bytes += item.size();
         }
         if (count != selected.value("parts",count).toInt()) return error(4,"Missing model shards");
     }
     if (model.isEmpty() || model.size()>256 || !QFileInfo(weights).isFile() || bytes <= 0)
         return error(4,"No readable model weights");
-    const auto ctx = req.value("context",4096).toInt();
+    if (vision.isEmpty() && (saved.value("vision").toBool() || saved.value("ocr").toBool()))
+        return error(4,"Missing vision projector");
+    const auto ctx = req.value("context",LaunchProfile::context(saved)).toInt();
+    if (engine=="splash" && ctx%1024) return error(2,"Splash context must be a multiple of 1024");
     const int port = req.value("port",0).toInt();
     if (ctx < 512 || ctx > 1048576 || (port && (port < 1024 || port > 65535))) return error(2,"Invalid port or context");
     auto id = digest(engine + "\n" + weights + "\n" + vision + "\n" + QString::number(ctx)).left(16);
@@ -177,11 +226,24 @@ Map Instances::launch(const Map &req) {
     if (double(used)/1073741824. > Match::deviceFor({}).budget()) return error(3,"Model weights exceed memory budget");
     QTcpServer test;
     test.setProxy(QNetworkProxy::NoProxy);
-    if (!test.listen(QHostAddress::LocalHost,quint16(port))) return error(3,"Requested port unavailable");
+    int preferred=port ? port : saved.value("port").toInt();
+    if (preferred && (preferred<1024 || preferred>65535)) return error(2,"Invalid port");
+    for (const auto &j : jobs)
+        if (!port && j.child && j.info["port"].toInt()==preferred) preferred=0;
+    if (!test.listen(QHostAddress::LocalHost,quint16(preferred))) return error(3,"Requested port unavailable");
     Map info{{"model",model},{"engine",engine},{"port",test.serverPort()},{"id",id},
              {"context",ctx},{"temporary",temporary},{"state","starting"}};
+    info["startedMs"] = QDateTime::currentMSecsSinceEpoch();
     info["modelId"] = modelId.isEmpty() ? id : modelId;
     if (adapter==llamaServer) info["metricsFormat"] = "llamacpp";
+    if (engine=="splash") {
+        info["metricsFormat"]="status";
+        info["protected"]=!qgetenv("SPLASH_API_KEY").isEmpty();
+    }
+    info["ocr"]=saved.value("ocr",false);
+    info["vision"]=!vision.isEmpty();
+    info["replyLimit"]=saved.value("replyLimit","4096");
+    info["temperature"]=saved.value("temperature","auto");
     info["weightBytes"] = bytes;
     info["generation"] = QUuid::createUuid().toString(QUuid::Id128);
     // Direct file launches have per-context IDs. Protect the underlying weight too.
@@ -202,10 +264,10 @@ Map Instances::launch(const Map &req) {
         engineLease->setStaleLockTime(0);
         if (!engineLease->tryLock()) return error(3,"Engine busy");
     }
-    const auto launch = adapter(weights,vision,info);
+    const auto launch = adapter(weights,vision,info,saved);
     if (launch.program.isEmpty()) return error(4,"Engine executable missing");
     auto *p = new QProcess(this);
-    p->setWorkingDirectory(home());
+    p->setWorkingDirectory(engine=="splash" ? path(Registry::find(engine)->directory()) : home());
     p->setStandardInputFile(QProcess::nullDevice());
     p->setProcessChannelMode(QProcess::MergedChannels);
     p->setStandardOutputFile(path("run/logs/"+id+".log"));
@@ -217,9 +279,12 @@ Map Instances::launch(const Map &req) {
     }
     auto &job = jobs[id];
     job = {p,info,{},bytes,false,lease,engineLease,leaseKey};
+    job.telemetry=QSharedPointer<Telemetry>::create(job.info,p->processId());
     job.activity.start();
     connect(p,&QProcess::finished,this,[this,id,p] {
         auto &j = jobs[id];
+        if (j.child!=p) return;
+        j.telemetry.clear();
         if (j.info["state"] == "stopping") jobs.remove(id);
         else {
             j.child = nullptr;
@@ -229,10 +294,19 @@ Map Instances::launch(const Map &req) {
         }
         p->deleteLater();
     });
-    return info;
+    return job.info;
 }
 
 void Instances::tick() {
+    if (!busy()) { previousMachine={}; return; }
+    int active=0;
+    for (const auto &j : jobs) if (j.child) ++active;
+    for (const auto &tool : Registry::tools)
+        if (QFileInfo::exists(path(tool.record()))) ++active;
+    const auto watts=Energy::machineWatts();
+    if (!QFileInfo::exists(path("run/desktop.lock")))
+        History::machine(QDateTime::currentDateTime(),watts,previousMachine);
+    else previousMachine={};
     for (auto it = jobs.begin(); it != jobs.end(); ++it) {
         auto &j = it.value();
         if (!j.child || j.info["state"]=="stopping") continue;
@@ -240,21 +314,66 @@ void Instances::tick() {
             stop(j);
             continue;
         }
-        if (j.info["state"] != "starting" || j.probing) continue;
-        QNetworkRequest req(QUrl("http://127.0.0.1:"+j.info["port"].toString()+"/v1/models"));
+        if (j.probing) continue;
+        const bool status=j.info["metricsFormat"]=="status";
+        const bool starting=j.info["state"]=="starting";
+        const auto route=status ? "/status" : starting ? "/v1/models" : "/metrics";
+        QNetworkRequest req(QUrl("http://127.0.0.1:"+j.info["port"].toString()+route));
+        LaunchProfile::authorize(req,j.info);
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
         req.setTransferTimeout(2000);
         auto *reply = loopback.get(req);
         j.probing = true;
-        connect(reply,&QNetworkReply::finished,this,[this,reply,key=it.key(),child=QPointer<QProcess>(j.child)] {
+        connect(reply,&QNetworkReply::finished,this,[this,reply,status,starting,watts,active,key=it.key(),child=QPointer<QProcess>(j.child)] {
             reply->deleteLater();
             if (!child || !jobs.contains(key) || jobs[key].child!=child) return;
             auto &j = jobs[key];
             j.probing = false;
-            if (reply->error() || j.info["state"]!="starting") return;
-            const auto models = QJsonDocument::fromJson(reply->readAll()).object()["data"].toArray();
-            for (const auto &v : models)
-                if (v.toObject()["id"].toString()==j.info["model"].toString()) j.info["state"]="ready";
+            if (j.info["state"]=="stopping") return;
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==401) {
+                j.info["state"]="unauthorized";
+                return;
+            }
+            const auto body=reply->error() ? QByteArray{} : reply->readAll();
+            Map counters;
+            if (status) {
+                const auto data=QJsonDocument::fromJson(body).object().toVariantMap();
+                const auto owner=data.value("instance").toMap().value("pid").toLongLong();
+                if (data.value("ready").toBool() && owner==j.child->processId()) {
+                    j.info["state"]="ready";
+                    const auto metrics=data.value("metrics").toMap();
+                    // Send only the counters used by the dashboard. /status may contain request details.
+                    for (const auto &name : {"prefill_input_tokens","decode_output_tokens","prefill_wall_ms","decode_wall_ms","draft_acceptance_rate"})
+                        if (metrics.contains(name)) counters[name]=metrics[name].toDouble();
+                    if (const auto median=metrics.value("ttft_ms").toMap().value("p50");median.isValid())
+                        counters["ttft_ms"]=Map{{"p50",median.toDouble()}};
+                    Map resources;
+                    const QMap<QString,QStringList> fields{
+                        {"memory_actual",{"current_bytes"}},{"scheduler",{"decoding","prefilling"}},
+                        {"kv",{"active_bytes","pages_active"}},{"cache",{"token_hit_rate","prompt_tokens","reused_tokens","reused_disk_tokens"}},
+                        {"disk",{"used_bytes","limit_bytes","written_last_day_bytes","written_last_hour_bytes","write_budget_bytes",
+                                  "writes_gated","volume_available_bytes","kv_bytes"}},{"state",{"disk_bytes"}},{"requests",{"completed"}}};
+                    for (auto it=fields.begin();it!=fields.end();++it) {
+                        const auto values=data.value(it.key()).toMap();
+                        Map subset;
+                        for (const auto &key : it.value()) if (values.contains(key)) subset[key]=values[key].toDouble();
+                        resources[it.key()]=subset;
+                    }
+                    j.info["resources"]=resources;
+                    const auto cache=data.value("cache").toMap();
+                    const auto requests=data.value("requests").toMap();
+                    if (cache.contains("reused_tokens")) counters["cached"]=cache["reused_tokens"].toLongLong();
+                    if (requests.contains("completed")) counters["requests"]=requests["completed"].toLongLong();
+                    const auto scheduler=data.value("scheduler").toMap();
+                    counters["busy"]=scheduler.value("decoding").toInt()>0 || scheduler.value("prefilling").toInt()>0;
+                    if (!counters.contains("decode_output_tokens") || !counters.contains("prefill_input_tokens")) counters.clear();
+                }
+            } else if (starting) {
+                const auto models=QJsonDocument::fromJson(body).object()["data"].toArray();
+                for (const auto &v : models)
+                    if (v.toObject()["id"].toString()==j.info["model"].toString()) j.info["state"]="ready";
+            } else counters=Counters::llama(body);
+            j.telemetry->sample(j.info,counters,active==1,watts);
         });
     }
 }

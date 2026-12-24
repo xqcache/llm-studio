@@ -1,4 +1,5 @@
 #include "Studio.h"
+#include "LaunchProfile.h"
 #include "core/History.h"
 #include <QtConcurrent>
 #include <QGuiApplication>
@@ -394,7 +395,9 @@ void Studio::launch(Map draft) {
     }
     if (!engine || draft.value("engine") != engine->id || !save(draft))
         return;
-    if (state == "off")
+    if (state == "off" && engine->background && background.available())
+        background.serve(idOf(current),engine->id,LaunchProfile::context(draft));
+    else if (state == "off")
         execute("launch");
     else
         execute("stop", [this] { execute("launch"); });

@@ -5,7 +5,7 @@
 namespace History {
 using namespace Data;
 bool usage(const QString &engine, Map &hours, qint64 &revision);
-bool count(const QString &engine, const QString &session, const Map &counters, bool managed);
+bool count(const QString &engine, const QString &session, const Map &counters, bool managed, const Map *instancePrior = nullptr);
 void closeForMove();
 bool save(const Map &snapshot);
 bool machine(const QDateTime &at, std::optional<double> watts, QDateTime &previous, bool idle = false);

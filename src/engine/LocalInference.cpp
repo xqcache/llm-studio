@@ -128,6 +128,11 @@ void LocalInference::poll() {
     stopping = false;
     if (probe)
         return;
+    if (!managed && b.localWorker() && backgroundPort && backgroundPort(b.api.port())) {
+        requested = starting = false;
+        if (ready) status("后台服务由共享实例管理");
+        return;
+    }
     const auto unavailable = [this](QString error, int context = 0, bool vision = false) {
         if (starting && (managed || transition.elapsed() < 5000) && transition.elapsed() < 300000) {
             if (backend().tool == "strata" && managed)

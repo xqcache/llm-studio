@@ -6,6 +6,7 @@
 #include "DownloadProgress.h"
 #include "daemon/Protocol.h"
 #include "engine/Registry.h"
+#include "engine/LaunchProfile.h"
 #include "models/Match.h"
 #include <QtNetwork>
 namespace Cli {
@@ -481,7 +482,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
 int catalog(QStringList args) { return executeCatalog(args); }
 
 QString prepareRun(const QString &input, const QString &engine, QStringList options, int &context, bool registered) {
-    if (engine!="llama") fail(4,"No daemon adapter for requested engine");
+    if (!Registry::find(engine) || !Registry::find(engine)->background) fail(4,"No daemon adapter for requested engine");
     const bool offline = options.contains("--offline");
     const bool yes = options.removeAll("--yes");
     const bool pipe = options.removeAll("--non-interactive");
@@ -490,6 +491,7 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
     const auto route = takeRoute(options,false);
     options << "--proxy="+route;
     const bool file = !registered && QFileInfo(input).isFile();
+    if (file && engine=="splash") fail(2,"Splash requires a registered model");
     if (file && !input.endsWith(".gguf",Qt::CaseInsensitive)) fail(2,"Expected a GGUF file");
     if (!registered && !file && (input.endsWith(".gguf",Qt::CaseInsensitive) || QDir::isAbsolutePath(input) || input.startsWith('.')))
         fail(4,"Missing local file");
@@ -526,12 +528,8 @@ QString prepareRun(const QString &input, const QString &engine, QStringList opti
         model = idOf(deploy.model);
         if (context==0 && deploy.context.endsWith('K')) context=deploy.context.chopped(1).toInt()*1024;
     }
-    if (!context) context=4096;
-    auto program = path(Registry::find(engine)->directory()+"/llama-server");
-#ifdef Q_OS_WIN
-    program += ".exe";
-#endif
-    const bool install = !QFileInfo(program).isExecutable() && QStandardPaths::findExecutable("llama-server").isEmpty();
+    if (!context) context=LaunchProfile::context(LaunchProfile::saved(engine,model));
+    const bool install = !LaunchProfile::installed(engine);
     const bool pull = !deploy.model.isEmpty() && !deploy.installed;
     auto plan = (deploy.plan.isEmpty() ? model : deploy.plan)+"\n"+engine+" · context "+QString::number(context)+"\n";
     if (dry) {

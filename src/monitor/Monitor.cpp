@@ -48,12 +48,32 @@ QString Studio::chip() const { return QSysInfo::currentCpuArchitecture(); }
 QString Studio::memory() const { return "—"; }
 #endif
 #endif
+void Studio::focusLog(QString generation) {
+    logGeneration = generation;
+    readLog();
+}
 void Studio::readLog() {
+    auto row = sharedInstance();
+    if (!logGeneration.isEmpty()) {
+        for (const auto &v : background.instances())
+            if (v.toMap().value("generation")==logGeneration) row=v.toMap();
+    }
+    QString file;
+    if (QRegularExpression("^[a-f0-9]{16}$").match(idOf(row)).hasMatch())
+        file = path("run/logs/"+idOf(row)+".log");
 #ifdef Q_OS_WIN
-    QFile f(inference.backend().log());
+    else if (engine) file = inference.backend().log();
 #else
-    QFile f(path(engine->log()));
+    else if (engine) file = path(engine->log());
 #endif
+    if (file!=lastLogPath) {
+        lastLogPath=file;
+        lastLogSize=-1;
+        log.clear();
+        emit logChanged();
+    }
+    if (file.isEmpty()) return;
+    QFile f(file);
     if (!f.open(QIODevice::ReadOnly) || f.size() == lastLogSize)
         return;
     lastLogSize = f.size();
@@ -95,23 +115,17 @@ void Studio::pollSharedMetrics() {
         metrics.clear();
         emit sample();
     }
-    if (generation.isEmpty() || probe || row.value("state")!="ready" || row.value("metricsFormat")!="llamacpp") return;
-    const int port = row.value("port").toInt();
-    if (port<1024 || port>65535) return;
-    QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/metrics").arg(port)));
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-    request.setTransferTimeout(2000);
-    auto *reply = local.get(request);
-    probe = reply;
-    connect(reply,&QNetworkReply::finished,this,[this,reply,generation] {
-        reply->deleteLater();
-        if (probe!=reply) return;
-        probe.clear();
-        const auto active = sharedInstance();
-        if (active.value("generation")!=generation || active.value("state")!="ready") return;
-        metrics["context"] = active.value("context");
-        llamaMetrics(reply->error() ? QByteArray{} : reply->readAll());
-    });
+    if (generation.isEmpty() || row.value("state")!="ready") return;
+    metrics["context"] = row.value("context");
+#ifndef Q_OS_WIN
+    if (row.value("metricsFormat")=="status") {
+        auto status=row.value("resources").toMap();
+        status["metrics"]=row.value("counters");
+        updateMetrics(status);
+        return;
+    }
+#endif
+    applyCounters(row.value("counters").toMap());
 }
 void Studio::report(QString next, QString reason) {
     state = next;
@@ -134,7 +148,7 @@ void Studio::poll() {
         report("off", "未找到推理工具");
         return;
     }
-    if (engine->id == "splash") refreshUsage();
+    if (engine->id == "splash" && sharedInstance().isEmpty()) refreshUsage();
     else readCounters();
     readLog();
     const auto record = read(engine->record());
@@ -254,6 +268,7 @@ void Studio::updateMetrics(Map d) {
     if (points.size() > 2401)
         points.removeFirst();
     metrics = {{"speed", speed},
+               {"context", metrics.value("context")},
                {"decoding", scheduler.value("decoding").toInt() > 0},
                {"prefilling", scheduler.value("prefilling").toInt() > 0},
                {"average", Usage::average(m, false)},
@@ -387,7 +402,9 @@ void Studio::readCounters() {
 }
 
 void Studio::llamaMetrics(const QByteArray &body) {
-    auto c = Counters::llama(body);
+    applyCounters(Counters::llama(body));
+}
+void Studio::applyCounters(Map c) {
     if (c.isEmpty()) {
         metrics.clear();
         emit sample();

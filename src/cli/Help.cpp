@@ -147,8 +147,8 @@ QString render(const QString &topic) {
     }
     if (run || topic=="serve") {
         option("    --engine ID","Choose an engine (default: llama)","指定推理工具，默认 llama");
-        option("    --ctx SIZE","Set context length, e.g. 4096 or 4K","设置上下文长度，例如 4096 或 4K");
-        option("    --port PORT","Bind to a local port (default: automatic)","指定本机端口，默认自动分配");
+        option("    --ctx SIZE","Override saved context, e.g. 4096 or 4K","本次覆盖已保存的上下文，例如 4096 或 4K");
+        option("    --port PORT","Use this port instead of the saved or automatic port","本次使用指定端口，默认读取已保存的端口或自动分配");
     }
     if (run) {
         option("    --prompt TEXT","Send a single prompt","发送一次提问");

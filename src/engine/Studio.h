@@ -64,6 +64,7 @@ class Studio : public QObject {
     QString chip() const;
     QString memory() const;
     QObject *chat();
+    Q_INVOKABLE void focusLog(QString generation);
     QObject *services() { return &background; }
     Q_PROPERTY(QObject *documents READ documents CONSTANT)
     QObject *documents();
@@ -120,6 +121,7 @@ class Studio : public QObject {
     QFutureWatcher<QString> moveWatcher;
     void refresh();
     void poll();
+    QString logGeneration, lastLogPath;
     void readLog();
     void cacheCommand(QString token);
     QVariantMap cacheFiles;
@@ -161,6 +163,7 @@ class Studio : public QObject {
     void syncChat();
 #endif
     void readCounters();
+    void applyCounters(QVariantMap counters);
     void llamaMetrics(const QByteArray &body);
     QString metricGeneration;
     void pollSharedMetrics();

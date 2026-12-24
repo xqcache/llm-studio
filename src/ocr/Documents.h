@@ -28,7 +28,7 @@ class Documents : public QObject {
     Q_PROPERTY(QVariantMap options MEMBER options NOTIFY preferences)
     Q_PROPERTY(double progress READ progress NOTIFY changed)
   public:
-    explicit Documents(ChatSession *session);
+    explicit Documents(ChatSession *session, ChatSession *shared = nullptr);
     QVariantList pages() const;
     int index() const { return current; }
     QString text() const { return current < 0 ? QString() : items[current].text; }
@@ -59,7 +59,7 @@ class Documents : public QObject {
     void conflict(QString message);
 
   private:
-    ChatSession *chat;
+    ChatSession *desktop, *background, *chat;
     QList<ScanPage> items;
     QList<int> queue;
     int current = -1, active = -1, total = 0, serial = 0;

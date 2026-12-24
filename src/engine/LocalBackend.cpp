@@ -236,7 +236,7 @@ bool LocalBackend::saveProfile(int tokens, const QVariantMap &draft) const {
     auto item = config.value(id).toObject();
     item["context"] = tokens;
     item["vision"] = draft.value("vision").toBool();
-    if (alias != model)
+    if (alias != model || (tool=="llama" && localWorker()))
         item["modelId"] = alias;
     for (const auto &key : fields(tool)) {
         const auto option = draft.value(key).toString();

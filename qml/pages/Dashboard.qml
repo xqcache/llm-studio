@@ -227,7 +227,7 @@ Flickable {
                     spacing: win.compact ? 7 : 11
                     RowLayout {
                         PanelTitle {
-                            text: win.activeInstance ? "桌面启动参数" : "常用参数"
+                            text: "常用参数"
                             Layout.fillWidth: true
                         }
                         Btn {

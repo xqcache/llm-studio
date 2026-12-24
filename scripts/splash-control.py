@@ -190,16 +190,17 @@ def config(name):
     return json.loads((CONFIG / (name + ".json")).read_text())
 
 
-def command():
-    settings = config("settings")
-    model = next((m for m in config("models")["models"] if m["id"] == settings["active"]), None)
+def command(worker=None):
+    settings = config("settings") if worker is None else worker["settings"]
+    active = settings["active"]
+    model = next((m for m in config("models")["models"] if m["id"] == active), None)
     if not model:
         raise Error("No model selected")
     key = model["id"]
     if not key or not all(c.isalnum() or c in "-_" for c in key):
         raise Error("Invalid model identifier")
-    options = config("profiles/" + key)
-    endpoint(model["alias"], options["port"], key)
+    options = config("profiles/" + key) if worker is None else worker["profile"]
+    endpoint(model.get("alias") or key, options["port"], key)
     models = (BASE / "models").resolve()
 
     def file(rel):
@@ -565,7 +566,15 @@ if __name__ == "__main__":
         sys.exit("Splash service requires macOS")
     try:
         action = sys.argv[1]
-        if action == "cache-info":
+        if action == "worker":
+            # Keep the child attached to modelisled, without a second
+            # supervisor or a global PID file shared by different contexts.
+            args = command(json.loads(sys.argv[2]))
+            env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+            if "--offline" in args:
+                env.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
+            os.execve(args[0], args, env)
+        elif action == "cache-info":
             print(json.dumps(cache_files()))
         elif action == "cache-clear":
             print(json.dumps(cache_files(sys.argv[2])))

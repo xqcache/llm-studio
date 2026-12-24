@@ -148,6 +148,73 @@ class StudioUi : public QObject {
         QVERIFY(w->property("off").toBool());
     }
 
+#ifdef STUDIO_TEST_WORKER
+    void desktopLaunchAndReconnect() {
+        const auto original = settings();
+        const auto server = path("engines/llama.cpp/llama-server");
+        const auto weight = path("models/fixture.gguf");
+        auto restore = qScopeGuard([&] {
+            Ipc::call({{"op","shutdown"}});
+            write("config/settings.json",original);
+            QFile::remove(path("config/models.json"));
+            QFile::remove(path("config/profiles/llama/example.json"));
+            QFile::remove(server);
+            QFile::remove(weight);
+        });
+        QVERIFY(QDir().mkpath(QFileInfo(server).absolutePath()));
+        QVERIFY(QFile::copy(QString::fromUtf8(STUDIO_TEST_WORKER),server));
+        QFile file(weight);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("test")==4);
+        file.close();
+        const Map part{{"role","weight"},{"path","fixture.gguf"},{"size",4}};
+        const Map item{{"id","example"},{"alias","demo"},{"repo","example/demo"},{"family","Example"},{"files",List{part}}};
+        QVERIFY(write("config/models.json",{{"models",List{item}}}));
+        auto demo=original;
+        demo["active"]="example";
+        demo["defaultEngine"]="llama";
+        QVERIFY(write("config/settings.json",demo));
+        QTcpServer port;
+        port.setProxy(QNetworkProxy::NoProxy);
+        QVERIFY(port.listen(QHostAddress::LocalHost,0));
+        const auto endpoint=port.serverPort();
+        port.close();
+        QVERIFY(QDir().mkpath(path("config/profiles/llama")));
+        QVERIFY(write("config/profiles/llama/example.json",{{"port",endpoint},{"maxContext","8K"}}));
+        QString generation;
+        {
+            TestWindow view;
+            auto *w=view.window();
+            QVERIFY(w && QTest::qWaitForWindowExposed(w));
+            auto *start=findVisual(w->contentItem(),"power");
+            QTRY_VERIFY(start && start->isEnabled() && start->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(start,"clicked"));
+            auto *service=qobject_cast<DaemonSession *>(view.studio.services());
+            QTRY_VERIFY_WITH_TIMEOUT(!service->selection().isEmpty(),12000);
+            generation=service->selection();
+            const auto row=service->instances().first().toMap();
+            QCOMPARE(row["port"].toInt(),int(endpoint));
+            QCOMPARE(row["context"].toInt(),8192);
+            QVERIFY(!start->isVisible());
+            QTRY_COMPARE(view.studio.property("metrics").toMap().value("outputTokens").toInt(),24);
+            QTRY_VERIFY(view.studio.property("log").toString().contains("Health probe"));
+            QVERIFY(service->send("hello",QUrl()));
+            QTRY_COMPARE(service->property("answer").toString(),QStringLiteral("hello"));
+        }
+        // A new window must reconnect without starting a second process.
+        TestWindow again;
+        auto *w=again.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        auto *service=qobject_cast<DaemonSession *>(again.studio.services());
+        QTRY_COMPARE(service->selection(),generation);
+        QCOMPARE(service->instances().size(),1);
+        auto *stop=findVisual(w->contentItem(),"stopInstance");
+        QVERIFY(stop && stop->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(stop,"clicked"));
+        QTRY_VERIFY(findVisual(w->contentItem(),"confirmAccept"));
+        QVERIFY(QMetaObject::invokeMethod(findVisual(w->contentItem(),"confirmAccept"),"clicked"));
+        QTRY_VERIFY_WITH_TIMEOUT(service->instances().isEmpty() && service->selection().isEmpty(),10000);
+    }
+#endif
     void concurrentToolDownloads() {
         QVERIFY(QDir().mkpath(path("cache/downloads")));
         QTcpServer server;

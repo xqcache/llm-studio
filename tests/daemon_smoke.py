@@ -171,7 +171,12 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         assert call("run", str(weights), "hello")["answer"] == "hello"
         assert call("run", str(weights), stdin="input")["answer"] == "input"
         assert call("chat", "list")["items"] == []
-        assert not (root / "data/studio.db").exists()
+        # The daemon now persists energy and counters here, even without a chat archive.
+        import sqlite3
+        with sqlite3.connect((root / "data/studio.db").as_uri()+"?mode=ro", uri=True) as db:
+            assert db.execute("SELECT COUNT(*) FROM chat_sessions").fetchone()[0] == 0
+            assert db.execute("SELECT COUNT(*) FROM chat_messages").fetchone()[0] == 0
+        db.close()
         if os.name != "nt":
             import pty
 
@@ -198,7 +203,6 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
                 assert all(m["content"] == row["title"] for m in turns)
             # Hold a deletion open until a second reply has streamed. Its pending
             # archive write must not recreate the deleted session after commit.
-            import sqlite3
             import select
             master, slave = pty.openpty()
             proc = subprocess.Popen([str(exe), "run", str(weights), "--offline"],

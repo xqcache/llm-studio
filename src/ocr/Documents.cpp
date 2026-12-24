@@ -16,7 +16,7 @@ QObject *Studio::documents() {
         return nullptr;
     if (auto *d = s->findChild<Documents *>())
         return d;
-    return new Documents(s);
+    return new Documents(s,&background);
 }
 
 namespace {
@@ -108,16 +108,20 @@ QImage ScanPage::render(int dpi, QString *layer) const {
     return gray ? image.convertToFormat(QImage::Format_Grayscale8) : image;
 }
 
-Documents::Documents(ChatSession *session) : QObject(session), chat(session) {
+Documents::Documents(ChatSession *session, ChatSession *shared)
+    : QObject(session), desktop(session), background(shared), chat(session) {
     options = {{"mode", 0},    {"quality", 1},     {"tables", true},
                {"math", true}, {"language", true}, {"paragraphs", true}};
     auto saved =
         QSettings(QSettings::IniFormat, QSettings::UserScope, "Local", "LLM Studio").value("workbench").toMap();
     options.insert(saved);
-    connect(chat, &ChatSession::responseChanged, this, [this] {
-        if (busy() && !chat->generating() && !reply)
-            QTimer::singleShot(0, this, &Documents::next);
-    });
+    for (auto *source : {desktop,background}) {
+        if (!source) continue;
+        connect(source, &ChatSession::responseChanged, this, [this,source] {
+            if (chat==source && busy() && !chat->generating() && !reply)
+                QTimer::singleShot(0, this, &Documents::next);
+        });
+    }
 }
 void Documents::prefer(QString key, QVariant value) {
     options[key] = value;
@@ -336,6 +340,7 @@ void Documents::copy() {
 void Documents::start(QString scope, QString range) {
     if (busy() || current < 0)
         return;
+    chat = background && background->ready ? background : desktop;
     if (!chat->ready || !chat->images) {
         if (!options.value("layer").toBool())
             return notify("请先启动支持图片输入的模型");
@@ -461,6 +466,7 @@ void Documents::next() {
         QString layer;
         QByteArray jpeg;
         QUrl thumb;
+        bool valid = true;
     };
     preparing = true;
     notify(QString("准备页面 %1 / %2").arg(total - queue.size() + 1).arg(total));
@@ -473,9 +479,13 @@ void Documents::next() {
         if (paused || chat->generating() || chat->chatModel != model || chat->chatRequest.url() != endpoint)
             return next();
         auto data = task->result();
+        if (!data.valid) {
+            paused=true;
+            return notify("后台实例已变化，文档未发送");
+        }
         submit(i, data.layer, data.jpeg, data.thumb);
     });
-    task->setFuture(QtConcurrent::run([p = items[i], resolution = dpi(), extract = job.value("layer").toBool()] {
+    task->setFuture(QtConcurrent::run([p = items[i], resolution = dpi(), extract = job.value("layer").toBool(), check = chat->documentCheck()] {
         Prepared data;
         auto image = p.render(resolution, extract ? &data.layer : nullptr);
         if (!image.isNull()) {
@@ -484,6 +494,7 @@ void Documents::next() {
             if (data.layer.isEmpty() || data.layer.contains(QChar::ReplacementCharacter))
                 data.jpeg = encode(image, "JPEG");
         }
+        if (check && !data.jpeg.isEmpty()) data.valid=check();
         return data;
     }));
 }

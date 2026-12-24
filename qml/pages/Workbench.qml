@@ -70,7 +70,7 @@ ColumnLayout {
             color: win.colors.muted
             horizontalAlignment: Text.AlignRight
             font.pixelSize: 12
-            text: win.painting ? win.pictures.status : !bench.scanning ? (docs.busy ? docs.status : "") : !studio.chat.images ?
+            text: win.painting ? win.pictures.status : !bench.scanning ? (docs.busy ? docs.status : "") : !(studio.services.selection ? studio.services.images : studio.chat.images) ?
                   "图片识别需要启动视觉模型" : "使用当前视觉模型 · 退出后清除临时任务"
         }
         Btn {

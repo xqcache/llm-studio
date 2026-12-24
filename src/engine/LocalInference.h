@@ -22,5 +22,6 @@ class LocalInference : public ChatSession {
     QTimer timer;
     QElapsedTimer transition;
     int selected = 0;
+    std::function<bool(int)> backgroundPort;
     bool managed = false, starting = false, stopping = false, requested = false;
 };

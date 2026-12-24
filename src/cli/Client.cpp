@@ -3,6 +3,7 @@
 #include "ModelNames.h"
 #include "core/History.h"
 #include "daemon/Start.h"
+#include "engine/LaunchProfile.h"
 #include <QtNetwork>
 #include <csignal>
 
@@ -108,14 +109,20 @@ void chat(const Map &info, QString prompt, bool temporary) {
             if (prompt=="/clear") { messages = {}; session.clear(); continue; }
             if (prompt.trimmed().isEmpty()) continue;
         }
-        checked(Ipc::call({{"op","touch"},{"id",id}}));
+        checked(Ipc::call({{"op","touch"},{"id",id},{"generation",info.value("generation")}}));
         messages.append(QJsonObject{{"role","user"},{"content",prompt}});
         QNetworkRequest req(QUrl("http://127.0.0.1:"+info.value("port").toString()+"/v1/chat/completions"));
         req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+        LaunchProfile::authorize(req,info);
         req.setTransferTimeout(120000);
-        auto *r = net.post(req,QJsonDocument(QJsonObject{{"model",info.value("model").toString()},
-            {"messages",messages},{"stream",true}}).toJson(QJsonDocument::Compact));
+        QJsonObject body{{"model",info.value("model").toString()},{"messages",messages},{"stream",true}};
+        bool ok=false;
+        const auto temperature=info.value("temperature").toDouble(&ok);
+        if (ok) body["temperature"]=temperature;
+        const int limit=qMin(info.value("replyLimit").toInt(),info.value("context").toInt());
+        if (limit>0) body["max_tokens"]=limit;
+        auto *r = net.post(req,QJsonDocument(body).toJson(QJsonDocument::Compact));
         QEventLoop loop;
         QString answer;
         bool complete = false;
@@ -195,7 +202,7 @@ int service(QStringList args) {
         if (verb=="status") { control(verb); return 0; }
         auto current = status();
         if (current.value("code").toInt()!=4) checked(current);
-        table(current["instances"].toList(),{"id","model","engine","port","context","state"});
+        table(current["instances"].toList(),{"id","model","engine","port","context","state","outputTokens","tokensPerSecond","energyWh"});
         return 0;
     }
     if (verb=="logs" && args.size()==1 && QRegularExpression("^[a-f0-9]{16}$").match(args[0]).hasMatch()) {
@@ -260,9 +267,10 @@ int service(QStringList args) {
         registered = !selected.isEmpty();
         if (registered) model = idOf(selected);
     }
+    if (registered && autoContext) tokens=LaunchProfile::context(LaunchProfile::saved(engine,model));
     if (run) {
         if (!terminal() && !flags.contains("--yes")) flags << "--non-interactive";
-        int context = autoContext ? 0 : int(tokens);
+        int context = autoContext && !registered ? 0 : int(tokens);
         model = prepareRun(model,engine,flags,context,registered);
         if (flags.contains("--dry-run")) return 0;
         tokens = context;
@@ -294,6 +302,7 @@ int service(QStringList args) {
             QThread::msleep(500);
             auto state = instance(id);
             if (state.isEmpty() || state["state"]=="stopping") return 0;
+            if (state["state"]=="unauthorized") fail(1,"Worker authentication failed");
             if (state["state"]=="failed") fail(1,"Engine exited. See modelisle logs "+id);
         }
         stop(id);

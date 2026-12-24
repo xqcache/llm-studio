@@ -183,7 +183,7 @@ ColumnLayout {
                         if (event.matches(StandardKey.Paste))
                             event.accepted = inference.images && inference.pasteImage()
                     }
-                    placeholderText: !studio.services.selection && studio.current.family === "Xiaomi-OCR-0" ? "粘贴或添加图片后直接发送可识别为 Markdown，也可输入提取要求" : inference.images ? "输入消息或粘贴图片" : "输入消息"
+                    placeholderText: !win.showServiceChat && studio.current.family === "Xiaomi-OCR-0" ? "粘贴或添加图片后直接发送可识别为 Markdown，也可输入提取要求" : inference.images ? "输入消息或粘贴图片" : "输入消息"
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                 }

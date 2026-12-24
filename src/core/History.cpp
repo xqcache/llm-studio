@@ -297,7 +297,7 @@ bool usage(const QString &engine, Map &hours, qint64 &revision) {
         revision=next;
     },false);
 }
-bool count(const QString &engine, const QString &session, const Map &c, bool managed) {
+bool count(const QString &engine, const QString &session, const Map &c, bool managed, const Map *instancePrior) {
     if (c.isEmpty() || session.isEmpty() || !migrate(engine,true)) return false;
     return run([&](DB db){
         auto q=sql(db,"SELECT session,cursor,revision FROM usage_state WHERE engine=?", {engine});
@@ -305,7 +305,10 @@ bool count(const QString &engine, const QString &session, const Map &c, bool man
         auto prior=first?(managed?Map{}:c):decode(q.value(1));
         auto revision = q.isValid() ? q.value(2).toLongLong()+1 : 1;
         q.finish();
-        if (!first && prior==c) return;
+        // Concurrent workers own separate cursors. Never replace the legacy
+        // service/log collector's cursor when incrementing the common totals.
+        if (instancePrior) prior=*instancePrior;
+        if ((instancePrior || !first) && prior==c) return;
         List values{engine,QDateTime::currentDateTime().toString("yyyy-MM-dd'T'HH")};
         for (const auto *key : {"prefill_input_tokens","decode_output_tokens","cached","requests"}) {
             auto n=c.value(key).toLongLong(), old=prior.value(key).toLongLong();
@@ -314,6 +317,11 @@ bool count(const QString &engine, const QString &session, const Map &c, bool man
         values << revision;
         sql(db,"INSERT INTO token_usage VALUES(?,?,?,?,?,?,?) ON CONFLICT(engine,hour) DO UPDATE SET "
                "input=input+excluded.input,output=output+excluded.output,cached=cached+excluded.cached,requests=requests+excluded.requests,revision=excluded.revision",values);
+        if (instancePrior) {
+            sql(db,"INSERT INTO usage_state VALUES(?,?,?,1) ON CONFLICT(engine) DO UPDATE SET revision=revision+1",
+                {engine,QStringLiteral(""),QStringLiteral("{}")});
+            return;
+        }
         sql(db,"INSERT INTO usage_state VALUES(?,?,?,1) ON CONFLICT(engine) DO UPDATE SET "
                "session=excluded.session,cursor=excluded.cursor,revision=revision+1",{engine,session,json(c)});
     });

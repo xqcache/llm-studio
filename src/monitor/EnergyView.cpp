@@ -7,7 +7,8 @@ using namespace Data;
 void Studio::refreshEnergy(const Map &record) {
     const auto now = QDateTime::currentMSecsSinceEpoch();
     const auto today = QDate::currentDate();
-    const auto session = Energy::sessionId(engine->id, record);
+    const auto shared = sharedInstance();
+    const auto session = shared.isEmpty() ? Energy::sessionId(engine->id,record) : shared.value("sessionId").toString();
     const auto key = idOf(current);
     auto &index = energyIndex;
     bool changed = energyEngine != engine->id;
@@ -37,7 +38,7 @@ void Studio::refreshEnergy(const Map &record) {
     const double baseline = currentSession.value("systemBaselineW").toDouble();
     if (watts) {
         live["systemW"] = *watts;
-        if (fresh && baseline > 0) {
+        if (shared.isEmpty() && fresh && baseline > 0) {
             live["systemBaselineW"] = baseline;
             live["watts"] = qMax(0.,*watts-baseline);
         }
@@ -52,7 +53,7 @@ void Studio::refreshEnergy(const Map &record) {
     }
 #endif
     List machineUpdates;
-    const bool stored = History::machine(at,watts,previousMachine,!images.generating() && session.isEmpty() && !changing && state=="off");
+    const bool stored = History::machine(at,watts,previousMachine,!images.generating() && background.instances().isEmpty() && session.isEmpty() && !changing && state=="off");
     const bool loaded = History::changes("machine",machineRevision,machineUpdates);
     for (const auto &v : std::as_const(machineUpdates)) {
         const auto item = v.toMap();
@@ -65,7 +66,7 @@ void Studio::refreshEnergy(const Map &record) {
     }
     QString notice = stored && loaded ? QString() : QStringLiteral("无法保存或读取整机电量，请检查数据目录");
 #ifdef Q_OS_MACOS
-    if (!session.isEmpty() && !fresh && (now - lastMeterStart > 30000 || lastMeterSession != session) &&
+    if (shared.isEmpty() && !session.isEmpty() && !fresh && (now - lastMeterStart > 30000 || lastMeterSession != session) &&
         !qEnvironmentVariableIsSet("LLM_STUDIO_SHOTS")) {
         lastMeterStart = now;
         lastMeterSession = session;
@@ -73,7 +74,7 @@ void Studio::refreshEnergy(const Map &record) {
         if (QFileInfo(binary).isExecutable() && !QProcess::startDetached(binary, {engine->id, session}, home()))
             notice = QStringLiteral("推理能耗采集器启动失败，请检查应用权限");
     }
-    if (!session.isEmpty() && !fresh &&
+    if (shared.isEmpty() && !session.isEmpty() && !fresh &&
         !QFileInfo(QCoreApplication::applicationDirPath()+"/llm-energy").isExecutable()) {
         notice = QStringLiteral("应用缺少推理能耗采集器，请使用完整的 ModelIsle.app");
     }

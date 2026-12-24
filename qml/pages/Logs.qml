@@ -9,6 +9,13 @@ Card {
         anchors.margins: 20
         spacing: 15
         RowLayout {
+            ChoiceBox {
+                visible: studio.services.instances.length > 0
+                Layout.preferredWidth: 185
+                model: ["当前模型"].concat(studio.services.instances.map(m => m.engine + " · :" + m.port))
+                currentIndex: 1 + studio.services.instances.findIndex(m => m.generation === win.logToken)
+                onActivated: index => win.logToken = index ? studio.services.instances[index - 1].generation : ""
+            }
             Field {
                 id: query
                 placeholderText: "搜索运行日志"

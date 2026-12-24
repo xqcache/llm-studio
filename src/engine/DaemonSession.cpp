@@ -1,4 +1,5 @@
 #include "DaemonSession.h"
+#include "LaunchProfile.h"
 #include "daemon/Start.h"
 #include "core/History.h"
 #include <QtConcurrent>
@@ -15,6 +16,68 @@ DaemonSession::~DaemonSession() { cancel(); }
 bool DaemonSession::available() const {
     return QFileInfo(Ipc::daemonPath()).isExecutable();
 }
+namespace {
+#ifdef Q_OS_MACOS
+QString loginPath() {
+    return QDir::homePath()+"/Library/LaunchAgents/app.modelisle.daemon.plist";
+}
+#elif defined(Q_OS_WIN)
+const auto runKey=QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+#endif
+}
+bool DaemonSession::loginEnabled() const {
+#ifdef Q_OS_MACOS
+    return QFileInfo(loginPath()).isFile();
+#elif defined(Q_OS_WIN)
+    return QSettings(runKey,QSettings::NativeFormat).contains("ModelIsleDaemon");
+#else
+    return false;
+#endif
+}
+void DaemonSession::setLoginEnabled(bool enable) {
+    if (enable==loginEnabled()) return;
+    bool ok=false;
+    if (enable && !available()) return emit notice("未找到后台程序");
+#ifdef Q_OS_MACOS
+    const auto file=loginPath();
+    if (!enable) ok=QFile::remove(file);
+    else if (QDir().mkpath(QFileInfo(file).absolutePath())) {
+        QSaveFile out(file);
+        if (out.open(QIODevice::WriteOnly)) {
+            QXmlStreamWriter xml(&out);
+            xml.writeStartDocument();
+            xml.writeStartElement("plist");
+            xml.writeAttribute("version","1.0");
+            xml.writeStartElement("dict");
+            xml.writeTextElement("key","Label");
+            xml.writeTextElement("string","app.modelisle.daemon");
+            xml.writeTextElement("key","ProgramArguments");
+            xml.writeStartElement("array");
+            xml.writeTextElement("string",Ipc::daemonPath());
+            xml.writeEndElement();
+            xml.writeTextElement("key","RunAtLoad");
+            xml.writeEmptyElement("true");
+            if (homeOverridden()) {
+                xml.writeTextElement("key","EnvironmentVariables");
+                xml.writeStartElement("dict");
+                xml.writeTextElement("key","MODELISLE_HOME");
+                xml.writeTextElement("string",home());
+                xml.writeEndElement();
+            }
+            xml.writeEndDocument();
+            ok=!xml.hasError() && out.commit();
+        }
+    }
+#elif defined(Q_OS_WIN)
+    QSettings run(runKey,QSettings::NativeFormat);
+    if (enable) run.setValue("ModelIsleDaemon","\""+QDir::toNativeSeparators(Ipc::daemonPath())+"\"");
+    else run.remove("ModelIsleDaemon");
+    run.sync();
+    ok=run.status()==QSettings::NoError;
+#endif
+    if (!ok) emit notice("无法更改登录启动设置，请检查系统权限");
+    emit loginChanged();
+}
 void DaemonSession::refresh() {
     if (checking || pendingAction) return;
     checking = true;
@@ -22,10 +85,17 @@ void DaemonSession::refresh() {
     connect(watch,&QFutureWatcher<Map>::finished,this,[this,watch] {
         checking = false;
         watch->deleteLater();
-        if (!pendingAction) apply(watch->result());
+        if (!pendingAction) {
+            const auto result=watch->result();
+            if (!result.contains("error") || result.value("code").toInt()==4) apply(result);
+            else if (error!=result.value("error").toString()) {
+                error=result.value("error").toString();
+                emit servicesChanged();
+            }
+        }
     });
     const auto id = idOf(selected), gen = selection();
-    const bool keep = generating() && !id.isEmpty();
+    const bool keep = (generating() || pageActive) && !id.isEmpty();
     watch->setFuture(QtConcurrent::run([keep,id,gen] {
         if (keep) Ipc::call({{"op","touch"},{"id",id},{"generation",gen}});
         return Ipc::call({{"op","observe"}});
@@ -50,8 +120,11 @@ void DaemonSession::apply(const Map &report) {
     if (!live && ready) {
         cancel();
         ready = false;
+        images = false;
+        selected.clear();
         detail = "后台实例已断开，请重新选择服务";
         emit changed();
+        emit servicesChanged();
     }
     if (!generating() && !archiveModel.isEmpty()) {
         const auto recent = History::chats(archiveEngine,archiveModel);
@@ -98,7 +171,7 @@ void DaemonSession::stopInstance(QString generation) {
     emit notice("实例已变化，请刷新后重试");
 }
 bool DaemonSession::select(QString generation) {
-    if (generating()) return false;
+    if (generating() || pageActive) return false;
     if (generation.isEmpty()) {
         selected.clear();
         ready = false;
@@ -111,23 +184,33 @@ bool DaemonSession::select(QString generation) {
         if (m["generation"]!=generation || m["state"]!="ready") continue;
         const int endpoint = m["port"].toInt();
         if (endpoint<1024 || endpoint>65535) continue;
-        if (selection()!=generation) newChat();
+        if (selection()!=generation) {
+            newChat();
+            visionRejected = visionVerified = false;
+        }
         selected = m;
         chatModel = m["model"].toString();
         setArchive(m["engine"].toString(),Ipc::archiveKey(m));
         chatRequest = QNetworkRequest(QUrl(QString("http://127.0.0.1:%1/v1/chat/completions").arg(endpoint)));
         chatRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
         chatRequest.setTransferTimeout(120000);
-        chatParameters = {{"temperature","auto"},{"replyLimit",qMin(4096,m["context"].toInt())}};
-        images = false;
+        LaunchProfile::authorize(chatRequest,m);
+        chatParameters = {{"temperature",m.value("temperature","auto")},{"ocr",m.value("ocr",false)},
+                          {"replyLimit",qMin(m.value("replyLimit",4096).toInt(),m["context"].toInt())}};
+        images = m.value("vision").toBool() && !visionRejected;
         ready = true;
         detail = "后台实例 · "+chatModel;
-        capability = QString("端口 %1 · 上下文 %2 · 文本对话").arg(endpoint).arg(m["context"].toInt());
+        capability = QString("端口 %1 · 上下文 %2 · %3").arg(endpoint).arg(m["context"].toInt()).arg(images?"支持图片":"文本对话");
         emit changed();
         emit servicesChanged();
         return true;
     }
     return false;
+}
+std::function<bool()> DaemonSession::documentCheck() const {
+    return [id=idOf(selected),gen=selection()] {
+        return !gen.isEmpty() && !Ipc::call({{"op","touch"},{"id",id},{"generation",gen}}).contains("error");
+    };
 }
 // Verify ownership on the IPC channel immediately before posting any prompt.
 void DaemonSession::postChat(QNetworkRequest request, QByteArray body) {

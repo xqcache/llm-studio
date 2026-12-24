@@ -90,6 +90,14 @@ ColumnLayout {
                 }
             }
             Option {
+                visible: studio.services.available
+                label: "登录时启动后台服务（不加载模型）"
+                toggle: true
+                value: studio.services.loginEnabled
+                Layout.fillWidth: true
+                onEdited: v => studio.services.setLoginEnabled(v)
+            }
+            Option {
                 label: "减少动态效果"
                 toggle: true
                 value: prefsPage.reduced

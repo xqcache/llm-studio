@@ -1,4 +1,5 @@
 #include "Studio.h"
+#include "LaunchProfile.h"
 #include "monitor/Counters.h"
 #include <QNetworkReply>
 #include <qt_windows.h>
@@ -53,6 +54,13 @@ class VideoMemory {
 Studio::Studio(Library *lib) : library(lib) {
     local.setProxy(QNetworkProxy::NoProxy);
     viewSettings = read("config/interface.json");
+    inference.backgroundPort = [this](int port) {
+        for (const auto &entry : background.instances()) {
+            const auto row=entry.toMap();
+            if (row.value("port").toInt()==port && row.value("state")!="failed") return true;
+        }
+        return false;
+    };
 
     connect(lib, &Library::changed, this, [this] {
         if (inference.canSelect())
@@ -241,7 +249,7 @@ bool Studio::saveProfile(Map draft, bool launching) {
         if (const auto problem = candidate.launchProblem(); !problem.isEmpty())
             return reject(problem);
     }
-    if (draft == profileOf(backend))
+    if (draft == profileOf(backend) && !(launching && backend.localWorker() && background.available() && engine && engine->background))
         return true;
     if (!backend.saveProfile(qRound(ctx * 1024), draft))
         return reject("无法保存启动配置，请检查 config/windows-inference.json 和目录写入权限。");
@@ -270,8 +278,18 @@ bool Studio::saveProfile(Map draft, bool launching) {
 }
 
 void Studio::launch(Map draft) {
-    if (!saveProfile(std::move(draft), true))
+    if (!saveProfile(draft, true))
         return;
+    const auto &backend = inference.backend();
+    if (state=="off" && !inference.managed && !inference.ready && engine && engine->background &&
+        backend.localWorker() && background.available() && QFileInfo(backend.modelDir)==QFileInfo(path("models")) &&
+        QFileInfo(backend.root)==QFileInfo(path(engine->directory()))) {
+        for (const auto &entry : read("config/models.json").value("models").toList()) {
+            if (idOf(entry.toMap())!=idOf(backend.entry)) continue;
+            background.serve(idOf(backend.entry),engine->id,LaunchProfile::context(draft));
+            return;
+        }
+    }
     if (inference.managed) {
         restart = true;
         if (!inference.stop()) {
@@ -375,7 +393,7 @@ void Studio::poll() {
     readCounters();
     auto record = inference.managed ? read("run/studio-windows/" + engine->id + ".json") : Map{};
     refreshEnergy(record);
-    if (inference.ready && !probe)
+    if (inference.ready && !probe && (!inference.backgroundPort || !inference.backgroundPort(inference.backend().api.port())))
         collectLocalMetrics();
     else if (state=="off") pollSharedMetrics();
 }

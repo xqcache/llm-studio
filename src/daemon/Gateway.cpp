@@ -1,4 +1,5 @@
 #include "Gateway.h"
+#include "engine/LaunchProfile.h"
 using namespace Data;
 namespace {
 constexpr int headersLimit = 16384, bodyLimit = 2*1024*1024;
@@ -113,6 +114,7 @@ void Gateway::route(QTcpSocket *s, const QByteArray &body) {
     const auto id = idOf(selected);
     auto touch = [this,id]{instances.command({{"op","touch"},{"id",id}});};
     touch();
+    if (selected.value("protected").toBool()) return reject(s,403,"Use authenticated instance endpoint");
     input["model"] = selected["model"].toString();
     const auto url = "http://127.0.0.1:"+selected["port"].toString()+"/v1/chat/completions";
     QNetworkRequest request{QUrl(url)};

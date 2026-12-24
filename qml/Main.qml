@@ -65,6 +65,28 @@ ApplicationWindow {
     readonly property var imageInventory: imageMode ? pictures.inventory : []
     property bool painting: false
     property bool showServiceChat: false
+    property string logToken: ""
+    onLogTokenChanged: studio.focusLog(logToken)
+    readonly property string defaultChat: activeInstance?.state === "ready" ? activeInstance.generation : ""
+    function followModel() {
+        if (showServiceChat || studio.services.generating || studio.chat.generating || studio.documents.busy) return
+        if (studio.services.selection !== defaultChat)
+            studio.services.select(defaultChat)
+    }
+    onDefaultChatChanged: Qt.callLater(followModel)
+    onShowServiceChatChanged: Qt.callLater(followModel)
+    Connections {
+        target: studio.services
+        function onResponseChanged() { if (!studio.services.generating) Qt.callLater(win.followModel) }
+        function onServicesChanged() {
+            if (win.logToken && !studio.services.instances.some(m => m.generation === win.logToken))
+                win.logToken = ""
+        }
+    }
+    Connections {
+        target: studio.documents
+        function onChanged() { if (!studio.documents.busy) Qt.callLater(win.followModel) }
+    }
     property var imageDraft: ({})
     property string imageToolToInstall: ""
     readonly property bool imageSection: [0,3,4,7].includes(page)
@@ -147,6 +169,8 @@ ApplicationWindow {
     onPageChanged: {
         if (page !== 3) showDrafts = false
         if (page !== 9) showServiceChat = false
+        if (page !== 2) logToken = ""
+        if (page === 9) Qt.callLater(followModel)
     }
     readonly property string engineId: studio.profile.engine || studio.settings.defaultEngine || ""
     readonly property var engine: toolsManager.engines.find(item => item.id === engineId) || ({})
@@ -631,11 +655,11 @@ ApplicationWindow {
                     Layout.fillWidth: true
                 }
                 Btn {
-                    visible: win.page === 9 && !win.painting && !!studio.services.selection
-                    text: "返回桌面对话"
+                    visible: win.page === 9 && !win.painting && win.showServiceChat && studio.services.selection !== win.defaultChat
+                    text: "返回当前模型"
                     kind: "soft"
                     enabled: !studio.services.generating && !studio.chat.generating
-                    onClicked: studio.services.select("")
+                    onClicked: win.showServiceChat = false
                 }
                 RowLayout {
                     visible: win.page < 3 && !(win.page === 0 && win.imageMode)
@@ -648,8 +672,8 @@ ApplicationWindow {
                         text: ({
                                 running: "运行中",
                                 starting: "加载中",
-                                off: win.runningInstances ? win.runningInstances + " 个实例运行中" :
-                                     win.activeInstance ? (win.activeInstance.state === "starting" ? "加载中" : "停止中") : "已停止",
+                                off: win.activeInstance ? ({starting:"加载中", ready:"运行中", stopping:"停止中", unauthorized:"认证失败"})[win.activeInstance.state] :
+                                     win.runningInstances ? "当前已停止 · 其他运行中 " + win.runningInstances : "已停止",
                                 waiting: "等待内存",
                                 stopping: "停止中",
                                 unavailable: "暂不可用",
@@ -659,8 +683,9 @@ ApplicationWindow {
                         font.pixelSize: 13
                     }
                     LabelText {
-                        visible: !win.off
-                        text: studio.uptime
+                        visible: !win.off || !!win.activeInstance?.startedMs
+                        text: win.activeInstance?.startedMs ? Qt.formatTime(new Date(0,0,1,0,0,
+                            Math.max(0,Math.floor((Date.now()-win.activeInstance.startedMs)/1000))), "hh:mm:ss") : studio.uptime
                         color: win.colors.muted
                         font.pixelSize: 13
                     }
@@ -673,6 +698,7 @@ ApplicationWindow {
                         onClicked: studio.launch(win.launchDraft)
                     }
                     Btn {
+                        objectName: "stopInstance"
                         text: "停止实例"
                         visible: !!win.activeInstance
                         enabled: !studio.services.busy && win.activeInstance?.state !== "stopping"
@@ -690,7 +716,7 @@ ApplicationWindow {
                         text: win.off ? "启动服务" : studio.state === "starting" || studio.state === "waiting" ? "取消启动" : "停止"
                         kind: win.off ? "major" : "danger"
                         glyph: win.off ? "play" : "stop"
-                        enabled: studio.canPower && ((win.off && win.windows) ||
+                        enabled: !studio.services.busy && studio.canPower && ((win.off && win.windows) ||
                                   (!win.currentToolBusy && !!win.options && (win.has || !win.off)))
                         onClicked: {
                             if (!win.off)
