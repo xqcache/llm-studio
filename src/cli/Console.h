@@ -73,7 +73,7 @@ QString streamReply(const Map &info, const QJsonArray &messages,
                     const std::function<void(const QString &)> &emitToken,
                     const std::function<bool()> &abort);
 Map tuiEngine(QString action,QString id,QString route,Map reviewed);
-Map tuiCatalog(const QString &query, bool versions, const QString &route);
+Map tuiCatalog(const QString &query, bool versions, const QString &route, bool images);
 void interactiveChat(const Map &info);
 Map launchInstance(Map request, bool allowOverBudget);
 void table(const List &rows, const QStringList &keys);

@@ -98,9 +98,18 @@ Snapshot observe(QString logId={},int page=-1) {
         const auto downloads=Ipc::call({{"op","watchDownloads"}});
         s.rows[Downloads]=downloads.value("items").toList();
         s.error=downloads.value("error").toString();
-        const auto images=Ipc::call({{"op","image"},{"action","watch"},{"recent",page==Images}});
+        const auto images=Ipc::call({{"op","image"},{"action","watch"},{"recent",page==Images},{"transfers",page>=0}});
         s.rows[Images]=images.value("items").toList();
         s.images=images;
+        s.rows[Downloads]+=images.value("transfers").toList();
+        if (page==Engines && !images.contains("error")) {
+            auto extra=Ipc::call({{"op","image"},{"action","toolStatus"},{"catalog",true}});
+            s.rows[Engines]+=extra.value("items").toList();
+        }
+        if (page==Engines || page==Downloads) {
+            auto progress=images.value("installation").toString();
+            if (!progress.isEmpty()) s.error=progress;
+        }
         s.rows[Images]+=images.value("recent").toList();
         s.api=images.value("port").toInt();
         if (images.contains("error") && images.value("code")!=4) s.error=images.value("error").toString();
@@ -161,11 +170,32 @@ Map act(const Map &request) {
     try {
         auto op=request.value("op").toString();
         auto route=str(request,"proxy");
-        if (op=="search" || op=="versions")
-            return tuiCatalog(str(request,"query"),op=="versions",route);
+        if (op=="search" || op=="versions") {
+            bool image=request.value("images").toBool();
+            auto result=tuiCatalog(str(request,"query"),op=="versions",route,image);
+            if (!image || op=="search") return result;
+            auto ready=Ipc::ensure(true);
+            if (ready.contains("error")) return ready;
+            result.insert(Map{{"op","image"},{"action","versions"},{"catalog",true}});
+            return Ipc::call(result);
+        }
+        if (op=="image" && request.value("action")=="plan") {
+            auto plan=Ipc::call(request);
+            if (plan.contains("error")) return plan;
+            QDeadlineTimer deadline(120000);
+            while (!deadline.hasExpired()) {
+                auto result=Ipc::call({{"op","image"},{"action","review"},{"id",idOf(plan)},{"catalog",true}});
+                if (!result.value("waiting").toBool()) return result;
+                QThread::msleep(250);
+            }
+            fail(1,tr("Dependency check timed out","组件核对超时"));
+        }
         if (op=="tools") {
             Map updates;
             QStringList problems;
+            auto ready=Ipc::ensure(true);
+            if (!ready.contains("error"))
+                Ipc::call({{"op","image"},{"action","checkTools"},{"catalog",true},{"proxy",route}});
             for (const auto &tool : Registry::tools) {
                 try { updates[tool.id]=tuiEngine("check",tool.id,route,{}); }
                 catch (const Failure &e) {problems<<tool.id+" "+e.message;}
@@ -200,6 +230,7 @@ struct Dashboard {
     QString term,input,session,answer;
     Map chat;
     QJsonArray transcript;
+    bool imageSearch=false;
     bool searching=false,streaming=false,quit=false;
     List variants,preview;
     QString previewKey;
@@ -303,7 +334,7 @@ struct Dashboard {
         case Instances: return tr("C Chat   L Logs   X Stop   T Range","C 对话   L 日志   X 停止   T 时间范围");
         case Downloads: return tr("P Pause / resume   X Cancel","P 暂停或继续   X 取消下载");
         case Images: return tr("P Move up next   X Cancel","P 提至下一张   X 取消生成");
-        case Discover: return tr("/ Search   Enter Versions   A Match   V Variant   D Download","/ 搜索   Enter 版本   A AI 匹配   V 量化   D 下载");
+        case Discover: return tr("/ Search  I Type  Enter Versions  A Match  V Next  D Download","/ 搜索   I 类型   Enter 版本   A AI 匹配   V 量化   D 下载");
         case Engines: return tr("U Check all   Enter Install / update   B Roll back","U 检查更新   Enter 安装或更新   B 回退");
         case Sessions: return tr("Enter Continue   X Delete   Z Clear all","Enter 继续对话   X 删除   Z 全部清空");
         default: return tr("Enter Change","Enter 切换设置");
@@ -457,9 +488,9 @@ struct Dashboard {
                 b=str(m,"size"); d=QLocale(QLocale::English).toString(m.value("downloads").toLongLong());break;
             case Engines: {
                 a=str(m,"name"); b=str(m,"current");
-                auto checked=latest.value(identity(m)).toMap();
-                d=m.value("custom").toBool()?tr("Custom","自定义"):b=="—"?tr("Not installed","未安装"):
-                    checked.isEmpty()?tr("Installed","已安装"):checked.value("available").toBool()?tr("Update","可更新"):tr("Current","已最新");
+                auto checked=m.value("imageTool").toBool()?m:latest.value(identity(m)).toMap();
+                d=m.value("checking").toBool()?tr("Checking","检查中"):m.value("custom").toBool()?tr("Custom","自定义"):b=="—"?tr("Not installed","未安装"):
+                    !checked.contains("version")?tr("Installed","已安装"):checked.value("available").toBool()?tr("Update","可更新"):tr("Current","已最新");
                 sub=m.value("choices").toStringList().value(m.value("choice").toInt());break;
             }
             case Sessions: a=str(m,"title"); b=str(m,"engine"); d=stamp(m); sub=str(m,"model");break;
@@ -581,11 +612,22 @@ struct Dashboard {
             int first=qBound(0,variant-count/2,qMax(0,int(variants.size())-count));
             for (int j=first;j<first+count && j<variants.size();++j) {
                 auto v=variants[j].toMap();
-                pair((variant==j?"> ":"  ")+str(v,"quant"),(recommend==j?"AI  ":"")+bytes(v,"bytes"),variant==j?Mint:Text);
+                const auto label=str(v,"quant");
+                if (imageSearch) {
+                    const auto suffix=(recommend==j?QString("AI "):QString())+bytes(v,"bytes");
+                    c.put(x+2,i,w-5-width(suffix),(variant==j?"> ":"  ")+tail(label,w-9-width(suffix)),variant==j?Mint:Text);
+                    c.right(x+2,i++,w-4,suffix,Blue);
+                } else pair((variant==j?"> ":"  ")+label,(recommend==j?"AI  ":"")+bytes(v,"bytes"),variant==j?Mint:Text);
             }
             panel(tr("Download plan","下载计划"));
             auto v=version();
             line(str(v,"editionLabel","")+" "+idOf(v),Purple);
+            if (imageSearch) {
+                pair(tr("Route","模型下载"),routeName(data.modelSystem),Blue);
+                line(tr("D  Review files and dependencies","D  核对文件与依赖"),Mint);
+                line(str(v,"quant"),Purple);
+                break;
+            }
             auto file=v.value("files").toList().value(0).toMap();
             line(QFileInfo(str(file,"path")).fileName(),Dim);
             pair(tr("Projectors","可用视觉组件"),QString::number(v.value("projectors").toList().size()));
@@ -594,12 +636,13 @@ struct Dashboard {
             break;
         }
         case Engines: {
-            auto checked=latest.value(id).toMap();
+            auto checked=m.value("imageTool").toBool()?m:latest.value(id).toMap();
             line(str(m,"name"),Mint);
             pair(tr("Installed","本地版本"),str(m,"current"));
             pair(tr("Latest","最新版本"),str(checked,"version",tr("U Check","U 检查")),Mint);
             pair(tr("Rollback","可回退版本"),str(m,"backup"));
             pair(tr("Route","工具下载"),routeName(toolSystem()),Blue);
+            if (m.contains("error")) paragraph(str(m,"error"),Red);
             paragraph(str(m,"directory"));
             panel(tr("Platform","平台匹配"));
             line(QSysInfo::prettyProductName()+" · "+QSysInfo::currentCpuArchitecture(),Blue);
@@ -703,7 +746,9 @@ struct Dashboard {
     void dialog(Canvas &c,int w,int h) const {
         int n=qMin(w-2,78);
         auto lines=wrap(question,n-4);
-        if (!memory.isEmpty()) lines+=wrap(memory,n-4);
+        if (!memory.isEmpty()) {
+            for (auto &part : memory.split(chinese?"，":", ")) lines+=wrap(part,n-4);
+        }
         if (pending.value("op")=="start" && memory.isEmpty()) {
             auto m=selected();
             if (idOf(m)==pending.value("modelId")) {
@@ -762,7 +807,7 @@ struct Dashboard {
             int left=split?w*61/100:w;
             int top=3,bottom=split?end:3+qMax(3,(end-3)*55/100);
             if (page==Discover && bottom-top>=6) {
-                c.box(0,top,left,3,tr("Search models","搜索模型"),"GGUF");
+                c.box(0,top,left,3,tr("Search models","搜索模型"),imageSearch?tr("Images","图片生成"):tr("Language · GGUF","语言模型 · GGUF"));
                 c.put(2,top+1,left-4,"/ "+(searching?tail(input,left-9)+"_":term),searching?Mint:Blue);
                 top+=3;
             }
@@ -808,6 +853,10 @@ struct Dashboard {
     void downloadPlan() {
         auto m=version();
         if (m.isEmpty()) {notice=tr("Press Enter for versions","请按 Enter 加载版本");return;}
+        if (imageSearch) {
+            submit({{"op","image"},{"action","plan"},{"catalog",true},{"id",idOf(m)},{"proxy",route()}});
+            return;
+        }
         for (const auto &v : data.rows[Models]) if (idOf(v.toMap())==idOf(m)) {
             notice=tr("Already installed","本地已安装");return;
         }
@@ -894,7 +943,7 @@ struct Dashboard {
             variants.clear();
             data.rows[Discover].clear();
             cursor[Discover]=0;
-            if (!term.isEmpty()) submit({{"op","search"},{"query",term},{"proxy",route()}});
+            if (!term.isEmpty()) submit({{"op","search"},{"query",term},{"images",imageSearch},{"proxy",route()}});
         } else if (key==127 || key==8) {
             QTextBoundaryFinder f(QTextBoundaryFinder::Grapheme,input);
             f.toEnd();
@@ -911,10 +960,19 @@ struct Dashboard {
         const bool enter=key==10 || key==13;
         if (key=='t' && (page==Overview || page==Instances)) {span=(span+1)%3;return;}
         if (page==Discover) {
+            if (key=='i') {
+                imageSearch=!imageSearch;
+                variants.clear();
+                data.rows[Discover].clear();
+                cursor[Discover]=0;
+                notice=imageSearch?tr("Image search","搜索图片生成模型"):tr("Language search","搜索语言模型");
+                if (!term.isEmpty()) submit({{"op","search"},{"query",term},{"images",imageSearch},{"proxy",route()}});
+                return;
+            }
             if (key=='/') { searching=true;input.clear();return; }
             if (id.isEmpty()) return;
             if (enter || ((key=='a' || key=='v') && variants.isEmpty()))
-                submit({{"op","versions"},{"query",id},{"proxy",route()}});
+                submit({{"op","versions"},{"query",id},{"images",imageSearch},{"proxy",route()}});
             else if (key=='v') variant=(variant+1)%variants.size();
             else if (key=='a') {
                 if (recommend>=0) variant=recommend;
@@ -934,7 +992,9 @@ struct Dashboard {
             if (key=='u') {submit({{"op","tools"},{"proxy",route(true)}});return;}
             if (id.isEmpty() || (!enter && key!='b')) return;
             if (m.value("custom").toBool()) {notice=tr("Unmanaged installation","外部安装，无法替换");return;}
-            auto checked=latest.value(id).toMap();
+            bool image=m.value("imageTool").toBool();
+            auto checked=image?m:latest.value(id).toMap();
+            if (image && enter && !m.contains("version")) {notice=tr("U Check versions","按 U 检查版本");return;}
             if (enter && checked.isEmpty()) {
                 submit({{"op","tool"},{"action","check"},{"id",id},{"proxy",route(true)}});
                 return;
@@ -944,6 +1004,11 @@ struct Dashboard {
             auto verb=key=='b'?"rollback":str(m,"current","").isEmpty()?"install":"update";
             question=QString(verb)+"  "+str(m,"name")+"  "+str(m,"current")+" → "+target+"  "+routeName(toolSystem());
             pending={{"op","tool"},{"action",verb},{"id",id},{"proxy",route(true)},{"current",m.value("current").toString()},{"version",target}};
+            if (image) {
+                pending["op"]="image";
+                pending["catalog"]=true;
+                pending["action"]=key=='b'?"rollbackTool":"installTool";
+            }
             return;
         }
         if (id.isEmpty()) return;
@@ -989,6 +1054,12 @@ struct Dashboard {
             const bool resume=phase(m)=="paused" || phase(m)=="failed";
             question=key=='x'?tr("Cancel download","取消下载"):resume?tr("Resume download","继续下载"):tr("Pause download","暂停下载");
             pending={{"op","download"},{"action",key=='x'?"cancel":resume?"resume":"pause"},{"id",id}};
+            if (m.value("imageTransfer").toBool()) {
+                pending["op"]="image";
+                pending["catalog"]=true;
+                pending["verb"]=pending.value("action");
+                pending["action"]="transfer";
+            }
         } else if (page==Images && (key=='p' || key=='x')) {
             if (key=='p' && cursor[page]<=1) { notice=tr("Already running or next","正在运行或已在下一位"); return; }
             question=key=='x'?tr("Cancel image","取消生图"):tr("Move up next","移至下一位");
@@ -1008,7 +1079,10 @@ struct Dashboard {
                 question=LaunchMemory::risk(chinese);
                 page=Models;
             } else if (result.contains("code") || !result.value("error").toString().isEmpty()) notice=LaunchMemory::describe(result,chinese);
-            else if (submitted.value("op")=="search") {
+            else if (submitted.value("op")=="image" && submitted.value("action")=="plan") {
+                question=str(selected(),"repo")+" · "+bytes(result,"bytes")+" · "+routeName(data.modelSystem);
+                pending={{"op","image"},{"action","pull"},{"id",idOf(result)},{"catalog",true},{"model",result},{"proxy",submitted.value("proxy")}};
+            } else if (submitted.value("op")=="search") {
                 data.rows[Discover]=result.value("items").toList();
                 cursor[Discover]=0;
             } else if (submitted.value("op")=="versions") {

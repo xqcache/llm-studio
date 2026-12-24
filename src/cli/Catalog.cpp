@@ -361,11 +361,11 @@ static int updateModel(QStringList args, bool apply, bool offline, const QString
 }
 
 static List searchCatalog(const QString &text,const QString &author,const QString &scale,
-                          bool offline,const QString &route) {
+                          bool offline,const QString &route,bool images=false) {
     QUrl url(Registry::modelEndpoint+"api/models");
     QUrlQuery query;
     query.addQueryItem("search",text);
-    query.addQueryItem("filter","gguf");
+    query.addQueryItem("filter",images?"text-to-image":"gguf");
     query.addQueryItem("limit","100");
     if (!author.isEmpty()) query.addQueryItem("author",author);
     url.setQuery(query);
@@ -381,12 +381,13 @@ static List searchCatalog(const QString &text,const QString &author,const QStrin
     return rows;
 }
 
-Map tuiCatalog(const QString &query,bool versions,const QString &route) {
+Map tuiCatalog(const QString &query,bool versions,const QString &route,bool images) {
     const bool offline=qEnvironmentVariableIntValue("HF_HUB_OFFLINE")==1;
-    if (!versions) return {{"items",searchCatalog(query,{},{},offline,route)}};
+    if (!versions) return {{"items",searchCatalog(query,{},{},offline,route,images)}};
     if (!safeRepo(query)) fail(2,"Specify author/repository");
     auto obj=metadata(QUrl(Registry::modelEndpoint+"api/models/"+query+"?blobs=true"),offline,route).object();
     if (obj["id"].toString().compare(query,Qt::CaseInsensitive)) fail(1,"Unexpected repository");
+    if (images) return {{"repo",obj["id"].toString()},{"revision",obj["sha"].toString()}};
     auto rows=parse(obj.toVariantMap());
     if (rows.isEmpty()) fail(4,tr("No verifiable weights","未找到可校验的完整权重"));
     auto device=Match::deviceFor();

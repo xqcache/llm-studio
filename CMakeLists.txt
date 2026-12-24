@@ -62,7 +62,7 @@ if(STUDIO_BUILD_DAEMON)
     if(TARGET Qt6::Gui)
         target_compile_definitions(modelisled PRIVATE STUDIO_IMAGE_QUEUE)
         target_link_libraries(modelisled PRIVATE Qt6::Gui)
-        target_sources(modelisled PRIVATE src/daemon/ImageQueue.cpp src/images/Pictures.cpp
+        target_sources(modelisled PRIVATE src/daemon/ImageQueue.cpp src/daemon/ImageCatalog.cpp src/models/ImageMatch.cpp src/images/Pictures.cpp
             src/images/Adapters.cpp src/images/Catalog.cpp src/images/Dependencies.cpp src/images/ImageApi.cpp)
         qt_add_resources(modelisled image_worker PREFIX "/" FILES scripts/image-worker.py)
     endif()
@@ -72,7 +72,7 @@ if(STUDIO_BUILD_DAEMON)
         target_link_libraries(modelisled PRIVATE "-framework CoreFoundation" "-framework IOKit")
     endif()
     if(WIN32)
-        target_link_libraries(modelisled PRIVATE psapi setupapi)
+        target_link_libraries(modelisled PRIVATE psapi setupapi PowrProf)
     endif()
     set_target_properties(modelisled PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     if(NOT STUDIO_BUILD_GUI)
@@ -97,7 +97,7 @@ endif()
 file(GLOB_RECURSE views RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS qml/*.qml resources/icons/*.svg)
 list(APPEND views resources/language-recommendations.json resources/image-recommendations.json scripts/image-worker.py scripts/mac-llama.py scripts/update-tool.py scripts/splash-control.py)
 set(studio_sources
-    src/models/StudioMatch.cpp
+    src/models/StudioMatch.cpp src/models/ImageMatch.cpp
     src/images/Remote.cpp src/images/Pictures.cpp src/images/Catalog.cpp src/images/Dependencies.cpp src/images/Adapters.cpp src/images/ImageApi.cpp
     src/ocr/Documents.cpp src/ocr/Export.cpp
     src/core/Workspace.cpp

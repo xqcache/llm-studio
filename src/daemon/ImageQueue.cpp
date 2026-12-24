@@ -19,6 +19,21 @@ void ImageQueue::create() {
     pictures=std::make_unique<Pictures>(this);
     auto *p=pictures.get();
     connect(p,&Pictures::message,this,[this](QString text){problem=text;});
+    auto unlock=[this,p]{
+        if (p->transfers.isEmpty() && p->installation.isEmpty()) writer.reset();
+    };
+    connect(p,&Pictures::transfersChanged,this,unlock);
+    connect(p,&Pictures::catalogChanged,this,unlock);
+    connect(p,&Pictures::dependenciesReady,this,[this,p](int revision,List parts){
+        if (!waiting || revision!=p->dependencyRevision) return;
+        for (auto v : parts) {
+            auto part=v.toMap();
+            if (part.contains("local")) continue;
+            if (!part.contains("entry")) planError=part.value("title").toString()+" "+part.value("error").toString();
+            else plan<<part.value("entry");
+        }
+        waiting=false;
+    });
     connect(p,&Pictures::completed,this,&ImageQueue::complete);
     connect(&p->sample,&QTimer::timeout,this,[this] {
         Map live;
@@ -67,12 +82,24 @@ Map ImageQueue::command(const Map &req) {
             }
             state["recent"]=rows;
         }
+        if (pictures && req.value("transfers").toBool()) {
+            List downloads;
+            for (auto *t : pictures->transfers) {
+                auto row=t->status();
+                row["imageTransfer"]=true;
+                downloads<<row;
+            }
+            state["transfers"]=downloads;
+            state["installation"]=pictures->installation;
+            state["notice"]=problem;
+        }
         return state;
     }
     if (!pictures) create();
     auto &p=*pictures;
-    problem.clear();
+    if (action!="toolStatus") problem.clear();
     const auto key=idOf(req);
+    if (req.value("catalog").toBool()) return catalog(req);
     if (action=="status" || action=="promote" || action=="cancel") {
         for (int i=0;i<p.jobs.size();++i) {
             const auto job=p.jobs[i].toMap();

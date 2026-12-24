@@ -179,6 +179,13 @@ def interactive():
         images = subprocess.run([exe, "image", "jobs", "--json"], capture_output=True, env=env, timeout=8)
         if b"Rebuild modelisled" not in images.stderr:
             assert images.returncode == 0, images.stderr
+            # Headless image catalog uses the local synthetic manifest only.
+            expect("Search models", b"5")
+            expect("Studio-Canvas", b"i")
+            expect("demo.Q4.gguf", b"\n")
+            expect("Cancel", b"d")
+            expect("No change", b"\n")
+            expect("Pause / resume", b"3")
             task = json.loads(cli("image", "generate", "slow", "-d", "--json"))["id"]
             expect("Move up next", b"\033[C")
             expect("Canvas", b"r")
@@ -255,6 +262,9 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         cache("/"+repo+"?blobs=true", dict(id=repo, sha="b"*40, siblings=[
             dict(file, rfilename="Fixture-4B.Q4_K_M.gguf", size=2**30),
             dict(file, rfilename="Fixture-4B.Q8_0.gguf", size=2048*2**30)]))
+        art = "sample/Studio-Canvas"
+        cache("?search=demo&filter=text-to-image&limit=100", [dict(id=art, downloads=2)])
+        cache("/"+art+"?blobs=true", dict(info, id=art))
         profile = dict(id="art", name="Canvas", engine="sd", kind="checkpoint", model="models/demo.gguf")
         (config / "pictures.json").write_text(json.dumps(dict(profiles=[profile], selected="art")))
         server = root / "engines/images/sd" / ("sd-server" + exe.suffix)

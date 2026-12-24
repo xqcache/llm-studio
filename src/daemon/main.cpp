@@ -111,7 +111,8 @@ int main(int argc, char **argv) {
                     Ocr::receive(socket,instances,req);
                     return;
                 }
-                if (req.value("op")!="observe" && req.value("op")!="watchDownloads" && req.value("action")!="watch") idle.restart();
+                if (req.value("op")!="observe" && req.value("op")!="watchDownloads" &&
+                    req.value("action")!="watch" && req.value("action")!="toolStatus") idle.restart();
                 auto result = tooLarge ? Ipc::error(2,"Frame too large") : handle(req);
                 auto data = Ipc::frame(result);
                 socket->write(data.size() > Ipc::maxFrame ? Ipc::frame(Ipc::error(1,"Response too large")) : data);
