@@ -130,5 +130,14 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         assert call("chat", "list")["items"] == []
         print("OCR OK", flush=True)
     finally:
-        for args in (("image", "stop"), ("stop", "--all"), ("daemon", "stop")):
+        for args in (("image", "stop"), ("stop", "--all")):
             subprocess.run([str(exe), *args], input=b"", capture_output=True, env=env, timeout=12)
+        # Stop is asynchronous. Windows console workers may take the full
+        # five-second grace period before modelisled can close SQLite.
+        deadline = time.monotonic() + 10
+        while call("daemon", "status")["running"] and call("ps")["items"]:
+            if time.monotonic() >= deadline:
+                raise AssertionError("Media test workers did not exit")
+            time.sleep(.15)
+        call("daemon", "stop")
+        assert not call("daemon", "status")["running"]

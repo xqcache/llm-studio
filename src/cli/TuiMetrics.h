@@ -65,4 +65,3 @@ struct Sample {
     QHash<QString,double> rates;
 };
 }
-
