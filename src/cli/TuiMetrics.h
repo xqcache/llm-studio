@@ -5,6 +5,7 @@
 #elif defined(Q_OS_MACOS)
 #include <mach/mach.h>
 #include <sys/sysctl.h>
+#include <CoreFoundation/CFNumber.h>
 #include <IOKit/IOKitLib.h>
 #endif
 
