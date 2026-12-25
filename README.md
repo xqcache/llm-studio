@@ -1,16 +1,20 @@
 # ModelIsle
 
-原名 LLM Studio。当前开发版使用新名称，已发布的 0.2.0 安装包和部分截图仍显示原名。旧工作目录、历史记录和命令继续可用。
+ModelIsle 原名 LLM Studio。升级后可继续使用原来的工作目录、模型和历史记录。
 
 在 macOS 和 Windows 上下载、运行和管理本地语言模型与生图模型。在同一个工作台里对话、识别文档和生成图片，或通过兼容 OpenAI 的 API 接入其他应用。
 
 **[下载便携版](https://github.com/xqcache/modelisle/releases/latest)** · [使用指南](docs/usage.md) · [编译与部署](#build) · [致谢](#credits)
 
-## 命令行开发版
+## 命令行与终端面板
 
 [CLI 手册](docs/cli/commands.md) · [本机调用示例](docs/cli/examples.md) · [开发路线](docs/development/roadmap.md)
 
-可独立编译 `modelisle` 与后台服务 `modelisled`，在终端管理模型、流式对话、生成图片和识别文档。命令行功能仍在开发中，现有便携版不包含本次变更。
+0.3.0 起，便携版包含命令行客户端 `modelisle` 和后台服务 `modelisled`。可以在终端管理模型、流式对话、生成图片和识别文档。
+
+- macOS 安装到「应用程序」后，运行 `/Applications/ModelIsle.app/Contents/Helpers/modelisle tui`。
+- Windows 在解压目录打开 PowerShell，运行 `.\bin\modelisle.exe tui`。
+- Linux 可按 [CLI 手册](docs/cli/commands.md#从源码构建) 独立编译。
 
 运行 [`modelisle tui`](docs/cli/commands.md#交互式终端面板) 打开终端面板。按 `0` 到 `8` 切换运行总览、模型、实例、下载、生图、发现、工具、会话和设置。按 `?` 查看快捷键。通过 SSH 连接时使用 `ssh -t HOST modelisle tui`，终端会按窗口宽度自动调整布局。
 
@@ -121,6 +125,9 @@ python -I -B tests/test_windows_tools.py
 cmake --install build/release --prefix "$PWD/portable"
 windeployqt --release --qmldir qml --no-translations --no-compiler-runtime "portable/ModelIsle.exe"
 Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT\*.dll" portable
+windeployqt --release --no-plugins --no-translations --no-compiler-runtime "portable/bin/modelisle.exe" "portable/bin/modelisled.exe"
+Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT\*.dll" portable/bin
+Set-Content -Encoding ascii portable/bin/qt.conf "[Paths]`nPrefix = ..`nPlugins = ."
 ```
 
 分发前检查 `portable/` 内的 `platforms/qwindows.dll`、`sqldrivers/qsqlite.dll`、`tls/qschannelbackend.dll` 和 `imageformats/` 插件。在未安装 Qt 的环境中验证启动、模型搜索和文档导入，再压缩整个目录。两平台分发时均需附上相应的第三方许可文件。

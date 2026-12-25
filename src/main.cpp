@@ -27,6 +27,7 @@ int main(int argc, char** argv)
     QGuiApplication app(argc, argv);
     QNetworkProxyFactory::setUseSystemConfiguration(true);
     QCoreApplication::setApplicationName("ModelIsle");
+    QCoreApplication::setApplicationVersion(STUDIO_VERSION);
     QCoreApplication::setOrganizationName("Local");
     QQuickStyle::setStyle("Basic");
     if (!Data::initializeHome()) {

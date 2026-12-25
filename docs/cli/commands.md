@@ -1,6 +1,6 @@
 # ModelIsle 终端手册
 
-此页描述开发分支。命令为 `modelisle`。后台程序为 `modelisled`。CLI 支持无桌面构建，无需 QML。目标平台为 Ubuntu x64、Windows x64 和 Apple Silicon macOS。
+命令为 `modelisle`。后台程序为 `modelisled`。CLI 支持无桌面构建，无需 QML。目标平台为 Ubuntu x64、Windows x64 和 Apple Silicon macOS。
 
 ## 从源码构建
 
