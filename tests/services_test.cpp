@@ -181,10 +181,19 @@ if __name__ == "__main__":
 )PY");
     launcher.close();
     auto options=profile(item);
-    options["port"]=port;
+    // The previous HTTP server may still own TIME_WAIT connections on macOS.
+    CHECK(preferred.listen(QHostAddress::LocalHost,0));
+    options["port"]=preferred.serverPort();
+    preferred.close();
     CHECK(write("config/profiles/sample.json",options));
     session.serve("sample","splash",8192);
-    CHECK(wait([&]{return session.instances().value(0).toMap().value("outputTokens").toInt()==9;}));
+    if (!wait([&]{return session.instances().value(0).toMap().value("outputTokens").toInt()==9;})) {
+        const auto row=session.instances().value(0).toMap();
+        qCritical()<<"Synthetic worker state"<<row.value("state")<<row.value("outputTokens");
+        QFile log(path("run/logs/"+idOf(row)+".log"));
+        if (log.open(QIODevice::ReadOnly)) qCritical().noquote()<<log.read(1024).replace(home().toUtf8(),"<fixture>");
+        return 1;
+    }
     CHECK(profile(item)==options);
     const auto splash=session.instances().first().toMap();
     CHECK(splash["engine"]=="splash" && splash["context"].toInt()==8192);
