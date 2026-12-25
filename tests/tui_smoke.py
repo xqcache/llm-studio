@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -127,7 +128,25 @@ def interactive():
         resize(30, 120)
         expect("Memory estimate")
         expect("Generation speed", b"0")
-        expect("5 min", b"t")
+        expect("[5 min]", b"t")
+        # A fresh full frame at the desktop Terminal size. Check the actual
+        # coordinates, not just whether each title is present in the stream.
+        resize(40, 98)
+        frame = expect("\033[40;1H")
+        rows = {int(row): re.sub(rb"\033\[[0-9;]*m", b"", line).decode()
+                for row, line in re.findall(rb"\033\[(\d+);1H\033\[2K(.*?)\033\[0m", frame)}
+        def find_title(label):
+            return next((i, line.index(label)) for i, line in rows.items() if label in line)
+        speed = find_title("Generation speed")
+        power = find_title("System power")
+        resources = find_title("Resources")
+        tasks = find_title("Tasks")
+        assert speed[1] == power[1] < resources[1] == tasks[1]
+        assert speed[0] == resources[0] < power[0] <= tasks[0]
+        assert 33 <= find_title("Services")[0] <= 36
+        assert find_title("Peak")[0] < power[0] and find_title("Output today")[0] > tasks[0]
+        resize(30, 120)
+        expect("\033[30;1H")
         expect("Search models", b"5")
         expect("demo", b"/demo")
         expect("Fixture-4B-GGUF", b"\n")

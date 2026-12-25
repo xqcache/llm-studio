@@ -4,6 +4,11 @@
 
 namespace History {
 using namespace Data;
+struct DailyTotals {
+    std::optional<double> systemWh;
+    std::optional<qint64> outputTokens;
+};
+DailyTotals today();
 bool usage(const QString &engine, Map &hours, qint64 &revision);
 bool count(const QString &engine, const QString &session, const Map &counters, bool managed, const Map *instancePrior = nullptr);
 void closeForMove();

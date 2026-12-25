@@ -282,6 +282,20 @@ bool changes(const QString &engine, qint64 &revision, List &sessions) {
     if (ok) revision=last;
     return ok;
 }
+DailyTotals today() {
+    DailyTotals totals;
+    if (!QFileInfo::exists(path("data/studio.db"))) return totals;
+    const QString day=QDate::currentDate().toString(Qt::ISODate);
+    // Machine sessions already cover overlapping inference sessions.
+    if (!run([&](DB db) {
+        auto power=sql(db,"SELECT SUM(system_wh) FROM energy_daily WHERE day=? AND session LIKE 'machine-%'",{day});
+        if (power.next() && !power.isNull(0)) totals.systemWh=power.value(0).toDouble();
+        auto tokens=sql(db,"SELECT SUM(output) FROM token_usage WHERE hour>=? AND hour<?",{day+"T00",day+"T24"});
+        if (tokens.next() && !tokens.isNull(0)) totals.outputTokens=tokens.value(0).toLongLong();
+    },false)) return {};
+    return totals;
+}
+
 bool usage(const QString &engine, Map &hours, qint64 &revision) {
     if (!migrate(engine,true)) return false;
     return run([&](DB db){

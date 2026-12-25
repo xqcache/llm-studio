@@ -23,6 +23,7 @@ struct Snapshot {
     Resources resources;
     List tools;
     QVariant watts;
+    History::DailyTotals today;
     Map images;
     bool modelSystem=false;
     QStringList engines;
@@ -57,7 +58,8 @@ Snapshot observe(QString logId={},int page=-1) {
             }
             s.rows[Models]<<row;
         }
-        if (page>=0) s.resources=Resources::read(Match::deviceFor().ram);
+        if (page>=0) s.resources=Resources::read(Match::deviceFor().ram,page==Overview);
+        if (page==Overview) s.today=History::today();
         if (page==Engines || page==Models) {
             Tools tools;
             for (const auto &entry : tools.engines()) {
@@ -238,7 +240,7 @@ struct Dashboard {
     QString previewKey;
     int variant=0,recommend=-1;
     const QStringList filters{tr("All","全部"),"INFO","WARN","HTTP"};
-    const QStringList intervals{"1 min","5 min","1 h"};
+    const QStringList intervals{tr("1 min","1 分钟"),tr("5 min","5 分钟"),tr("1 h","1 小时")};
     const int minutes[3]={1,5,60};
     bool simple() const {return prefs.value("ascii").toBool();}
     bool light() const {return prefs.value("light").toBool();}
@@ -331,7 +333,6 @@ struct Dashboard {
     }
     QString keys() const {
         switch (page) {
-        case Overview: return tr("T Range   2 Instances","T 时间范围   2 运行实例");
         case Models: return tr("S Start   E Engine","S 启动   E 切换引擎")+"  "+(engine.isEmpty()?tr("No engine","未安装"):engine);
         case Instances: return tr("C Chat   L Logs   X Stop   T Range","C 对话   L 日志   X 停止   T 时间范围");
         case Downloads: return tr("P Pause / resume   X Cancel","P 暂停或继续   X 取消下载");
@@ -344,31 +345,66 @@ struct Dashboard {
     }
 
     void chart(Canvas &c,int x,int y,int w,int h,bool power,QString generation={}) const {
-        c.box(x,y,w,h,power?tr("System power","整机实时功率"):tr("Generation speed","实时生成速度"),intervals[span]);
-        int n=w-4;
+        const int n=w-4;
+        const auto ink=power?Blue:Mint;
+        const bool full=page==Overview && h>=6;
+        const QString unit=power?" W":" tok/s";
         auto value=[&](const Sample &s) { return power?s.watts:generation.isEmpty()?s.speed:s.rates.value(generation,-1.); };
-        double last=history.isEmpty()?-1:value(history.last());
-        auto ink=power?Blue:Mint;
-        c.put(x+2,y+1,n,num(last)+(power?" W":" tok/s"),ink);
+        const double last=history.isEmpty()?-1:value(history.last());
+        const QString reading=num(last)+unit;
+        QString hint;
+        if (!full) hint=intervals[span];
+        else if (power) hint=tr("Today ","今日用电 ")+num(data.today.systemWh.value_or(-1))+" Wh";
+        else {
+            for (int j=0;j<3;++j) {
+                if (j) hint+="  ";
+                if (j==span) hint+="[";
+                hint+=intervals[j];
+                if (j==span) hint+="]";
+            }
+        }
+        c.box(x,y,w,h,power?tr("System power","整机功率"):tr("Generation speed","生成速度"),
+              full?QString():hint,full && !power?Mint:Edge,ink);
+        const int label=y+(full && h>=11?2:1);
+        c.put(x+2,label,n,reading,ink);
+        if (full) {
+            if (width(reading)+width(hint)+1>n) hint=power?num(data.today.systemWh.value_or(-1))+" Wh":intervals[span];
+            c.right(x+2,label,n,hint,power?Dim:Mint);
+        }
         if (h<4) return;
         QList<double> bins(n,-1.);
-        double peak=0;
+        double peak=-1;
+        const qint64 duration=minutes[span]*60000;
         if (!history.isEmpty()) for (const auto &s : history) {
-            auto i=n-1-(history.last().time-s.time)*n/(minutes[span]*60000);
-            if (i<0 || i>=n) continue;
+            auto age=history.last().time-s.time;
+            if (age<0 || age>=duration) continue;
+            int i=n-1-int(age*n/duration);
             bins[i]=qMax(bins[i],value(s));
             peak=qMax(peak,bins[i]);
         }
+        const int axis=y+h-2-(full && h>=11);
+        const int baseline=full?axis-1:y+h-2;
+        const int top=label+1+(full && h>=9);
+        const int rows=baseline-top+1;
+        if (full) {
+            const QString ago=span==0?tr("-60 s","-60 秒"):"-"+intervals[span];
+            const QString high=tr("Peak ","峰值 ")+num(peak)+unit;
+            c.put(x+2,axis,n,ago,Dim);
+            c.right(x+2,axis,n,tr("Now","现在"),Dim);
+            if (n>=width(high)+2*width(ago)+2) c.put(x+2+(n-width(high))/2,axis,width(high),high,Dim);
+            for (int j=0;j<rows;j+=qMax(2,rows/3)) c.rule(x+2,baseline-j,n);
+        }
         if (peak<=0) {
-            c.put(x+2,y+h-2,n,last<0?tr("Waiting for samples","等待有效采样"):tr("Idle","空闲"),Dim);
+            const auto idle=last<0?tr("Waiting for samples","等待有效采样"):tr("Idle","空闲");
+            c.put(x+2,top+rows/2,n,idle,Dim);
             return;
         }
-        QString blocks=c.ascii?" .:-=+*#@":" ▁▂▃▄▅▆▇█";
+        const QString blocks=c.ascii?" .:-=+*#@":" ▁▂▃▄▅▆▇█";
         for (int i=0;i<n;++i) {
             if (bins[i]<0) continue;
-            int units=qMax(1,qRound(bins[i]*(h-3)*8/peak));
-            for (int j=0;j<h-3 && units>0;++j,units-=8)
-                c.put(x+2+i,y+h-2-j,1,blocks.mid(qMin(8,units),1),ink);
+            int units=qMax(1,qRound(bins[i]*rows*8/peak));
+            for (int j=0;j<rows && units>0;++j,units-=8)
+                c.put(x+2+i,baseline-j,1,blocks.mid(qMin(8,units),1),ink);
         }
     }
     double rate() const {
@@ -376,49 +412,92 @@ struct Dashboard {
         for (const auto &v : data.rows[Downloads]) speed+=v.toMap().value("speed").toDouble();
         return speed;
     }
-    void overview(Canvas &c,int w,int h) const {
-        const bool stack=w<95;
-        int y=3,half=stack?w:(w-1)/2,other=w-half-1;
-        int plot=stack?qBound(3,(h-11)/2,11):qBound(3,h/3,16);
-        if (h>=18) {
-            chart(c,0,y,half,plot,false);
-            if (stack) {y+=plot;chart(c,0,y,w,plot,true);}
-            else chart(c,half+1,y,other,plot,true);
-            y+=plot;
-        }
-        const int left=(w-1)/2,right=w-left-1;
-        c.box(0,y,left,5,tr("Resources","设备资源"));
-        auto resource=[&](int row,QString label,double v,QString value,Ink ink){
-            c.put(2,y+row,4,label,Dim);
-            int n=left-10-width(value);
-            if (n>=3 && v>=0) c.meter(7,y+row,n,v,ink);
-            c.right(7,y+row,left-9,value,ink);
+    void resources(Canvas &c,int x,int y,int w,int h) const {
+        c.box(x,y,w,h,tr("Resources","设备资源"),{},Edge,Blue);
+        const auto &r=data.resources;
+        const int n=w-4;
+        auto percent=[](double value) {return value<0?QString("—"):QString::number(qRound(100*value))+"%";};
+        const bool bars=h>=8;
+        const int step=h>=11?3:bars?2:1;
+        auto item=[&](int index,QString label,double load,QString value,Ink ink) {
+            const int line=y+1+index*step+(h>=13);
+            if (width(label)+width(value)>=n) value=percent(load);
+            c.put(x+2,line,n,label,Dim);
+            c.right(x+2,line,n,value,ink);
+            if (bars) {
+                int fill=load<0?0:qRound(qBound(0.,load,1.)*n);
+                auto block=c.ascii?u'#':u'▮';
+                c.put(x+2,line+1,fill,QString(fill,block),ink);
+                c.put(x+2+fill,line+1,n-fill,QString(n-fill,c.ascii?u'-':block),Edge);
+            } else if (load>=0) {
+                int count=n-width(label)-width(value)-2;
+                if (count>1) c.meter(x+3+width(label),line,count,load,ink);
+            }
         };
-        resource(1,"RAM",data.resources.ram,num(data.resources.ram*device.ram)+" / "+num(device.ram)+" GiB",Mint);
-        resource(2,"CPU",cpu,cpu>=0?QString::number(qRound(100*cpu))+"%":"—",Blue);
-        resource(3,"GPU",-1,device.unified?tr("Unified memory","统一内存"):device.gpu>0?num(device.gpu)+" GiB":"—",Purple);
-        c.box(left+1,y,right,5,tr("Tasks","运行任务"));
+        item(0,device.unified?tr("Unified RAM","统一内存"):"RAM",r.ram,
+             r.ram<0 || device.ram<=0?QString("—"):num(r.ram*device.ram)+" / "+num(device.ram)+" GiB",Mint);
+        item(1,"CPU",cpu,percent(cpu),Blue);
+        item(2,"GPU",r.gpu,percent(r.gpu),Purple);
+        if (h>=12) c.put(x+2,y+h-2,n,r.chip.isEmpty()?QSysInfo::currentCpuArchitecture():r.chip,Dim);
+    }
+    void tasks(Canvas &c,int x,int y,int w,int h) const {
+        c.box(x,y,w,h,tr("Tasks","运行任务"),{},Edge,Blue);
         int running=0;
         for (const auto &v : data.rows[Instances]) running+=v.toMap().value("state")=="ready";
-        auto task=[&](int row,QString title,QString value) {
-            c.put(left+3,y+row,right-5-width(value),title,Dim);
-            c.right(left+3,y+row,right-4,value,row==2?Blue:Mint);
+        auto task=[&](int row,QString title,QString value,Ink ink) {
+            c.put(x+2,y+row,w-5-width(value),title,Dim);
+            c.right(x+2,y+row,w-4,value,ink);
         };
-        task(1,tr("Online","在线实例"),QString::number(running));
-        task(2,tr("Downloads","模型下载"),sizeText(rate())+"/s");
-        task(3,tr("Images","生图队列"),QString::number(data.images.value("items").toList().size()));
-        y+=5;
-        if (h-y<3) return;
-        c.box(0,y,w,h-y,tr("Services","当前服务"),QString::number(data.rows[Instances].size()));
-        if (data.rows[Instances].isEmpty()) c.put(2,y+1,w-4,tr("No instances   1 Models","暂无运行实例   1 选择模型"),Dim);
-        for (const auto &v : data.rows[Instances]) {
-            if (++y>=h-1) break;
-            auto m=v.toMap();
-            c.put(2,y,w-42,str(m,"model"),Mint);
-            c.put(w-39,y,10,str(m,"engine"),Purple);
-            c.put(w-28,y,7,":"+str(m,"port"),Blue);
-            c.put(w-20,y,10,stateText(str(m,"state")));
-            c.right(w-10,y,8,num(m.value("tokensPerSecond",-1).toDouble()));
+        int start=h>=11?2:1,step=h>=10?2:1;
+        task(start,tr("Online","在线实例"),QString::number(running)+tr(""," 个"),Mint);
+        task(start+step,tr("Downloads","模型下载"),sizeText(rate())+"/s",Blue);
+        task(start+2*step,tr("Images","生图队列"),QString::number(data.images.value("items").toList().size())+tr(""," 张"),Purple);
+        if (h>=6) {
+            if (h>=7) c.rule(x+2,y+h-3,w-4);
+            const auto count=data.today.outputTokens;
+            task(h-2,tr("Output today","今日输出"),count?QLocale(QLocale::English).toString(*count)+" tokens":QString("—"),Text);
+        }
+    }
+    void overview(Canvas &c,int w,int top,int end) const {
+        const int room=end-top;
+        const bool wide=w>=84 && room>=16;
+        const int count=int(data.rows[Instances].size());
+        const int services=room<8?0:qBound(3,count+2+(room>=27?2:0),qMax(3,room/5));
+        const int body=room-services;
+        if (wide) {
+            const int left=(w-1)*61/100;
+            const int right=w-1-left;
+            const int a=body/2, b=(body*53)/100;
+            chart(c,0,top,left,a,false);
+            chart(c,0,top+a,left,body-a,true);
+            resources(c,left+1,top,right,b);
+            tasks(c,left+1,top+b,right,body-b);
+        } else {
+            int plots=body>=13?body-qBound(5,body/3,10):0;
+            if (plots) {
+                chart(c,0,top,w,plots/2,false);
+                chart(c,0,top+plots/2,w,plots-plots/2,true);
+            }
+            const int left=(w-1)/2;
+            resources(c,0,top+plots,left,body-plots);
+            tasks(c,left+1,top+plots,w-left-1,body-plots);
+        }
+        if (!services) return;
+        const int y=top+body;
+        QString hint=tr("Local","本机");
+        if (count>services-2) hint+=tr(" · 2 All instances"," · 2 查看全部");
+        c.box(0,y,w,services,tr("Services","当前服务"),hint,Edge,Blue);
+        const int first=y+1+qMax(0,(services-2-qMax(1,count))/2);
+        if (!count) c.put(2,first,w-4,tr("No instances   1 Models","暂无运行实例   1 选择模型"),Dim);
+        for (int i=0;i<count && first+i<end-1;++i) {
+            const auto m=data.rows[Instances][i].toMap();
+            const int line=first+i;
+            const bool ready=str(m,"state")=="ready";
+            c.put(2,line,1,c.ascii?"*":"●",ready?Mint:Amber);
+            c.put(4,line,w-42,str(m,"model"),ready?Mint:Text);
+            c.put(w-37,line,11,str(m,"engine"));
+            c.put(w-25,line,7,":"+str(m,"port"),Blue);
+            c.right(w-18,line,16,ready?num(m.value("tokensPerSecond",-1).toDouble())+" tok/s":stateText(str(m,"state")));
         }
     }
     QStringList titles() const {
@@ -779,32 +858,53 @@ struct Dashboard {
         if (w<47 || h<12) return {tr("Resize to 48x12 · Q quit","请放大到 48×12 · Q 退出").left(w)};
         Canvas c(w,h,simple(),light());
         if (help) { guide(c,w,h);return c.lines(); }
-        c.put(1,0,29,(simple()?QString("> "):QString("◢◣ "))+"ModelIsle  v" STUDIO_VERSION,Mint);
+        const bool homePage=page==Overview;
+        const bool spacious=homePage && h>=35;
+        const int tabRow=spacious?2:1;
+        const int dashboardTop=tabRow+(spacious?3:2);
+        const QString brand=simple()?"> ModelIsle":"◢▲ ModelIsle";
+        c.put(1,0,14,brand,Mint);
+        if (w>=65) c.put(2+width(brand),0,18,"v" STUDIO_VERSION,Dim);
         QString status=loading?tr("Loading","正在读取"):data.pid?
-            tr("Online","在线")+" PID "+QString::number(data.pid):tr("Daemon stopped","后台未启动");
-        if (data.gateway) status+="  API :"+QString::number(data.gateway);
-        if (data.api) status+="  Images :"+QString::number(data.api);
-        if (w>75 && device.ram>0) status=QSysInfo::currentCpuArchitecture()+"   "+num(device.ram)+" GiB   "+status;
-        c.right(29,0,w-30,status,data.pid?Mint:Dim);
+            (simple()?QString("* "):QString("● "))+tr("Online","在线")+"  PID "+QString::number(data.pid):tr("Daemon stopped","后台未启动");
+        if (data.gateway && w>=76) status+="  API :"+QString::number(data.gateway);
+        if (data.api && w>=96) status+="  Images :"+QString::number(data.api);
+        c.right(w>=65?30:15,0,w-(w>=65?31:16),status,data.pid?Mint:Dim);
         if (!logId.isEmpty() || !chat.isEmpty()) {reader(c,w,h);return c.lines();}
         const QStringList tabs=chinese?QStringList{"总览","模型","实例","下载","生图","发现","工具","会话","设置"}:
             QStringList{"Home","Models","Instances","Downloads","Images","Find","Engines","Chats","Prefs"};
-        int cell=w/9;
+        const bool narrow=w<(chinese?72:97);
+        const int active=homePage?0:page+1;
+        c.rule(0,tabRow+1,w);
         for (int j=0;j<9;++j) {
-            bool current=page==(j+8)%9;
+            bool current=j==active;
+            const int x=narrow?j*3+(j>active?14:0):j*w/9;
+            const int cell=narrow?(current?17:3):(j+1)*w/9-x;
             QString text=QString::number(j);
-            if (w>=(chinese?72:108)) text+=" "+tabs[j];
-            else if (current) text+=" "+tabs[j];
-            if (w<(chinese?72:108)) {
-                int start=page==Overview?0:page+1;
-                int x=j*3+(j>start?14:0);
-                c.put(x,1,current?17:3,(current?"[":" ")+text+(current?"]":" "),current?Tab:Dim);
-            } else c.put(j*cell,1,cell,(current?"[":" ")+text+(current?"]":" "),current?Tab:Dim);
+            if (!narrow || current) text+=" "+tabs[j];
+            if (current) {
+                c.fill(x,tabRow,cell,Tab);
+                c.put(x,tabRow+1,cell,QString(cell,c.ascii?u'=':u'━'),Mint);
+                if (qEnvironmentVariableIsSet("NO_COLOR") && width(text)+2<=cell) text="["+text+"]";
+            }
+            const int pad=qMax(0,(cell-width(text))/2);
+            c.put(x+pad,tabRow,cell-pad,text,current?Tab:Dim);
         }
-        c.rule(0,2,w);
         const int end=h-3;
-        if (page==Overview) overview(c,w,end);
-        else {
+        if (homePage) {
+            const QString msg=notice.isEmpty()?data.error:notice;
+            const int boundary=h-2-(!msg.isEmpty());
+            overview(c,w,dashboardTop,boundary);
+            if (!msg.isEmpty()) c.put(1,boundary,w-2,msg,Amber);
+            c.rule(0,h-2,w);
+            const QString tail=tr("? Help   Q Quit","? 帮助   Q 退出");
+            c.put(1,h-1,w-3-width(tail),w>=70?
+                tr("T Range   2 Instances   Tab Switch   R Refresh","T 时间范围   2 实例   Tab 切页   R 刷新"):
+                tr("T Range   Tab Switch","T 时间范围   Tab 切页"),Mint);
+            c.right(1,h-1,w-2,tail,Text);
+            return c.lines();
+        }
+        {
             const bool split=w>=95;
             int left=split?w*61/100:w;
             int top=3,bottom=split?end:3+qMax(3,(end-3)*55/100);

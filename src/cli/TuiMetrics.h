@@ -4,13 +4,40 @@
 #include <qt_windows.h>
 #elif defined(Q_OS_MACOS)
 #include <mach/mach.h>
+#include <sys/sysctl.h>
+#include <IOKit/IOKitLib.h>
 #endif
 
 namespace Cli::Tui {
 struct Resources {
     quint64 idle=0,total=0;
-    double ram=-1;
-    static Resources read(double capacity) {
+    double ram=-1, gpu=-1;
+    QString chip;
+#ifdef Q_OS_MACOS
+    static double gpuLoad() {
+        io_iterator_t it=IO_OBJECT_NULL;
+        if (IOServiceGetMatchingServices(kIOMainPortDefault,IOServiceMatching("IOAccelerator"),&it)!=KERN_SUCCESS)
+            return -1;
+        double load=-1;
+        while (auto accelerator=IOIteratorNext(it)) {
+            auto stats=IORegistryEntryCreateCFProperty(accelerator,CFSTR("PerformanceStatistics"),kCFAllocatorDefault,0);
+            IOObjectRelease(accelerator);
+            if (!stats) continue;
+            if (CFGetTypeID(stats)==CFDictionaryGetTypeID()) {
+                auto value=CFDictionaryGetValue(static_cast<CFDictionaryRef>(stats),CFSTR("Device Utilization %"));
+                double percent=0;
+                if (value && CFGetTypeID(value)==CFNumberGetTypeID()
+                    && CFNumberGetValue(static_cast<CFNumberRef>(value),kCFNumberDoubleType,&percent)
+                    && percent>=0 && percent<=100)
+                    load=qMax(load,percent/100.);
+            }
+            CFRelease(stats);
+        }
+        IOObjectRelease(it);
+        return load;
+    }
+#endif
+    static Resources read(double capacity,bool overview=false) {
         Resources r;
 #ifdef Q_OS_LINUX
         QFile stat("/proc/stat");
@@ -36,6 +63,13 @@ struct Resources {
             }
         }
 #elif defined(Q_OS_MACOS)
+        if (overview) {
+            char brand[128]={};
+            size_t length=sizeof brand;
+            if (!sysctlbyname("machdep.cpu.brand_string",brand,&length,nullptr,0))
+                r.chip=QString::fromUtf8(brand,qsizetype(length)).remove(QChar::Null).trimmed();
+            r.gpu=gpuLoad();
+        }
         const auto host=mach_host_self();
         host_cpu_load_info_data_t cpu{};
         mach_msg_type_number_t n=HOST_CPU_LOAD_INFO_COUNT;
@@ -56,6 +90,7 @@ struct Resources {
         if (GlobalMemoryStatusEx(&memory)) r.ram=memory.dwMemoryLoad/100.;
 #endif
         Q_UNUSED(capacity);
+        Q_UNUSED(overview);
         return r;
     }
 };

@@ -58,10 +58,10 @@ public:
         const auto term=qgetenv("TERM"), colors=qgetenv("COLORTERM");
         const bool rgb=colors=="truecolor" || colors=="24bit" || term.contains("direct");
         const bool indexed=term.contains("256");
-        const int dark[]={0xe2eaf6,0x99aac1,0x425773,0x70e7be,0x86bbff,0xf6c575,0xc8afff,0xff969e,0x70e7be,0x101722};
-        const int pale[]={0x182537,0x50617c,0x8294ae,0x006554,0x1157a1,0x935300,0x6e42a6,0xb02f40,0x005747,0xffffff};
-        const int d[]={253,146,60,121,111,222,183,210,121,233};
-        const int p[]={234,60,103,23,25,94,97,124,23,231};
+        const int dark[]={0xe2eaf6,0x99aac1,0x425773,0x70e7be,0x86bbff,0xf6c575,0xc8afff,0xff969e,0x70e7be,0x70e7be};
+        const int pale[]={0x182537,0x50617c,0x8294ae,0x006554,0x1157a1,0x935300,0x6e42a6,0xb02f40,0x005747,0x005747};
+        const int d[]={253,146,60,121,111,222,183,210,121,121};
+        const int p[]={234,60,103,23,25,94,97,124,23,23};
         const int basic[]={39,37,90,92,96,93,95,91,97,30};
         for (int i=0;i<Count;++i) {
             QString s="\033[0;";
@@ -70,8 +70,7 @@ public:
                 return QString("5;%1").arg(index);
             };
             if (rgb || indexed) {
-                auto bg=i==Tab?color(light?0x006554:0x70e7be,light?23:121):
-                    i==Focus?color(light?0xc3f3e8:0x163a40,light?195:23):
+                auto bg=(i==Tab || i==Focus)?color(light?0xc3f3e8:0x163a40,light?195:23):
                     color(light?0xf5f8fc:0x101722,light?255:233);
                 s+="48;"+bg+";38;"+color(light?pale[i]:dark[i],light?p[i]:d[i]);
             } else {
@@ -106,23 +105,23 @@ public:
     void right(int x,int y,int n,const QString &s,Ink ink=Text) {
         put(x+qMax(0,n-width(s)),y,n,s,ink);
     }
-    void rule(int x,int y,int n) {
-        put(x,y,n,QString(qMax(n,0),ascii?u'-':u'─'),Edge);
+    void rule(int x,int y,int n,Ink ink=Edge) {
+        put(x,y,n,QString(qMax(n,0),ascii?u'-':u'─'),ink);
     }
-    void box(int x,int y,int n,int height,QString title,QString hint={}) {
+    void box(int x,int y,int n,int height,QString title,QString hint={},Ink border=Edge,Ink label=Mint) {
         if (height<2 || n<4) return;
         const auto end=y+height-1;
-        rule(x,y,n);
-        rule(x,end,n);
+        rule(x,y,n,border);
+        rule(x,end,n,border);
         for (int i=y+1;i<end;++i) {
-            put(x,i,1,ascii?"|":"│",Edge);
-            put(x+n-1,i,1,ascii?"|":"│",Edge);
+            put(x,i,1,ascii?"|":"│",border);
+            put(x+n-1,i,1,ascii?"|":"│",border);
         }
-        put(x,y,1,ascii?"+":"╭",Edge);
-        put(x+n-1,y,1,ascii?"+":"╮",Edge);
-        put(x,end,1,ascii?"+":"╰",Edge);
-        put(x+n-1,end,1,ascii?"+":"╯",Edge);
-        put(x+2,y,n-4," "+title+" ",Mint);
+        put(x,y,1,ascii?"+":"╭",border);
+        put(x+n-1,y,1,ascii?"+":"╮",border);
+        put(x,end,1,ascii?"+":"╰",border);
+        put(x+n-1,end,1,ascii?"+":"╯",border);
+        put(x+2,y,n-4," "+title+" ",label);
         if (!hint.isEmpty() && width(title)+width(hint)+9<=n) right(x,y,n-2," "+hint+" ",Dim);
     }
     void meter(int x,int y,int n,double p,Ink ink=Mint) {
