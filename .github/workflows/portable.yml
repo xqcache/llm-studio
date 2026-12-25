@@ -1,11 +1,7 @@
 name: Portable release
 on:
-  workflow_dispatch:
-    inputs:
-      publish:
-        type: boolean
-        description: Publish both verified packages to GitHub Releases
-        default: false
+  push:
+    branches: ['build/v0.3.0']
 permissions:
   contents: read
 concurrency: portable-release-${{ github.sha }}
@@ -28,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 431678bd5360fd490dcd1970a7ea168e07eedb97
           persist-credentials: false
       - uses: jurplel/install-qt-action@v4
         with:
@@ -57,6 +54,9 @@ jobs:
           cmake --build build --target studio --parallel 3
           cmake --install build --prefix "$PWD/portable"
           unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH
+          for helper in modelisle modelisled; do
+            "$PWD/portable/ModelIsle.app/Contents/Helpers/$helper" --version | grep -E ' 0\.3\.0$'
+          done
           sh scripts/smoke.sh "$PWD/portable/ModelIsle.app" "$RUNNER_TEMP/smoke"
           ditto -c -k --keepParent portable "$PACKAGE.zip"
       - name: Build and verify Windows portable app
@@ -74,7 +74,7 @@ jobs:
           $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
           Copy-Item "$($crt.FullName)\*.dll" portable
           # Keep the CLI in bin so its name cannot collide with the desktop executable.
-          windeployqt --release --no-plugins --no-translations --no-compiler-runtime "$PWD/portable/bin/modelisle.exe"
+          windeployqt --release --no-plugins --no-translations --no-compiler-runtime "$PWD/portable/bin/modelisle.exe" "$PWD/portable/bin/modelisled.exe"
           Copy-Item "$($crt.FullName)\*.dll" portable/bin
           Set-Content -Encoding ascii portable/bin/qt.conf "[Paths]`nPrefix = ..`nPlugins = ."
           $plugins = qtpaths --query QT_INSTALL_PLUGINS
@@ -91,8 +91,11 @@ jobs:
           $env:LLM_STUDIO_SHOTS = "$env:RUNNER_TEMP/shots"
           New-Item -ItemType Directory $env:LLM_STUDIO_SHOTS | Out-Null
           $env:QT_FORCE_STDERR_LOGGING = '1'
-          & "$PWD/portable/bin/modelisle.exe" --version
-          & "$PWD/portable/bin/modelisled.exe" --version
+          foreach ($helper in "modelisle", "modelisled") {
+            $reported = & "$PWD/portable/bin/$helper.exe" --version
+            Write-Host $reported
+            if ($reported -notmatch ' 0\.3\.0$') { throw "Invalid helper version" }
+          }
           $process = Start-Process $exe -Wait -PassThru -RedirectStandardError "$env:RUNNER_TEMP/portable.log"
           Get-Content "$env:RUNNER_TEMP/portable.log"
           if ($process.ExitCode -ne 0 -or (Get-ChildItem "$env:LLM_STUDIO_SHOTS/*.png").Count -ne 11 -or !(Test-Path "$env:MODELISLE_HOME/data/studio.db")) { throw "Portable startup failed ($($process.ExitCode))" }
@@ -103,7 +106,7 @@ jobs:
           path: '*.zip'
           if-no-files-found: error
   release:
-    if: inputs.publish && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/build/v0.3.0'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -111,6 +114,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 431678bd5360fd490dcd1970a7ea168e07eedb97
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -121,9 +125,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(awk '/^project\(ModelIsle VERSION/ {print $3}' CMakeLists.txt)
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "431678bd5360fd490dcd1970a7ea168e07eedb97"
           cd dist
           test -s "ModelIsle-$version-macOS-arm64-Portable.zip"
           test -s "ModelIsle-$version-Windows-x64-Portable.zip"
           for file in *.zip; do unzip -tq "$file"; done
-          sha256sum *.zip > SHA256SUMS.txt
-          gh release create "v$version" --target "$GITHUB_SHA" --title "ModelIsle $version" --notes-file "../docs/releases/$version.md" *.zip SHA256SUMS.txt
+          sha256sum *.zip | tee SHA256SUMS.txt
+          gh release create "v$version" --target "431678bd5360fd490dcd1970a7ea168e07eedb97" --title "ModelIsle $version" --notes-file "../docs/releases/$version.md" *.zip SHA256SUMS.txt
+          gh release view "v$version" --json url,assets,isDraft,isPrerelease,tagName
