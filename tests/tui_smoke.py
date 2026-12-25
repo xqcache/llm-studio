@@ -183,10 +183,23 @@ def interactive():
         expect("Stop instance", b"x")
         expect("No change", b"\x1b")
         expect("ready", b"s")
-        assert [r["id"] for r in json.loads(cli("ps", "--json"))["items"]] == [ident]
+        active = json.loads(cli("ps", "--json"))["items"]
+        assert [r["id"] for r in active] == [ident]
         expect("Stop instance", b"0x")
-        expect("No change", b"\x1b")
-        expect("ready", b"2")
+        expect("Request accepted", b"\r")
+        for _ in range(70):
+            if not json.loads(cli("ps", "--json"))["items"]:
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError("overview did not stop the instance")
+        expect("S Start", b"1r")
+        expect("Start via", b"s")
+        expect("ready", b"\r")
+        restarted = json.loads(cli("ps", "--json"))["items"]
+        assert [r["id"] for r in restarted] == [ident]
+        assert restarted[0]["generation"] != active[0]["generation"]
+        print("Model stop, restart and duplicate guard passed", flush=True)
         expect("Health probe", b"l")
         expect("ready", b"\x1b")
         expect("> ", b"c")

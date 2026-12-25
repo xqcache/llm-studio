@@ -317,7 +317,6 @@ void Pictures::run() {
                     path("engines/images/mlx/packages")};
         } else {
             QTcpServer reserve;
-            reserve.setProxy(QNetworkProxy::NoProxy);
             if (!reserve.listen(QHostAddress::LocalHost, 0)) {
                 done({}, "无法分配生图端口");
                 return;
@@ -383,32 +382,6 @@ void Pictures::readOutput() {
 }
 void Pictures::request(int attempts) {
     const int serial = revision;
-    // A newly spawned worker may still be binding its port. Check the local
-    // listener before submitting a non-idempotent POST, independent of how
-    // the OS maps connection errors to QNetworkReply codes.
-    if (attempts>0) {
-        auto *probe = new QTcpSocket(this);
-        probe->setProxy(QNetworkProxy::NoProxy);
-        connect(probe,&QTcpSocket::connected,this,[this,probe,serial] {
-            probe->disconnect(this);
-            probe->deleteLater();
-            if (serial==revision && generating()) request(0);
-        });
-        connect(probe,&QTcpSocket::errorOccurred,this,[this,probe,serial,attempts] {
-            probe->disconnect(this);
-            probe->deleteLater();
-            if (serial!=revision || !generating()) return;
-            if (attempts==1) {
-                done({}, "生图服务未就绪 · " + probe->errorString());
-                return;
-            }
-            QTimer::singleShot(500,this,[this,serial,attempts] {
-                if (serial==revision && generating()) request(attempts-1);
-            });
-        });
-        probe->connectToHost(QHostAddress::LocalHost,port);
-        return;
-    }
     bool edit = !current.value("init").toString().isEmpty();
     Map body;
     for (auto key : {"width", "height", "prompt", "steps", "seed"})
@@ -440,10 +413,17 @@ void Pictures::request(int attempts) {
     req.setRawHeader("Authorization", "Bearer " + secret.toLatin1());
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     auto reply = loopback.post(req, json(body));
-    connect(reply, &QNetworkReply::finished, this, [this, serial, reply] {
+    connect(reply, &QNetworkReply::finished, this, [this, serial, attempts, reply] {
         reply->deleteLater();
         if (serial != revision || !generating())
             return;
+        if (reply->error() == QNetworkReply::ConnectionRefusedError && attempts) {
+            QTimer::singleShot(500, this, [this, serial, attempts] {
+                if (revision == serial && generating())
+                    request(attempts - 1);
+            });
+            return;
+        }
         auto response = reply->readAll();
         const auto result = QJsonDocument::fromJson(response).object();
         const auto images = result.value("images").toArray();
