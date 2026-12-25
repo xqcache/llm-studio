@@ -223,6 +223,13 @@ Map Instances::launch(const Map &req) {
         info["reused"] = true;
         return info;
     }
+    // A second client may have launched the model while a confirmation was open.
+    // Deliberate multi-context CLI launches remain available.
+    if (req.value("singleModel").toBool() && !modelId.isEmpty()) {
+        for (const auto &j : jobs)
+            if (j.child && j.info.value("modelId")==modelId)
+                return error(3,"Model already active. Stop the existing instance first.");
+    }
     qint64 activeBytes=0;
     for (const auto &j : jobs) if (j.child) activeBytes+=j.bytes;
     const auto memory=LaunchMemory::check(Match::deviceFor(),id,bytes,activeBytes,

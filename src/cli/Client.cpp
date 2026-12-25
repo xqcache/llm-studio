@@ -259,16 +259,28 @@ int service(QStringList args) {
         print({{"log",log}},log);
         return 0;
     }
-    if (verb=="stop" && args.size()==1) {
-        const auto rows = checked(status()).value("instances").toList();
-        QStringList ids;
+    if (verb=="stop") {
+        const bool all=args==QStringList{"--all"};
+        const auto selector=all?ModelSelector{}:takeSelector(args);
+        if (!all && !args.isEmpty()) fail(2,"Unexpected arguments");
+        const auto key=selector.byAlias?idOf(ModelNames().resolve(models(),selector)):selector.text;
+        const auto rows=checked(status()).value("instances").toList();
+        List targets;
         for (const auto &v : rows) {
-            auto m = v.toMap();
-            if (args[0]=="--all" || args[0]==idOf(m) || args[0]==m["model"].toString()) ids << idOf(m);
+            const auto m=v.toMap();
+            if (!all && !selector.byAlias && idOf(m)==key) { targets={v}; break; }
+            if (all || m.value("modelId")==key || (!selector.byAlias && m.value("model")==key))
+                targets<<v;
         }
-        if (ids.isEmpty()) fail(4,"Instance not found");
-        if (ids.size()>1 && args[0]!="--all") fail(3,"Specify a unique instance ID");
-        for (auto &id : ids) stop(id);
+        if (targets.isEmpty()) fail(4,tr("Instance not found","未找到实例"));
+        if (targets.size()>1 && !all) fail(3,tr("Multiple instances. Use an instance ID from modelisle ps.",
+                                                "存在多个实例，请使用 modelisle ps 中的实例 ID。"));
+        QStringList ids;
+        for (const auto &v : targets) {
+            const auto m=v.toMap();
+            checked(Ipc::call({{"op","stop"},{"id",idOf(m)},{"generation",m.value("generation")}}));
+            ids<<idOf(m);
+        }
         print({{"stopping",ids}},"Stopping "+ids.join(", "));
         return 0;
     }
@@ -278,6 +290,7 @@ int service(QStringList args) {
     const bool temporary = run && args.removeAll("--temporary") > 0;
     const bool detached = !run && args.removeAll("-d")>0;
     const bool autoContext = !args.contains("--ctx");
+    const bool singleModel = !run && autoContext && !args.contains("--engine");
     QString ctx = option(args,"--ctx","4096").toUpper();
     QStringList flags;
     QString quant;
@@ -324,6 +337,7 @@ int service(QStringList args) {
     }
     start(true);
     Map req{{"op","start"},{"engine",engine},{"context",tokens},{"port",port.toInt()},{"temporary",run}};
+    if (singleModel) req["singleModel"]=true;
     if (file) req["file"]=QFileInfo(model).absoluteFilePath();
     else {
         req["model"]=model;
@@ -343,7 +357,7 @@ int service(QStringList args) {
         if (info["state"]!="ready") fail(1,"Model not ready. See modelisle logs "+id);
         chat(info,prompt,temporary);
     } else {
-        print(info,id+"  http://127.0.0.1:"+info["port"].toString()+"/v1  "+info["state"].toString());
+        print(info,(info["reused"].toBool()?tr("Reused ","已复用 "):QString())+id+"  http://127.0.0.1:"+info["port"].toString()+"/v1  "+info["state"].toString());
         if (detached || info["reused"].toBool()) return 0;
         while (!canceled) {
             QThread::msleep(500);

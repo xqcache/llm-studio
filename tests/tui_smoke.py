@@ -178,6 +178,15 @@ def interactive():
         expect("ready", b"nN\n")
         rows = json.loads(cli("tui", "--json"))["items"]
         ident = next(r["id"] for r in rows if r["section"] == "instances")
+        # The model page must not offer another launch, even after switching pages.
+        expect("X Stop   Enter View instance", b"1")
+        expect("Stop instance", b"x")
+        expect("No change", b"\x1b")
+        expect("ready", b"s")
+        assert [r["id"] for r in json.loads(cli("ps", "--json"))["items"]] == [ident]
+        expect("Stop instance", b"0x")
+        expect("No change", b"\x1b")
+        expect("ready", b"2")
         expect("Health probe", b"l")
         expect("ready", b"\x1b")
         expect("> ", b"c")
@@ -233,6 +242,7 @@ def interactive():
     try:
         expect("ModelIsle")
         expect("ready", b"2")
+        expect("X Stop   Enter View instance", b"1")
         expect("Stop instance", b"x")
         expect("Request accepted", b"\r")
         expect("\033[?1049l", b"\x03")

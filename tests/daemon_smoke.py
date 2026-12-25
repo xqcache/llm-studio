@@ -154,11 +154,21 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         call("rm", "--alias", "local-demo", "--yes", code=3)
         call("rm", identifier, "--yes", code=3)
         assert (root / "models" / repo / filename).read_bytes() == data
-        call("stop", "--all")
+        assert call("serve", identifier, "-d")["reused"]
+        assert len(call("ps")["items"]) == 1
+        call("stop", "--alias", "local-demo")
         for _ in range(50):
             if not call("ps")["items"]:
                 break
             time.sleep(.15)
+        assert not call("ps")["items"]
+        call("serve", identifier, "-d")
+        call("stop", identifier)
+        for _ in range(50):
+            if not call("ps")["items"]:
+                break
+            time.sleep(.15)
+        assert not call("ps")["items"]
         direct = call("serve", str(root / "models" / repo / filename), "-d")
         call("rm", identifier, "--yes", code=3)
         call("stop", direct["id"])

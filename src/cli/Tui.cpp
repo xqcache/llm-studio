@@ -212,6 +212,12 @@ Map act(const Map &request) {
         if (op=="start" || op=="download") {
             auto ready=Ipc::ensure(true);
             if (ready.contains("error")) return ready;
+            // Refresh at confirmation too, including when an older daemon is still serving.
+            if (op=="start") for (const auto &v : ready.value("instances").toList()) {
+                const auto job=v.toMap();
+                if (job.value("modelId")==request.value("modelId") && job.value("state")!="failed")
+                    return job;
+            }
         }
         return Ipc::call(request);
     } catch (const Failure &e) { return {{"code",e.code},{"error",e.message}}; }
@@ -251,6 +257,30 @@ struct Dashboard {
     Map selected() const {return data.rows[page].value(cursor[page]).toMap();}
     Map version() const {return variants.value(variant).toMap();}
     QString route(bool tool=false) const {return (tool?toolSystem():data.modelSystem)?"system":"direct";}
+    List activeJobs(const QString &model={}) const {
+        List jobs;
+        for (const auto &v : data.rows[Instances]) {
+            const auto job=v.toMap();
+            if (job.value("state")!="failed" && (model.isEmpty() || job.value("modelId")==model))
+                jobs<<v;
+        }
+        return jobs;
+    }
+    void stopJob(const Map &job) {
+        if (job.value("state")=="stopping") {
+            notice=tr("Already stopping","正在停止，请稍候");
+            timer.invalidate();
+            return;
+        }
+        question=tr("Stop instance","停止实例")+" · "+str(job,"model")+" · "+str(job,"engine")+
+            " :"+str(job,"port")+" · "+idOf(job);
+        pending={{"op","stop"},{"generation",job.value("generation")},{"id",idOf(job)}};
+    }
+    void showJobs(const List &jobs) {
+        page=Instances;
+        cursor[Instances]=data.rows[Instances].indexOf(jobs.first());
+        if (jobs.size()>1) notice=tr("Multiple instances. Select one and press X.","多个实例，请选中目标后按 X 停止");
+    }
     void settingsRows() {
         List rows;
         auto add=[&](QString key,QString title,QString value,QString desc){
@@ -335,7 +365,10 @@ struct Dashboard {
     }
     QString keys() const {
         switch (page) {
-        case Models: return tr("S Start   E Engine","S 启动   E 切换引擎")+"  "+(engine.isEmpty()?tr("No engine","未安装"):engine);
+        case Models:
+            if (!selected().isEmpty() && !activeJobs(idOf(selected())).isEmpty())
+                return tr("X Stop   Enter View instance","X 停止   Enter 查看实例");
+            return tr("S Start   E Engine","S 启动   E 切换引擎")+"  "+(engine.isEmpty()?tr("No engine","未安装"):engine);
         case Instances: return tr("C Chat   L Logs   X Stop   T Range","C 对话   L 日志   X 停止   T 时间范围");
         case Downloads: return tr("P Pause / resume   X Cancel","P 暂停或继续   X 取消下载");
         case Images: return tr("P Move up next   X Cancel","P 提至下一张   X 取消生成");
@@ -538,10 +571,9 @@ struct Dashboard {
             switch (page) {
             case Models:
                 a=str(m,"name"); b=str(m,"quant"); d=bytes(m,"bytes"); sub=str(m,"author",str(m,"cliAlias"));
-                for (const auto &instance : data.rows[Instances]) {
-                    auto job=instance.toMap();
-                    if (job.value("modelId")==idOf(m) && job.value("state")=="ready")
-                        sub+="   "+tr("● Running","● 运行中");
+                if (const auto jobs=activeJobs(idOf(m)); !jobs.isEmpty()) {
+                    const auto state=str(jobs.first().toMap(),"state");
+                    sub=(state=="ready"?tr("Running","运行中"):stateText(state))+" · "+sub;
                 }
                 break;
             case Instances:
@@ -622,9 +654,12 @@ struct Dashboard {
             line("ID  "+id);
             line(str(m,"repo"),Dim);
             if (lower) pair(tr("Alias","别名"),str(m,"cliAlias"),Mint);
-            pair(tr("Engine","推理引擎"),engine.isEmpty()?"—":engine,Purple);
-            const auto saved=LaunchProfile::saved(engine,id);
-            pair(tr("Context","上下文"),QString::number(LaunchProfile::context(saved)),Blue);
+            const auto job=activeJobs(id).value(0).toMap();
+            const auto current=job.isEmpty()?engine:str(job,"engine");
+            pair(tr("Engine","推理引擎"),current.isEmpty()?"—":current,Purple);
+            if (!job.isEmpty()) pair(stateText(str(job,"state")),":"+str(job,"port"),Mint);
+            pair(tr("Context","上下文"),job.isEmpty()?QString::number(LaunchProfile::context(
+                 LaunchProfile::saved(current,id))):str(job,"context"),Blue);
             pair(tr("Vision file","视觉组件"),m.value("vision").toBool()?tr("Present","已配置"):tr("None","无"));
             pair(tr("Quantization","量化版本"),str(m,"quant")+" "+str(m,"editionLabel",""),Purple);
             pair(tr("Files","文件数量"),str(m,"parts"));
@@ -634,7 +669,7 @@ struct Dashboard {
             qint64 active=0;
             for (const auto &item : data.rows[Instances]) {
                 const auto job=item.toMap();
-                if (job.value("state")!="failed" && !(job.value("modelId")==id && job.value("engine")==engine))
+                if (job.value("state")!="failed" && job.value("modelId")!=id)
                     active+=job.value("weightBytes").toLongLong();
             }
             if (lower) pair(tr("Other instances","其他实例"),sizeText(active));
@@ -896,7 +931,10 @@ struct Dashboard {
             if (!msg.isEmpty()) c.put(1,boundary,w-2,msg,Amber);
             c.rule(0,h-2,w);
             const QString tail=tr("? Help   Q Quit","? 帮助   Q 退出");
-            const QString shortcuts=w>=70?
+            const bool canStop=!activeJobs().isEmpty();
+            const QString shortcuts=canStop?
+                (w>=70?tr("X Stop   T Range   2 Instances   R Refresh","X 停止   T 时间范围   2 实例   R 刷新"):
+                       tr("X Stop   2 Instances","X 停止   2 实例")):w>=70?
                 tr("T Range   2 Instances   Tab Switch   R Refresh","T 时间范围   2 实例   Tab 切页   R 刷新"):
                 tr("T Range   Tab Switch","T 时间范围   Tab 切页");
             auto legend=[&](int x,const QString &labels) {
@@ -909,6 +947,7 @@ struct Dashboard {
             };
             legend(1,shortcuts);
             legend(w-1-width(tail),tail);
+            if (!pending.isEmpty()) dialog(c,w,h);
             return c.lines();
         }
         {
@@ -926,7 +965,7 @@ struct Dashboard {
                 bottom-=plot;
                 chart(c,0,bottom,left,plot,false,str(selected(),"generation"));
             }
-            if (page==Models && bottom-top>=10) {
+            if (page==Models && bottom-top>=10 && activeJobs(idOf(selected())).isEmpty()) {
                 int height=qBound(3,int(data.engines.size())+2,6);
                 bottom-=height;
                 c.box(0,bottom,left,height,tr("Inference engine","推理引擎"),tr("E Switch","E 切换"));
@@ -1068,6 +1107,13 @@ struct Dashboard {
         auto id=identity(m);
         const bool enter=isEnter(key);
         if (key=='t' && (page==Overview || page==Instances)) {span=(span+1)%3;return;}
+        if (page==Overview && (key=='x' || enter)) {
+            const auto jobs=activeJobs();
+            if (jobs.isEmpty()) return;
+            if (key=='x' && jobs.size()==1) stopJob(jobs.first().toMap());
+            else showJobs(jobs);
+            return;
+        }
         if (page==Discover) {
             if (key=='i') {
                 imageSearch=!imageSearch;
@@ -1143,6 +1189,14 @@ struct Dashboard {
         }
         if (page==Instances && (key=='c' || enter)) {openChat(m);return;}
         if (page==Images && m.value("state")!="queued" && m.value("state")!="running") return;
+        if (page==Models && (key=='s' || enter || key=='x' || key=='e')) {
+            const auto jobs=activeJobs(id);
+            if (!jobs.isEmpty()) {
+                if (key=='x' && jobs.size()==1) stopJob(jobs.first().toMap());
+                else showJobs(jobs);
+                return;
+            }
+        }
         if (page==Models && key=='e' && !data.engines.isEmpty()) {
             engine=data.engines[(data.engines.indexOf(engine)+1)%data.engines.size()];
             return;
@@ -1150,15 +1204,15 @@ struct Dashboard {
         if (page==Models && (key=='s' || enter)) {
             if (engine.isEmpty()) { notice=tr("Install a supported engine first","请先安装支持后台运行的引擎"); return; }
             question=tr("Start via ","启动引擎 ")+engine;
-            pending={{"op","start"},{"engine",engine},{"modelId",id}};
+            pending={{"op","start"},{"engine",engine},{"modelId",id},{"singleModel",true}};
         } else if (page==Instances && key=='l') {
             logId=id;
             filter=0;
             timer.invalidate();
             return;
         } else if (page==Instances && key=='x') {
-            question=tr("Stop instance","停止实例");
-            pending={{"op","stop"},{"generation",m.value("generation")},{"id",id}};
+            stopJob(m);
+            return;
         } else if (page==Downloads && (key=='p' || key=='x')) {
             const bool resume=phase(m)=="paused" || phase(m)=="failed";
             question=key=='x'?tr("Cancel download","取消下载"):resume?tr("Resume download","继续下载"):tr("Pause download","暂停下载");

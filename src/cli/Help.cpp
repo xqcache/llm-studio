@@ -30,7 +30,7 @@ const Entry commands[] = {
     {"serve", "MODEL", "Start a local inference service", "启动本地推理服务"},
     {"ps", "", "List background instances", "列出后台实例"},
     {"logs", "ID", "Show recent instance logs", "查看实例的近期日志"},
-    {"stop", "ID", "Stop a background instance", "停止后台实例"},
+    {"stop", "(INSTANCE | MODEL | --alias NAME | --all)", "Stop a background instance", "停止后台实例"},
     {"image", "COMMAND", "Generate images and manage the shared queue", "生成图片与管理共享队列"},
     {"ocr", "FILE", "Recognize a local document using a vision instance", "用本机视觉实例识别文档"},
     {"chat", "COMMAND", "Manage local chat history", "管理本机对话历史"},
@@ -148,7 +148,7 @@ QString render(const QString &topic) {
     const bool update = topic=="update";
     const bool modelVersion = topic=="check" || update;
     const bool metadata = versions || topic=="search" || modelVersion;
-    if (run || topic=="serve" || topic=="inspect" || topic=="rm" || modelVersion)
+    if (run || topic=="serve" || topic=="inspect" || topic=="stop" || topic=="rm" || modelVersion)
         option("    --alias NAME","Select a local model by alias instead of ID","使用本地模型别名代替 ID");
     if (topic=="studiofile export") {
         option("    --alias NAME","Select a local alias","按本地别名选择");
