@@ -4,25 +4,42 @@ ModelIsle 原名 LLM Studio。升级后可继续使用原来的工作目录、�
 
 在 macOS 和 Windows 上下载、运行和管理本地语言模型与生图模型。在同一个工作台里对话、识别文档和生成图片，或通过兼容 OpenAI 的 API 接入其他应用。
 
-**[下载便携版](https://github.com/xqcache/modelisle/releases/latest)** · [使用指南](docs/usage.md) · [编译与部署](#build) · [致谢](#credits)
+**[下载便携版](https://github.com/xqcache/modelisle/releases/latest)** · [TUI 运行截图](#tui-交互式终端) · [使用指南](docs/usage.md) · [编译与部署](#build) · [致谢](#credits)
 
-## 命令行与终端面板
+## TUI 交互式终端
 
-[CLI 手册](docs/cli/commands.md) · [本机调用示例](docs/cli/examples.md) · [开发路线](docs/development/roadmap.md)
+运行 `modelisle tui`，可直接在终端查看生成速度和功耗、启停模型、选择量化版本、管理下载和继续对话。按 `0` 到 `8` 切换页面，按 `?` 查看快捷键。操作前按 `Enter` 确认，按 `Esc` 取消。
 
-0.3.0 起，便携版包含命令行客户端 `modelisle` 和后台服务 `modelisled`。可以在终端管理模型、流式对话、生成图片和识别文档。
+[![TUI 运行总览，左侧为生成速度和整机功率，右侧为设备资源和运行任务，底部为当前服务](docs/screenshots/tui/overview.png)](docs/screenshots/tui/overview.png)
+
+| **本地模型 · 查看运行状态和内存预算** | **发现模型 · 对比量化版本和下载大小** |
+| --- | --- |
+| [![模型列表和已运行实例的端口、量化及上下文](docs/screenshots/tui/models.png)](docs/screenshots/tui/models.png) | [![按关键词搜索模型，查看 AI 匹配建议和下载计划](docs/screenshots/tui/variants.png)](docs/screenshots/tui/variants.png) |
+| **下载队列 · 查看网速、进度和剩余时间** | **80 列终端 · 窄屏下的运行总览** |
+| [![三个并行下载任务和一个已暂停任务](docs/screenshots/tui/downloads.png)](docs/screenshots/tui/downloads.png) | [![80 列终端内纵向排列的速度与功率图表](docs/screenshots/tui/narrow.png)](docs/screenshots/tui/narrow.png) |
+
+点击图片可查看原图。以上画面由 macOS 上 ModelIsle 0.3.0 的实际终端输出渲染，模型、仓库、任务和推理数据为模拟示例。
+
+### 启动 TUI
 
 - macOS 安装到「应用程序」后，运行 `/Applications/ModelIsle.app/Contents/Helpers/modelisle tui`。
 - Windows 在解压目录打开 PowerShell，运行 `.\bin\modelisle.exe tui`。
 - Linux 可按 [CLI 手册](docs/cli/commands.md#从源码构建) 独立编译。
+- 远程主机已将 `modelisle` 加入 PATH 时，运行 `ssh -t HOST modelisle tui`。建议使用 UTF-8 终端和等宽字体。
 
-运行 [`modelisle tui`](docs/cli/commands.md#交互式终端面板) 打开终端面板。按 `0` 到 `8` 切换运行总览、模型、实例、下载、生图、发现、工具、会话和设置。按 `?` 查看快捷键。通过 SSH 连接时使用 `ssh -t HOST modelisle tui`，终端会按窗口宽度自动调整布局。
+在模型页按 `S` 启动模型。模型已运行时，按 `Enter` 查看对应实例，按 `X` 停止。退出面板用 `Q`，常驻实例和下载任务会继续运行。[查看全部按键](docs/cli/commands.md#交互式终端面板)
+
+## 命令行与后台服务
+
+[CLI 手册](docs/cli/commands.md) · [本机调用示例](docs/cli/examples.md) · [开发路线](docs/development/roadmap.md)
+
+0.3.0 起，便携版包含命令行客户端 `modelisle` 和后台服务 `modelisled`。
 
 同一工作目录下，桌面和命令行共享语言模型服务与下载队列。用「运行总览」右上角的「启动服务」启动本地 llama.cpp 或 macOS 上的 Splash 后，可用 `modelisle ps` 查看实例、端口和用量。也可以从命令行启动，在桌面继续对话、查看日志或停止指定实例。关闭窗口后，常驻实例和后台下载会继续运行。需要登录时自动启动后台程序，可在「偏好设置」中开启，默认关闭。
 
 用 `modelisle image list` 查看本地生图配置，运行 `modelisle image generate "雨后的山间小路" -d` 提交任务。桌面与终端共用生成队列和图片库。已有视觉实例时，用 `modelisle ocr page.png --output page.md` 识别文档，结果不会写入聊天历史。[更多示例](docs/cli/commands.md#图片生成与文档识别)
 
-## 功能与运行截图
+## 桌面功能与运行截图
 
 ![运行总览显示模型选择、服务启停、实时速度曲线、内存占用和快捷参数](docs/screenshots/studio/overview.png)
 

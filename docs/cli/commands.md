@@ -30,9 +30,9 @@ macOS 桌面包内的命令在 `/Applications/ModelIsle.app/Contents/Helpers/mod
 
 运行 `modelisle tui` 打开终端，默认进入本地模型。用方向键或 J/K 选择条目，按 Tab 或数字键切换页面。推荐 120 列、30 行。总览在 98 列、40 行时，左侧上下显示生成速度和整机功率，右侧显示设备资源和运行任务，底部列出本机服务。按 `T` 切换两张图的时间范围。今日用电和输出来自本地统计，缺失的读数以 `—` 表示。96 列起并排显示列表与详情，窄屏改为上下排列。最小可用尺寸为 48 列、12 行，小窗口只显示主要信息。
 
-[120 列模型页](../screenshots/tui/models.png) · [发现与量化](../screenshots/tui/variants.png) · [80 列总览](../screenshots/tui/narrow.png)
+[运行总览](../screenshots/tui/overview.png) · [本地模型](../screenshots/tui/models.png) · [发现与量化](../screenshots/tui/variants.png) · [下载队列](../screenshots/tui/downloads.png) · [80 列总览](../screenshots/tui/narrow.png)
 
-截图来自云端 Linux 的终端输出，模型和仓库使用模拟数据。
+截图由 macOS 上 ModelIsle 0.3.0 的实际终端输出渲染，模型、仓库、任务和推理数据为模拟示例。
 
 使用 SSH 时可以先登录再运行，或直接执行 `ssh -t HOST modelisle tui`。使用 UTF-8 终端和等宽字体。面板按变化的行刷新，支持真彩色、256 色和基础 ANSI 色。设置 `NO_COLOR=1` 可关闭配色。终端不支持框线时，在设置页切换为 ASCII 边框。
 
