@@ -166,7 +166,9 @@ def interactive():
         expect("fixture", b"fixture")
         assert b"fixture" in expect("> _", b"\n")
         expect("ready", b"/exit\n")
-        expect("fixture", b"7")
+        # "fixture" can also be the instance alias in a buffered frame.
+        # Wait for the archived reply to appear before requesting deletion.
+        expect("Assistant", b"7")
         expect("Delete conversation", b"x")
         # Old confirmation keys must never delete the conversation.
         expect("No change", b"yY\x1b")
