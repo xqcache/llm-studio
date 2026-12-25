@@ -100,4 +100,32 @@ struct Sample {
     double watts=-1, speed=-1;
     QHash<QString,double> rates;
 };
+
+// Keep the actual peak per time bucket. Fill only the space between
+// consecutive, on-time readings. An unavailable sample breaks the line.
+template<class Read>
+QList<double> chartBins(const QList<Sample> &samples,int columns,qint64 duration,int refresh,Read read) {
+    QList<double> bins(columns,-1.);
+    if (samples.isEmpty()) return bins;
+    int previous=-1;
+    double prior=-1;
+    qint64 time=0;
+    for (const auto &s : samples) {
+        const auto age=samples.last().time-s.time;
+        if (age<0 || age>=duration) continue;
+        const int i=columns-1-int(age*columns/duration);
+        const double value=read(s);
+        if (value<0 || !qIsFinite(value)) { previous=-1; continue; }
+        if (previous>=0 && refresh>0 && s.time>time && s.time-time<=refresh*1500) {
+            for (int j=previous+1;j<i;++j)
+                bins[j]=prior+(value-prior)*(j-previous)/(i-previous);
+        }
+        bins[i]=qMax(bins[i],value);
+        previous=i;
+        prior=value;
+        time=s.time;
+    }
+    return bins;
+}
+
 }

@@ -7,6 +7,7 @@
 #endif
 #include <QLocalServer>
 #include <QNetworkProxyFactory>
+#include <QSslSocket>
 #ifndef Q_OS_WIN
 #include <sys/stat.h>
 #endif
@@ -28,6 +29,11 @@ int main(int argc, char **argv) {
     QLockFile lock(path("run/llmsd.lock"));
     lock.setStaleLockTime(0);
     if (!lock.tryLock()) return 3;
+#ifdef Q_OS_MACOS
+    // Keep the TLS plugin bound to this process's Qt frameworks, even when
+    // an app upgrade replaces the bundle before the first HTTPS request.
+    (void)QSslSocket::supportsSsl();
+#endif
     QNetworkProxyFactory::setUseSystemConfiguration(true);
     QLocalServer server;
     server.setSocketOptions(QLocalServer::UserAccessOption);

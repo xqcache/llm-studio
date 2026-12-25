@@ -29,6 +29,9 @@ QJsonDocument metadata(QUrl url, bool offline, const QString &route, bool refres
         }
         if (offline) fail(4,tr("No cached metadata","没有离线元数据"));
     }
+    if (url.scheme()=="https" && !QSslSocket::supportsSsl())
+        fail(1,tr("TLS unavailable. Restart ModelIsle and check the Qt TLS plugin.",
+                  "TLS 不可用，请重新启动 ModelIsle 并检查 Qt TLS 插件。"));
     QNetworkAccessManager net;
     if (!DownloadRoute::apply(net,route)) fail(2,"Invalid proxy");
     QNetworkRequest req(url);

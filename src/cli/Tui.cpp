@@ -5,11 +5,13 @@
 #include "daemon/LaunchMemory.h"
 #include "engine/LaunchProfile.h"
 #include <QtConcurrent>
+#include <QSslSocket>
 #include "TuiCanvas.h"
 #include "TuiMetrics.h"
 #include "core/History.h"
 #include "engine/Tools.h"
 #include <array>
+#include <algorithm>
 
 namespace Cli {
 namespace {
@@ -366,25 +368,22 @@ struct Dashboard {
         c.box(x,y,w,h,power?tr("System power","整机功率"):tr("Generation speed","生成速度"),
               full?QString():hint,full && !power?Mint:Edge,ink);
         const int label=y+(full && h>=11?2:1);
-        c.put(x+2,label,n,reading,ink);
+        c.put(x+2,label,n,reading,power?Watts:Speed);
         if (full) {
             if (width(reading)+width(hint)+1>n) hint=power?num(data.today.systemWh.value_or(-1))+" Wh":intervals[span];
-            c.right(x+2,label,n,hint,power?Dim:Mint);
+            c.right(x+2,label,n,hint,Dim);
+            const QString active="["+intervals[span]+"]";
+            if (!power && hint.contains(active)) {
+                const int start=x+2+n-width(hint)+width(hint.left(hint.indexOf(active)));
+                c.put(start,label,width(active),active,Speed);
+            }
         }
         if (h<4) return;
-        QList<double> bins(n,-1.);
-        double peak=-1;
-        const qint64 duration=minutes[span]*60000;
-        if (!history.isEmpty()) for (const auto &s : history) {
-            auto age=history.last().time-s.time;
-            if (age<0 || age>=duration) continue;
-            int i=n-1-int(age*n/duration);
-            bins[i]=qMax(bins[i],value(s));
-            peak=qMax(peak,bins[i]);
-        }
-        const int axis=y+h-2-(full && h>=11);
-        const int baseline=full?axis-1:y+h-2;
+        const auto bins=chartBins(history,n,minutes[span]*60000,interval(),value);
+        const double peak=*std::max_element(bins.cbegin(),bins.cend());
         const int top=label+1+(full && h>=9);
+        const int axis=qMin(y+h-2,top+qMax(3,h/4));
+        const int baseline=full?axis-1:y+h-2;
         const int rows=baseline-top+1;
         if (full) {
             const QString ago=span==0?tr("-60 s","-60 秒"):"-"+intervals[span];
@@ -399,12 +398,11 @@ struct Dashboard {
             c.put(x+2,top+rows/2,n,idle,Dim);
             return;
         }
-        const QString blocks=c.ascii?" .:-=+*#@":" ▁▂▃▄▅▆▇█";
+        // Leave headroom above the tallest column and keep zero readings flat.
+        const int height=rows*8-(rows>=5?4:0);
         for (int i=0;i<n;++i) {
-            if (bins[i]<0) continue;
-            int units=qMax(1,qRound(bins[i]*rows*8/peak));
-            for (int j=0;j<rows && units>0;++j,units-=8)
-                c.put(x+2+i,baseline-j,1,blocks.mid(qMin(8,units),1),ink);
+            if (bins[i]<=0) continue;
+            c.column(x+2+i,baseline,qMax(1,qRound(bins[i]/peak*height)),power);
         }
     }
     double rate() const {
@@ -423,7 +421,7 @@ struct Dashboard {
             const int line=y+1+index*step+(h>=13);
             if (width(label)+width(value)>=n) value=percent(load);
             c.put(x+2,line,n,label,Dim);
-            c.right(x+2,line,n,value,ink);
+            c.right(x+2,line,n,value,index==0?Speed:Title);
             if (bars) {
                 int fill=load<0?0:qRound(qBound(0.,load,1.)*n);
                 auto block=c.ascii?u'#':u'▮';
@@ -446,7 +444,7 @@ struct Dashboard {
         for (const auto &v : data.rows[Instances]) running+=v.toMap().value("state")=="ready";
         auto task=[&](int row,QString title,QString value,Ink ink) {
             c.put(x+2,y+row,w-5-width(value),title,Dim);
-            c.right(x+2,y+row,w-4,value,ink);
+            c.right(x+2,y+row,w-4,value,ink==Text?Title:ink);
         };
         int start=h>=11?2:1,step=h>=10?2:1;
         task(start,tr("Online","在线实例"),QString::number(running)+tr(""," 个"),Mint);
@@ -467,7 +465,7 @@ struct Dashboard {
         if (wide) {
             const int left=(w-1)*61/100;
             const int right=w-1-left;
-            const int a=body/2, b=(body*53)/100;
+            const int a=body/2, b=qRound(body*0.53);
             chart(c,0,top,left,a,false);
             chart(c,0,top+a,left,body-a,true);
             resources(c,left+1,top,right,b);
@@ -863,7 +861,7 @@ struct Dashboard {
         const int tabRow=spacious?2:1;
         const int dashboardTop=tabRow+(spacious?3:2);
         const QString brand=simple()?"> ModelIsle":"◢▲ ModelIsle";
-        c.put(1,0,14,brand,Mint);
+        c.put(1,0,14,brand,Speed);
         if (w>=65) c.put(2+width(brand),0,18,"v" STUDIO_VERSION,Dim);
         QString status=loading?tr("Loading","正在读取"):data.pid?
             (simple()?QString("* "):QString("● "))+tr("Online","在线")+"  PID "+QString::number(data.pid):tr("Daemon stopped","后台未启动");
@@ -898,10 +896,19 @@ struct Dashboard {
             if (!msg.isEmpty()) c.put(1,boundary,w-2,msg,Amber);
             c.rule(0,h-2,w);
             const QString tail=tr("? Help   Q Quit","? 帮助   Q 退出");
-            c.put(1,h-1,w-3-width(tail),w>=70?
+            const QString shortcuts=w>=70?
                 tr("T Range   2 Instances   Tab Switch   R Refresh","T 时间范围   2 实例   Tab 切页   R 刷新"):
-                tr("T Range   Tab Switch","T 时间范围   Tab 切页"),Mint);
-            c.right(1,h-1,w-2,tail,Text);
+                tr("T Range   Tab Switch","T 时间范围   Tab 切页");
+            auto legend=[&](int x,const QString &labels) {
+                for (const auto &part:labels.split("   ")) {
+                    auto key=part.section(' ',0,0);
+                    c.put(x,h-1,width(key),key,Speed);
+                    c.put(x+width(key),h-1,width(part)-width(key),part.mid(key.size()),Title);
+                    x+=width(part)+3;
+                }
+            };
+            legend(1,shortcuts);
+            legend(w-1-width(tail),tail);
             return c.lines();
         }
         {
@@ -1309,6 +1316,11 @@ int tui(QStringList args) {
         snapshot(observe());
         return 0;
     }
+#ifdef Q_OS_MACOS
+    // Keep the TLS plugin bound to this process's Qt frameworks, even when
+    // an app upgrade replaces the bundle before the first HTTPS request.
+    (void)QSslSocket::supportsSsl();
+#endif
     return Dashboard().run();
 }
 }
