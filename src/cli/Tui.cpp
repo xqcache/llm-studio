@@ -14,6 +14,8 @@
 namespace Cli {
 namespace {
 using namespace Tui;
+bool isEnter(int key) { return key=='\r' || key=='\n'; }
+
 enum Page { Models, Instances, Downloads, Images, Discover, Engines, Sessions, Settings, Overview, Pages };
 const QStringList sections{"models","instances","downloads","images"};
 struct Snapshot {
@@ -685,8 +687,8 @@ struct Dashboard {
              "X     "+tr("Stop instance","停止实例"),"T     "+tr("Chart range","时间范围")},
             {"P     "+tr("Pause / resume / promote","暂停 / 继续 / 提前"),"X     "+tr("Cancel","取消任务"),"/     "+tr("Search","搜索模型"),
              "A/V   "+tr("Match / version","匹配 / 版本"),"D     "+tr("Download plan","下载计划")},
-            {"U     "+tr("Check engines","检查工具更新"),"B     "+tr("Roll back","版本回退"),"Enter "+tr("Apply / continue","应用 / 继续对话"),
-             "X/Z   "+tr("Delete / clear chats","删除 / 清空会话"),"Esc   "+tr("Return","返回")}};
+            {"U     "+tr("Check engines","检查工具更新"),"B     "+tr("Roll back","版本回退"),"Enter "+tr("Confirm / continue","确认 / 继续对话"),
+             "X/Z   "+tr("Delete / clear chats","删除 / 清空会话"),"Esc   "+tr("Cancel / back","取消 / 返回")}};
         int half=(h-2)/2;
         for (int j=0;j<4;++j) {
             int x=j%2*(w/2),y=1+j/2*half;
@@ -770,7 +772,7 @@ struct Dashboard {
         c.box(x,y,n,height,tr("Confirm","确认操作"),lines.size()>height-5?"PgUp/PgDn":"");
         for (int i=0;i<height-5;++i) c.put(x+2,y+1+i,n-4,lines[start+i],i==0 || !memory.isEmpty()?Amber:Text);
         c.rule(x+2,y+height-3,n-4);
-        c.put(x+2,y+height-2,n-4,tr("[y/N] Y Confirm   Enter / Esc Cancel","[y/N] Y 确认   Enter / Esc 取消"),Mint);
+        c.put(x+2,y+height-2,n-4,tr("Enter Confirm   Esc Cancel","Enter 确认   Esc 取消"),Mint);
     }
     QStringList render(QSize size) const {
         int w=qBound(1,size.width()-1,240),h=qBound(1,size.height(),100);
@@ -935,7 +937,7 @@ struct Dashboard {
             searching=false;
             chat.clear();
             timer.invalidate();
-        } else if (key==13 || key==10) {
+        } else if (isEnter(key)) {
             if (!searching) {sendMessage();return;}
             searching=false;
             term=input.trimmed();
@@ -957,7 +959,7 @@ struct Dashboard {
     void choose(int key) {
         auto m=selected();
         auto id=identity(m);
-        const bool enter=key==10 || key==13;
+        const bool enter=isEnter(key);
         if (key=='t' && (page==Overview || page==Instances)) {span=(span+1)%3;return;}
         if (page==Discover) {
             if (key=='i') {
@@ -1151,7 +1153,7 @@ struct Dashboard {
             }
             if (searching || !chat.isEmpty()) {edit(key);continue;}
             if (!pending.isEmpty()) {
-                if (key=='y' || key=='Y') {
+                if (isEnter(key)) {
                     if (pending.value("op")=="setting") saveSetting(idOf(pending));
                     else if (pending.value("op")=="erase") {
                         bool changed=false;
@@ -1159,7 +1161,8 @@ struct Dashboard {
                         else notice=changed?tr("History changed. Review again.","会话已变化，请重新确认"):tr("Deleted","已删除");
                         timer.invalidate();
                     } else submit(pending);
-                } else notice=tr("No change","已取消操作");
+                } else if (key==27) notice=tr("No change","已取消操作");
+                else continue;
                 pending.clear();
                 scroll=0;
                 memory.clear();

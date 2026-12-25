@@ -176,6 +176,8 @@ QString render(const QString &topic) {
                     "  5 发现  6 工具  7 会话  8 设置")
               << tr("  Tab switches panels, arrows select, ? shows keys, q quits.",
                     "  Tab 切换页面，方向键选择，? 查看按键，q 退出。")
+              << tr("  In prompts, Enter confirms and Esc cancels.",
+                    "  在确认框中，Enter 确认，Esc 取消。")
               << tr("  Pipes, --json and --table always use snapshot mode.",
                     "  管道、--json 和 --table 自动使用快照模式。");
     }

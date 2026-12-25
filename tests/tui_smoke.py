@@ -62,13 +62,13 @@ def memory_pressure():
     try:
         expect("large")
         expect("启动引擎", b"s")
-        report = expect("仍要启动", b"y")
+        report = expect("仍要启动", b"\r")
         assert "建议预算".encode() in report and f"内存 {ram:.1f} GiB".encode() in report
-        expect("已取消操作", b"n")
+        expect("已取消操作", b"\x1b")
         assert not json.loads(cli("ps", "--json"))["items"]
         expect("启动引擎", b"s")
-        expect("仍要启动", b"y")
-        expect("就绪", b"y")
+        expect("仍要启动", b"\r")
+        expect("就绪", b"\r")
         expect("\033[?1049l", b"q")
         assert proc.wait(timeout=4) == 0
     finally:
@@ -133,8 +133,8 @@ def interactive():
         expect("Fixture-4B-GGUF", b"\n")
         expect("Q4_K_M", b"\n")
         expect("Q8_0.gguf", b"v")
-        expect("Cancel", b"d")
-        expect("No change", b"\n")
+        expect("Enter Confirm   Esc Cancel", b"d")
+        expect("No change", b"\x1b")
         expect("Engines", b"6")
         expect("Conversations", b"7")
         expect("Preferences", b"8")
@@ -148,14 +148,15 @@ def interactive():
         expect("second", b"\033[B")
         expect("sample", b"\033[A")
         expect("Start via", b"s")
-        expect("No change", b"n")
+        expect("No change", b"\x1b")
         assert not json.loads(cli("daemon", "status", "--json"))["running"]
         resize(8, 32)
         expect("Resize")
         resize(24, 84)
         expect("sample")
-        expect("Start via", b"s")
-        expect("ready", b"y")
+        expect("Start via", b"\r")
+        # Other letters leave the prompt open until Enter confirms it.
+        expect("ready", b"nN\n")
         rows = json.loads(cli("tui", "--json"))["items"]
         ident = next(r["id"] for r in rows if r["section"] == "instances")
         expect("Health probe", b"l")
@@ -167,13 +168,14 @@ def interactive():
         expect("ready", b"/exit\n")
         expect("fixture", b"7")
         expect("Delete conversation", b"x")
-        expect("No change", b"n")
+        # Old confirmation keys must never delete the conversation.
+        expect("No change", b"yY\x1b")
         expect("ready", b"2")
         expect("Stop instance", b"x")
-        expect("No change", b"n")
+        expect("No change", b"\x1b")
         expect("Pause / resume", b"\t")
         expect("Cancel download", b"x")
-        expect("Request accepted", b"y")
+        expect("Request accepted", b"\r")
         assert not json.loads(cli("downloads", "--json"))["items"]
         # A CLI job appears in the other client. Only a local test process is started.
         images = subprocess.run([exe, "image", "jobs", "--json"], capture_output=True, env=env, timeout=8)
@@ -183,14 +185,14 @@ def interactive():
             expect("Search models", b"5")
             expect("Studio-Canvas", b"i")
             expect("demo.Q4.gguf", b"\n")
-            expect("Cancel", b"d")
-            expect("No change", b"\n")
+            expect("Enter Confirm   Esc Cancel", b"d")
+            expect("No change", b"\x1b")
             expect("Pause / resume", b"3")
             task = json.loads(cli("image", "generate", "slow", "-d", "--json"))["id"]
             expect("Move up next", b"\033[C")
             expect("Canvas", b"r")
             expect("Cancel image", b"x")
-            expect("Request accepted", b"y")
+            expect("Request accepted", b"\r")
             assert json.loads(cli("image", "status", task, "--json"))["state"] == "cancelled"
         expect("Stop", b"2")
         expect("\033[?1049l", b"q")
@@ -211,7 +213,7 @@ def interactive():
         expect("ModelIsle")
         expect("ready", b"2")
         expect("Stop instance", b"x")
-        expect("Request accepted", b"y")
+        expect("Request accepted", b"\r")
         expect("\033[?1049l", b"\x03")
         assert proc.wait(timeout=4) == 0 and settings() == saved
         for _ in range(40):
@@ -272,7 +274,9 @@ with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as tmp
         shutil.copy(fixture, server)
         plain = cli("tui")
         assert plain == cli("tui", "--once") and b"sample" in plain
-        assert b"|" in cli("tui", "--table") and b"--once" in cli("tui", "--help")
+        assert b"|" in cli("tui", "--table")
+        help_text = cli("tui", "--help")
+        assert all(key in help_text for key in (b"--once", b"Enter", b"Esc"))
         rows = json.loads(cli("tui", "--json"))["items"]
         assert rows[0]["state"] == "stopped" and rows[1]["name"] == "示例模型"
         assert json.loads(cli("tui", "--bad", "--json", code=2))["code"] == 2
