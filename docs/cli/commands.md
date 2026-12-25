@@ -119,6 +119,22 @@ modelisle update ID --direct
 
 前台下载或更新完成后列出实际模型目录和主权重路径。使用 `-d` 在后台执行时，可用 `modelisle download status ID` 查询结果。随时可用 `modelisle inspect ID --json` 查看 `directory`、`weightPath` 和全部已登记且存在的文件路径 `filePaths`。多分片主权重的 `weightPath` 指向首个分片。
 
+## Studiofile 与离线迁移
+
+使用 `modelisle list` 选择已登记、有固定仓库修订号和完整哈希的 GGUF 模型。导出到一个尚不存在的目录。只需要清单时加 `--manifest-only`，随后用 `verify 目录 --local` 对照本机模型文件。
+
+```sh
+modelisle studiofile export ID ./bundle
+modelisle studiofile verify ./bundle
+# 将整个 bundle 目录复制到另一台机器后执行
+modelisle studiofile import ./bundle --dry-run
+modelisle studiofile import ./bundle --yes
+```
+
+可用 `--alias NAME` 替代 ID，或用 `作者/仓库 --quant Q8_0` 筛选本地版本。多项匹配时需选择具体 ID，脚本返回退出码 3。清单锁定仓库、修订号、具体文件、角色、大小和 SHA-256，包含已关联的视觉投影与 DFlash2 草稿文件。所有步骤均可断网执行。
+
+只导入可信来源的离线包。校验可以发现文件与清单不一致，无法证明清单的发布者身份。导入会重新生成本地登记信息，复用相同文件，拒绝覆盖冲突文件和已有模型。离线包不含推理工具、机器配置、别名、凭据或会话。生图配置和缺少来源信息的手动导入模型暂不支持。
+
 ## 批量检查与 DFlash2
 
 ```sh
@@ -232,4 +248,4 @@ modelisle rm MODEL
 - 「偏好设置 → 登录时启动后台服务」默认关闭。打开后，下次登录只启动当前用户的 `modelisled`，不自动加载模型或开启网关。切换工作目录前请先结束相关任务。
 - 桌面安装包包含 `modelisled` 时，语言模型、视觉投影和 DFlash2 的下载由后台服务管理。可在「下载管理」或用 `modelisle downloads` 查看同一队列，通过 `modelisle download pause ID`、`resume ID`、`cancel ID` 控制任务。一次下载使用提交时选定的连接方式。应用重新打开时会恢复任务列表，已暂停的下载需手动继续。无后台程序的独立桌面构建仍使用本地下载。生图模型下载和推理工具安装继续由各自模块管理。
 - 网关默认关闭，只提供已启动实例的文本推理，不下载或自动唤醒模型。仅在可信本机使用，不要将端口转发到公网。
-- [后续阶段](../development/roadmap.md)包含离线导出、Studiofile 和扩展工具。
+- [后续阶段](../development/roadmap.md)包含生图离线部署和扩展工具。

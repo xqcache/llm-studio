@@ -1,4 +1,4 @@
-add_executable(modelisle main.cpp Tui.cpp Terminal.cpp Media.cpp ModelNames.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
+add_executable(modelisle main.cpp Tui.cpp Studiofile.cpp Terminal.cpp Media.cpp ModelNames.cpp Help.cpp Table.cpp Client.cpp Catalog.cpp Engines.cpp ../engine/Tools.cpp)
 target_compile_definitions(modelisle PRIVATE STUDIO_HEADLESS)
 set(script_root "${PROJECT_SOURCE_DIR}/scripts")
 qt_add_resources(modelisle cli_scripts PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES
@@ -28,6 +28,9 @@ if(BUILD_TESTING)
     set_tests_properties(model_routes PROPERTIES TIMEOUT 35)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME studiofile_smoke COMMAND "${Python3_EXECUTABLE}" -IB
+            "${PROJECT_SOURCE_DIR}/tests/studiofile_smoke.py" "$<TARGET_FILE:modelisle>")
+        set_tests_properties(studiofile_smoke PROPERTIES TIMEOUT 45)
         add_test(NAME cli_smoke COMMAND "${Python3_EXECUTABLE}" -IB
             "${PROJECT_SOURCE_DIR}/tests/cli_smoke.py" "$<TARGET_FILE:modelisle>")
         set_tests_properties(cli_smoke PROPERTIES TIMEOUT 45)

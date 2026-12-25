@@ -21,6 +21,7 @@ const Entry commands[] = {
     {"check", "(MODEL | --alias NAME | --all)", "Check for changed model files", "检查模型文件更新"},
     {"update", "MODEL", "Update changed model files", "更新有变化的模型文件"},
     {"inspect", "MODEL", "Show local model details", "查看本地模型详情"},
+    {"studiofile", "COMMAND", "Export, verify or import a pinned offline model", "导出、校验或导入固定版本的离线模型"},
     {"alias", "COMMAND", "Set or reset a local CLI alias", "设置或恢复本地模型别名"},
     {"rm", "MODEL", "Remove a local model, keeping shared files", "移除本地模型，保留共享文件"},
     {"", "", "Inference and chat", "推理与对话"},
@@ -48,6 +49,9 @@ const Entry commands[] = {
 };
 
 const Entry actions[] = {
+    {"studiofile export", "MODEL DIR", "Write a new offline bundle", "将本地模型导出到新目录"},
+    {"studiofile verify", "DIR", "Verify files against Studiofile", "按 Studiofile 校验文件"},
+    {"studiofile import", "DIR", "Verify and install a local bundle", "校验并导入本地离线包"},
     {"image list","","Show local image profiles","列出本地生图配置"},
     {"image generate","PROMPT","Generate a PNG in the gallery","生成 PNG 并保存到图片库"},
     {"image jobs","","List pending and running jobs","查看排队和运行中的任务"},
@@ -146,6 +150,15 @@ QString render(const QString &topic) {
     const bool metadata = versions || topic=="search" || modelVersion;
     if (run || topic=="serve" || topic=="inspect" || topic=="rm" || modelVersion)
         option("    --alias NAME","Select a local model by alias instead of ID","使用本地模型别名代替 ID");
+    if (topic=="studiofile export") {
+        option("    --alias NAME","Select a local alias","按本地别名选择");
+        option("    --quant Q","Filter local candidates by quantization","按量化筛选本地候选版本");
+        option("    --manifest-only","Write only Studiofile after checking files","校验后只写清单");
+    }
+    if (topic=="studiofile verify")
+        option("    --local","Check files in this workspace","校验当前工作目录中的模型文件");
+    if (topic=="studiofile import")
+        option("    --dry-run","Check the bundle and conflicts without writing","校验离线包与冲突，不写入");
     if (topic=="check") {
         option("    --all","Check installed models and drafts","检查全部已安装模型和草稿组件");
         option("    --draft","Check only linked drafts, or all with --all","只查关联的 DFlash2，配合 --all 查全部组件");
@@ -221,7 +234,7 @@ QString render(const QString &topic) {
     const bool chatRemoval = topic=="chat rm" || topic=="chat clear";
     if (chatRemoval) option("    --dry-run","Preview which chats would be removed","预览删除范围，不删除会话");
     if (topic=="rm") option("    --dry-run","List affected files without changing them","预览移除范围，不修改文件");
-    if (run || pull || update || engine || topic=="engine rollback" || topic=="rm" || chatRemoval)
+    if (run || pull || update || engine || topic=="engine rollback" || topic=="rm" || chatRemoval || topic=="studiofile import")
         option("    --yes","Skip the confirmation prompt","跳过确认提示");
     option("-h, --help","Display this help and exit","显示帮助并退出");
     if (topic.isEmpty()) option("    --version","Print version information and exit","显示版本信息并退出");

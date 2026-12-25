@@ -189,6 +189,7 @@ static int execute(QStringList args) {
     if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
     if (cmd=="tui") return tui(args.mid(1));
     if (cmd=="image" || cmd=="ocr") return media(args);
+    if (cmd=="studiofile") { studiofile(args.mid(1)); return 0; }
     if (cmd=="alias") { changeAlias(args.mid(1)); return 0; }
     if (cmd=="rm" || cmd=="remove" || cmd=="delete") { removeModel(args.mid(1)); return 0; }
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));
