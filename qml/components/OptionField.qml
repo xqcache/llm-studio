@@ -9,7 +9,7 @@ Option {
     label: itemDef[0]
     toggle: itemDef.length === 1
     values: unavailable ? ["unavailable"] : itemDef[1] || []
-    titles: unavailable ? [win.has ? "模型不支持" : "请先选择模型"] : itemDef[2] || values
+    titles: unavailable ? [win.has ? qsTr("模型不支持") : qsTr("请先选择模型")] : itemDef[2] || values
     value: unavailable ? "unavailable" : win.draft[key]
     enabled: !unavailable && win.has && studio.canEditProfile && (!win.externalService || key === "replyLimit" || key === "temperature")
     onEdited: function (selection) {

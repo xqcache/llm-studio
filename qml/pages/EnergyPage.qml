@@ -22,7 +22,7 @@ ColumnLayout {
     readonly property var systemStats: meter.machine || ({})
     readonly property var toolStats: (meter.reports || {})[key] || ({})
     readonly property var stats: scope === 1 ? systemStats : toolStats
-    readonly property string systemLabel: "整机"
+    readonly property string systemLabel: qsTr("整机")
     readonly property var session: (scope === 1 ? systemStats.today : toolStats.session) || ({})
     readonly property bool current: meter.running === key && !!meter.sessionId
     readonly property var live: current ? meter.live || ({}) : ({})
@@ -75,7 +75,7 @@ ColumnLayout {
             }
             partial = Math.abs(total - row.wh) > Math.max(1e-9, row.wh * 1e-9);
             if (partial && !total)
-                return { value: null, label: "缺少分时数据" };
+                return { value: null, label: qsTr("缺少分时数据") };
             rmb = ((total - low) * rates.peak + low * rates.valley) / 1000;
         }
         const label = rmb > 0 && rmb < 0.0001 ? "< ¥0.0001" : "¥" + rmb.toFixed(rmb < 0.1 ? 4 : 2);
@@ -85,14 +85,14 @@ ColumnLayout {
     function trendLabel(row) { return showCost ? cost(row) : amount(row); }
     function units(wh) {
         if (wh > 0 && wh < 0.01)
-            return "< 0.00001 度";
-        return (wh / 1000).toFixed(wh < 10 ? 5 : wh < 100 ? 4 : 3) + " 度";
+            return qsTr("< 0.00001 度");
+        return (wh / 1000).toFixed(wh < 10 ? 5 : wh < 100 ? 4 : 3) + qsTr(" 度");
     }
     function duration(seconds) {
         const sec = Math.floor(seconds || 0);
         if (sec < 60)
-            return sec + " 秒";
-        return (sec >= 3600 ? Math.floor(sec / 3600) + " 小时 " : "") + Math.floor(sec % 3600 / 60) + " 分钟";
+            return sec + qsTr(" 秒");
+        return (sec >= 3600 ? Math.floor(sec / 3600) + qsTr(" 小时 ") : "") + Math.floor(sec % 3600 / 60) + qsTr(" 分钟");
     }
     function watts(value) {
         if (value > 0 && value < 0.01) return "< 0.01 W";
@@ -127,7 +127,7 @@ ColumnLayout {
     }
     Hint {
         visible: !!energyPage.meter.notice
-        text: energyPage.meter.notice || ""
+        text: win.ui(energyPage.meter.notice)
         Layout.fillWidth: true
     }
     RowLayout {
@@ -136,9 +136,9 @@ ColumnLayout {
             objectName: "energyModel"
             Layout.preferredWidth: boxWidth + 72
             Layout.fillWidth: false
-            label: "统计模型"
+            label: qsTr("统计模型")
             values: energyPage.ids
-            titles: energyPage.meter.labels || []
+            titles: (energyPage.meter.labels || []).map((label, i) => energyPage.ids[i] ? label : win.ui(label))
             value: energyPage.key
             boxWidth: Math.max(100, Math.min(310, energyPage.width * 0.28, energyPage.width - (energyPage.timed ? 625 : 535) - ratesRow.implicitWidth))
             onEdited: function (selection) {
@@ -150,13 +150,13 @@ ColumnLayout {
         }
         Segment {
             Layout.preferredWidth: energyPage.width < 900 ? 180 : 215
-            labels: ["全部", energyPage.systemLabel, "推理工具"]
+            labels: [qsTr("全部"), energyPage.systemLabel, qsTr("推理工具")]
             selected: energyPage.scope
             onPick: index => energyPage.scope = index
         }
         Pill {
             objectName: "rateMode"
-            text: energyPage.timed ? "峰谷电价" : "统一电价"
+            text: energyPage.timed ? qsTr("峰谷电价") : qsTr("统一电价")
             color: energyPage.timed ? win.colors.selected : win.colors.track
             ink: energyPage.timed ? win.colors.accent : win.colors.secondary
             implicitHeight: 28
@@ -164,19 +164,19 @@ ColumnLayout {
         RowLayout {
             id: ratesRow
             spacing: 5
-            Caption { visible: energyPage.timed; text: "峰" }
+            Caption { visible: energyPage.timed; text: qsTr("峰") }
             LabelText {
                 objectName: "rateValue"
                 font.weight: Font.DemiBold
-                text: energyPage.timed ? energyPage.rates.peak : (energyPage.price ?? "未设置")
+                text: energyPage.timed ? energyPage.rates.peak : (energyPage.price ?? qsTr("未设置"))
             }
-            Caption { visible: energyPage.timed; text: "  谷" }
+            Caption { visible: energyPage.timed; text: qsTr("  谷") }
             LabelText {
                 visible: energyPage.timed
                 font.weight: Font.DemiBold
                 text: energyPage.rates.valley ?? ""
             }
-            Caption { visible: energyPage.priced; text: "元/度" }
+            Caption { visible: energyPage.priced; text: qsTr("元/度") }
         }
         RowLayout {
             visible: energyPage.timed
@@ -185,7 +185,7 @@ ColumnLayout {
             Caption {
                 id: bandLabel
                 objectName: "ratePeriod"
-                text: energyPage.valleyNow ? "当前谷时" : "当前峰时"
+                text: energyPage.valleyNow ? qsTr("当前谷时") : qsTr("当前峰时")
                 color: energyPage.valleyNow ? win.colors.positive : win.colors.warning
                 font.weight: Font.Medium
             }
@@ -194,7 +194,7 @@ ColumnLayout {
             objectName: "editTariff"
             kind: "outline"
             glyph: "cog"
-            text: "电价设置"
+            text: qsTr("电价设置")
             background: Rectangle {
                 radius: 8
                 color: parent.hovered ? win.colors.selected : win.colors.panel
@@ -218,14 +218,14 @@ ColumnLayout {
                 spacing: 5
                 RowLayout {
                     PanelTitle {
-                        text: "实时功率"
+                        text: qsTr("实时功率")
                     }
                     Item {
                         Layout.fillWidth: true
                     }
                     Pill {
-                        text: energyPage.scope !== 2 && energyPage.machineLive.systemSource ? energyPage.machineLive.systemSource :
-                              !energyPage.current || energyPage.scope === 1 ? (energyPage.meter.live?.systemW != null ? "整机采集中" : "整机读数不可用") : energyPage.live.watts == null ? "推理读数暂缺" : energyPage.incomplete ? "部分数据" : energyPage.live.active ? "推理中" : "空闲"
+                        text: energyPage.scope !== 2 && energyPage.machineLive.systemSource ? win.ui(energyPage.machineLive.systemSource) :
+                              !energyPage.current || energyPage.scope === 1 ? (energyPage.meter.live?.systemW != null ? qsTr("整机采集中") : qsTr("整机读数不可用")) : energyPage.live.watts == null ? qsTr("推理读数暂缺") : energyPage.incomplete ? qsTr("部分数据") : energyPage.live.active ? qsTr("推理中") : qsTr("空闲")
                         ink: energyPage.live.active ? win.colors.teal : win.colors.muted
                         color: energyPage.live.active ? win.colors.positiveBg : win.colors.track
                     }
@@ -233,14 +233,14 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 18
-                    Series { visible: energyPage.scope !== 2; ink: energyPage.cpuColor; name: energyPage.gpuOnly ? "仅 GPU" : "整机" }
+                    Series { visible: energyPage.scope !== 2; ink: energyPage.cpuColor; name: energyPage.gpuOnly ? qsTr("仅 GPU") : qsTr("整机") }
                     Metric {
                         visible: energyPage.scope !== 2
                         color: energyPage.cpuColor
                         font.pixelSize: win.compact ? 20 : 24
                         text: energyPage.watts(energyPage.machineLive.systemW ?? energyPage.machineLive.systemGpuW)
                     }
-                    Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; marker: liveCurve.inference; name: "推理估算" }
+                    Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; marker: liveCurve.inference; name: qsTr("推理估算") }
                     Metric {
                         visible: energyPage.scope !== 1
                         objectName: "modelWatts"
@@ -261,17 +261,17 @@ ColumnLayout {
                         (energyPage.scope === 0 && (!energyPage.incremental || energyPage.live.systemW == null)))
                     HoverHandler { id: curveHover }
                     ToolTip.visible: curveHover.hovered
-                    ToolTip.text: "CPU  " + energyPage.watts(energyPage.live.cpuW) + "    整机 GPU  " + energyPage.watts(energyPage.machineLive.systemGpuW)
-                        + "\n推理优先按整机功率减去启动前 60 秒的空闲中位数估算，其他应用也会影响结果。"
+                    ToolTip.text: "CPU  " + energyPage.watts(energyPage.live.cpuW) + qsTr("    整机 GPU  ") + energyPage.watts(energyPage.machineLive.systemGpuW)
+                        + qsTr("\n推理优先按整机功率减去启动前 60 秒的空闲中位数估算，其他应用也会影响结果。")
                 }
                 Caption {
                     readonly property bool missing: energyPage.scope !== 2 && !!energyPage.machineLive.systemSource && energyPage.machineLive.systemW == null
                     visible: missing || (energyPage.current && energyPage.scope !== 1)
                     font.pixelSize: 12
-                    text: missing ? (energyPage.gpuOnly ? "显卡功率不计入整机电费" : "需要整机传感器或电池放电读数") :
-                        energyPage.incremental ? (energyPage.scope === 0 && energyPage.live.systemW != null ? "整机曲线  ·  " : "") +
-                          "推理估算按整机减去空闲基线 " + energyPage.watts(energyPage.live.systemBaselineW)
-                        : energyPage.live.watts != null ? "CPU + GPU 估算" : "等待采样"
+                    text: missing ? (energyPage.gpuOnly ? qsTr("显卡功率不计入整机电费") : qsTr("需要整机传感器或电池放电读数")) :
+                        energyPage.incremental ? (energyPage.scope === 0 && energyPage.live.systemW != null ? qsTr("整机曲线  ·  ") : "") +
+                          qsTr("推理估算按整机减去空闲基线 ") + energyPage.watts(energyPage.live.systemBaselineW)
+                        : energyPage.live.watts != null ? qsTr("CPU + GPU 估算") : qsTr("等待采样")
                 }
             }
         }
@@ -285,13 +285,13 @@ ColumnLayout {
                 spacing: 5
                 RowLayout {
                     PanelTitle {
-                        text: energyPage.scope === 1 ? "整机 · 今日用电" : "推理工具" + (energyPage.current || !energyPage.session.seconds ? " · 本次用电" : " · 上次用电")
+                        text: energyPage.scope === 1 ? qsTr("整机 · 今日用电") : qsTr("推理工具") + (energyPage.current || !energyPage.session.seconds ? qsTr(" · 本次用电") : qsTr(" · 上次用电"))
                     }
                     Item {
                         Layout.fillWidth: true
                     }
                     Caption {
-                        text: energyPage.session.seconds ? "已采样 " + energyPage.duration(energyPage.session.seconds) : energyPage.scope === 1 ? "暂无整机记录" : energyPage.current ? "等待推理采样" : "暂无推理记录"
+                        text: energyPage.session.seconds ? qsTr("已采样 ") + energyPage.duration(energyPage.session.seconds) : energyPage.scope === 1 ? qsTr("暂无整机记录") : energyPage.current ? qsTr("等待推理采样") : qsTr("暂无推理记录")
                     }
                 }
                 RowLayout {
@@ -308,11 +308,11 @@ ColumnLayout {
                     }
                 }
                 Caption {
-                    text: energyPage.scope === 1 ? "包含本机所有应用的用电" : "每百万 Token   " + win.electricity(energyPage.session.perMillion)
+                    text: energyPage.scope === 1 ? qsTr("包含本机所有应用的用电") : qsTr("每百万 Token   ") + win.electricity(energyPage.session.perMillion)
                 }
                 Caption {
                     Layout.fillWidth: true
-                    text: "平均 " + energyPage.watts(energyPage.session.averageW) + "    ·    峰值 " + energyPage.watts(energyPage.session.peakW)
+                    text: qsTr("平均 ") + energyPage.watts(energyPage.session.averageW) + qsTr("    ·    峰值 ") + energyPage.watts(energyPage.session.peakW)
                 }
             }
         }
@@ -338,7 +338,7 @@ ColumnLayout {
                     spacing: 2
                     RowLayout {
                         Caption {
-                            text: ["今日", "本周", "本月", "今年"][period.index]
+                            text: [qsTr("今日"), qsTr("本周"), qsTr("本月"), qsTr("今年")][period.index]
                         }
                         Item {
                             Layout.fillWidth: true
@@ -347,7 +347,7 @@ ColumnLayout {
                             visible: period.totals.pending || period.totals.partial > 0
                             font.pixelSize: 12
                             color: win.colors.warning
-                            text: period.totals.pending ? "待校准" : "采样不全"
+                            text: period.totals.pending ? qsTr("待校准") : qsTr("采样不全")
                         }
                     }
                     Repeater {
@@ -362,7 +362,7 @@ ColumnLayout {
                             Layout.fillHeight: true
                             spacing: 6
                             Caption {
-                                text: ["整机电费", "整机功耗", "推理电费", "推理功耗"][metricRow.modelData]
+                                text: [qsTr("整机电费"), qsTr("整机功耗"), qsTr("推理电费"), qsTr("推理功耗")][metricRow.modelData]
                                 font.pixelSize: win.compact ? 12 : 13
                                 color: metricRow.system ? win.colors.accent : win.colors.teal
                             }
@@ -394,11 +394,11 @@ ColumnLayout {
                                 font.weight: metricRow.power ? Font.Normal : Font.DemiBold
                                 text: metricRow.power ? (metricRow.row?.seconds
                                     ? energyPage.amount(metricRow.row) : "—")
-                                    : !energyPage.priced ? "未设电价" : energyPage.cost(metricRow.row)
+                                    : !energyPage.priced ? qsTr("未设电价") : energyPage.cost(metricRow.row)
                                 HoverHandler { id: metricHover }
                                 ToolTip.visible: metricHover.hovered
-                                ToolTip.text: metricRow.power ? "平均功率  " + energyPage.watts(metricRow.row?.averageW)
-                                    : "整机已含推理电费，两项不可相加。* 仅计有分时记录的电量。"
+                                ToolTip.text: metricRow.power ? qsTr("平均功率  ") + energyPage.watts(metricRow.row?.averageW)
+                                    : qsTr("整机已含推理电费，两项不可相加。* 仅计有分时记录的电量。")
                             }
                         }
                     }
@@ -419,13 +419,13 @@ ColumnLayout {
             RowLayout {
                 spacing: 17
                 PanelTitle {
-                    text: "近 7 天"
+                    text: qsTr("近 7 天")
                 }
                 Segment {
                     objectName: "trendMode"
                     Layout.preferredWidth: 132
                     Layout.preferredHeight: 28
-                    labels: ["功耗", "电费"]
+                    labels: [qsTr("功耗"), qsTr("电费")]
                     selected: energyPage.showCost ? 1 : 0
                     onPick: index => studio.setViewOption("energyCostChart", index === 1)
                 }
@@ -434,10 +434,10 @@ ColumnLayout {
                 }
                 Caption {
                     visible: energyPage.showCost && !energyPage.priced
-                    text: "请先设置电价"
+                    text: qsTr("请先设置电价")
                 }
-                Series { visible: energyPage.scope !== 2; ink: energyPage.cpuColor; name: "整机" }
-                Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; name: "推理" }
+                Series { visible: energyPage.scope !== 2; ink: energyPage.cpuColor; name: qsTr("整机") }
+                Series { visible: energyPage.scope !== 1; ink: energyPage.gpuColor; name: qsTr("推理") }
             }
             Item {
                 Layout.fillWidth: true
@@ -501,16 +501,16 @@ ColumnLayout {
                                         }
                                         HoverHandler { id: pointer }
                                         ToolTip.visible: pointer.hovered && !!column.row?.seconds
-                                        ToolTip.text: (column.modelData ? "推理 " : "整机 ") + energyPage.amount(column.row)
-                                            + "  ·  平均 " + energyPage.watts(column.row?.averageW)
-                                            + (energyPage.priced ? "\n预计电费   " + energyPage.cost(column.row) : "")
+                                        ToolTip.text: (column.modelData ? qsTr("推理 ") : qsTr("整机 ")) + energyPage.amount(column.row)
+                                            + qsTr("  ·  平均 ") + energyPage.watts(column.row?.averageW)
+                                            + (energyPage.priced ? qsTr("\n预计电费   ") + energyPage.cost(column.row) : "")
                                     }
                                 }
                             }
                             Caption {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                text: energyPage.stats.bars?.[day.index]?.date || ""
+                                text: win.ui(energyPage.stats.bars?.[day.index]?.date)
                                 color: day.index === 6 ? win.colors.accent : win.colors.muted
                             }
                         }

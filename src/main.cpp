@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #endif
 #include "engine/Studio.h"
+#include "engine/UiLanguage.h"
 #include "engine/DesktopDownloads.h"
 #include "daemon/Start.h"
 #include "engine/Tools.h"
@@ -71,6 +72,7 @@ int main(int argc, char** argv)
     Studio studio(&library);
     if (shared) studio.images.share();
     QQmlApplicationEngine engine;
+    UiLanguage language(studio, engine);
     engine.rootContext()->setContextProperty("toolsManager", &tools);
     engine.rootContext()->setContextProperty("studio", &studio);
     engine.rootContext()->setContextProperty("library", &library);

@@ -46,7 +46,7 @@ RowLayout {
         profiles.currentIndex = Math.max(0, index);
         activeProfile = chosen.id || "";
         if (index < 0 && m.profile)
-            win.msg("原模型配置不可用，请重新选择");
+            win.msg(qsTr("原模型配置不可用，请重新选择"));
         defaults();
         for (const [key, field] of Object.entries({
             prompt,
@@ -107,7 +107,7 @@ RowLayout {
     }
     FileDialog {
         id: input
-        nameFilters: ["图片 (*.png *.jpg *.jpeg *.webp)"]
+        nameFilters: [qsTr("图片 (*.png *.jpg *.jpeg *.webp)")]
         onAccepted: init.text = paint.service.local(selectedFile)
     }
     FileDialog {
@@ -141,16 +141,16 @@ RowLayout {
         contentItem: ColumnLayout {
             spacing: 14
             PanelTitle {
-                text: "可用内存可能不足"
+                text: qsTr("可用内存可能不足")
             }
             LabelText {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: "实际占用与模型量化、分辨率及其他任务有关。继续可能导致系统卡顿。"
+                text: qsTr("实际占用与模型量化、分辨率及其他任务有关。继续可能导致系统卡顿。")
             }
             Btn {
                 visible: win.ready
-                text: "停止语言服务后生成"
+                text: qsTr("停止语言服务后生成")
                 enabled: studio.canPower && !studio.chat.generating
                 onClicked: {
                     risk.close();
@@ -159,7 +159,7 @@ RowLayout {
                 }
             }
             Btn {
-                text: "降低至 512 × 512 并返回调整"
+                text: qsTr("降低至 512 × 512 并返回调整")
                 onClicked: {
                     risk.close();
                     w.text = h.text = "512";
@@ -167,11 +167,11 @@ RowLayout {
             }
             RowLayout {
                 Btn {
-                    text: "取消"
+                    text: qsTr("取消")
                     onClicked: risk.close()
                 }
                 Btn {
-                    text: "继续尝试"
+                    text: qsTr("继续尝试")
                     kind: "danger"
                     onClicked: {
                         risk.close();
@@ -191,16 +191,16 @@ RowLayout {
         background: Card {}
         contentItem: ColumnLayout {
             PanelTitle {
-                text: "提示词预设"
+                text: qsTr("提示词预设")
             }
             RowLayout {
                 Field {
                     id: title
-                    placeholderText: "预设名称"
+                    placeholderText: qsTr("预设名称")
                     Layout.fillWidth: true
                 }
                 Btn {
-                    text: "保存当前"
+                    text: qsTr("保存当前")
                     enabled: !!title.text
                     onClicked: paint.service.preset(title.text, paint.fields())
                 }
@@ -218,7 +218,7 @@ RowLayout {
                         text: modelData.name
                     }
                     Btn {
-                        text: "使用"
+                        text: qsTr("使用")
                         onClicked: {
                             prompt.text = modelData.prompt;
                             negative.text = modelData.negative;
@@ -226,7 +226,7 @@ RowLayout {
                         }
                     }
                     Btn {
-                        text: "删除"
+                        text: qsTr("删除")
                         kind: "danger"
                         onClicked: paint.service.preset(modelData.name, {})
                     }
@@ -234,14 +234,14 @@ RowLayout {
             }
             RowLayout {
                 Btn {
-                    text: "导入"
+                    text: qsTr("导入")
                     onClicked: {
                         presetFile.fileMode = FileDialog.OpenFile;
                         presetFile.open();
                     }
                 }
                 Btn {
-                    text: "导出"
+                    text: qsTr("导出")
                     onClicked: {
                         presetFile.fileMode = FileDialog.SaveFile;
                         presetFile.open();
@@ -276,7 +276,7 @@ RowLayout {
                     id: profiles
                     Layout.fillWidth: true
                     model: paint.service.profiles.map(p => p.name)
-                    displayText: currentText || "请先添加模型"
+                    displayText: currentText || qsTr("请先添加模型")
                     onModelChanged: {
                         const index = paint.service.profiles.findIndex(p => p.id === paint.activeProfile)
                         if (index >= 0) currentIndex = index
@@ -290,7 +290,7 @@ RowLayout {
                     }
                 }
                 Btn {
-                    text: "配置"
+                    text: qsTr("配置")
                     onClicked: win.imagePage(3)
                 }
             }
@@ -307,16 +307,16 @@ RowLayout {
                     spacing: 9
                     RowLayout {
                         LabelText {
-                            text: "提示词"
+                            text: qsTr("提示词")
                             Layout.fillWidth: true
                         }
                         Btn {
-                            text: "预设"
+                            text: qsTr("预设")
                             kind: "link"
                             onClicked: presets.open()
                         }
                         Btn {
-                            text: "还原"
+                            text: qsTr("还原")
                             visible: !!paint.original
                             kind: "link"
                             onClicked: {
@@ -325,18 +325,18 @@ RowLayout {
                             }
                         }
                         Btn {
-                            text: "优化"
+                            text: qsTr("优化")
                             objectName: "optimizePrompt"
-                            tip: (win.ready || win.defaultChat) ? "使用当前语言模型润色提示词" : "润色需要先启动本机对话模型"
+                            tip: (win.ready || win.defaultChat) ? qsTr("使用当前语言模型润色提示词") : qsTr("润色需要先启动本机对话模型")
                             kind: "link"
                             onClicked: {
                                 if (!win.ready && !win.defaultChat) {
-                                    win.ask("优化提示词需要对话模型",
-                                            "请在「运行总览 → 语言模型」选择并启动对话模型，再回到工作台点击「优化」。原始提示词会保留。生图使用的文本编码器只负责理解提示词。",
-                                            "前往语言模型", () => { win.imageMode = false; win.page = 0 })
+                                    win.ask(qsTr("优化提示词需要对话模型"),
+                                            qsTr("请在「运行总览 → 语言模型」选择并启动对话模型，再回到工作台点击「优化」。原始提示词会保留。生图使用的文本编码器只负责理解提示词。"),
+                                            qsTr("前往语言模型"), () => { win.imageMode = false; win.page = 0 })
                                 } else if (!prompt.text.trim()) {
                                     prompt.forceActiveFocus()
-                                    win.msg("请先输入要润色的提示词")
+                                    win.msg(qsTr("请先输入要润色的提示词"))
                                 } else {
                                     if (win.defaultChat) paint.service.optimizeManaged(prompt.text,win.defaultChat)
                                     else paint.service.optimize(prompt.text)
@@ -347,7 +347,7 @@ RowLayout {
                     Editor {
                         id: prompt
                         objectName: "imagePrompt"
-                        placeholderText: "描述画面、光线与风格…"
+                        placeholderText: qsTr("描述画面、光线与风格…")
                         Keys.onPressed: event => {
                             if (event.matches(StandardKey.Paste))
                                 event.accepted = paint.service.pasteReference()
@@ -357,16 +357,16 @@ RowLayout {
                     Editor {
                         id: negative
                         visible: !!paint.kind.negative
-                        placeholderText: "反向提示词（可选）"
+                        placeholderText: qsTr("反向提示词（可选）")
                     }
                     RowLayout {
                         Field {
                             id: init
                             objectName: "imageReference"
-                            Accessible.name: "参考图"
+                            Accessible.name: qsTr("参考图")
                             Layout.fillWidth: true
                             Layout.minimumWidth: 60
-                            placeholderText: "粘贴图片或文件路径"
+                            placeholderText: qsTr("粘贴图片或文件路径")
                             Keys.onPressed: event => {
                                 if (event.matches(StandardKey.Paste))
                                     event.accepted = paint.service.pasteReference()
@@ -386,7 +386,7 @@ RowLayout {
                         Btn {
                             id: choose
                             objectName: "chooseReference"
-                            text: "选择参考图"
+                            text: qsTr("选择参考图")
                             onClicked: paint.service.supportsPhotos() ? sources.open() : input.open()
                             Popup {
                                 id: sources
@@ -399,13 +399,13 @@ RowLayout {
                                 contentItem: ColumnLayout {
                                     spacing: 2
                                     Btn {
-                                        text: "从文件选择"
+                                        text: qsTr("从文件选择")
                                         Layout.fillWidth: true
                                         kind: "link"
                                         onClicked: { sources.close(); input.open() }
                                     }
                                     Btn {
-                                        text: "从照片选择"
+                                        text: qsTr("从照片选择")
                                         Layout.fillWidth: true
                                         kind: "link"
                                         onClicked: { sources.close(); paint.service.choosePhoto() }
@@ -415,7 +415,7 @@ RowLayout {
                         }
                         Btn {
                             objectName: "clearReference"
-                            tip: "清除参考图"
+                            tip: qsTr("清除参考图")
                             visible: !!init.text
                             glyph: "close"
                             kind: "icon"
@@ -443,7 +443,7 @@ RowLayout {
                         LabelText {
                             anchors.centerIn: parent
                             visible: reference.status !== Image.Ready
-                            text: reference.status === Image.Error ? "无法预览这张图片" : "读取参考图…"
+                            text: reference.status === Image.Error ? qsTr("无法预览这张图片") : qsTr("读取参考图…")
                             color: win.colors.muted
                         }
                         AbstractButton {
@@ -452,7 +452,7 @@ RowLayout {
                             anchors.fill: parent
                             enabled: reference.status === Image.Ready
                             hoverEnabled: true
-                            Accessible.name: "放大参考图"
+                            Accessible.name: qsTr("放大参考图")
                             onClicked: zoom.show(reference.source)
                             background: Item {}
                             contentItem: Item {}
@@ -470,7 +470,7 @@ RowLayout {
                             LabelText {
                                 id: caption
                                 anchors.centerIn: parent
-                                text: "参考图 · 点击放大"
+                                text: qsTr("参考图 · 点击放大")
                                 color: win.colors.secondary
                                 font.pixelSize: 12
                             }
@@ -479,7 +479,7 @@ RowLayout {
                     RowLayout {
                         visible: !!init.text
                         LabelText {
-                            text: "重绘强度"
+                            text: qsTr("重绘强度")
                         }
                         Field {
                             id: strength
@@ -489,7 +489,7 @@ RowLayout {
                     }
                     RowLayout {
                         LabelText {
-                            text: "尺寸"
+                            text: qsTr("尺寸")
                         }
                         Field {
                             id: w
@@ -524,7 +524,7 @@ RowLayout {
                     }
                     RowLayout {
                         LabelText {
-                            text: "生成数量"
+                            text: qsTr("生成数量")
                             Layout.fillWidth: true
                         }
                         QuantityBox {
@@ -539,14 +539,14 @@ RowLayout {
                         id: advanced
                         checkable: true
                         kind: "link"
-                        text: checked ? "收起高级参数" : "高级参数与 LoRA"
+                        text: checked ? qsTr("收起高级参数") : qsTr("高级参数与 LoRA")
                         glyph: "down"
                     }
                     ColumnLayout {
                         visible: advanced.checked
                         RowLayout {
                             LabelText {
-                                text: "步数"
+                                text: qsTr("步数")
                             }
                             Field {
                                 id: steps
@@ -566,7 +566,7 @@ RowLayout {
                         }
                         RowLayout {
                             LabelText {
-                                text: "种子 · -1 随机"
+                                text: qsTr("种子 · -1 随机")
                             }
                             Field {
                                 id: seed
@@ -578,7 +578,7 @@ RowLayout {
                             Field {
                                 id: lora
                                 Layout.fillWidth: true
-                                placeholderText: "LoRA 文件（可选）"
+                                placeholderText: qsTr("LoRA 文件（可选）")
                             }
                             Btn {
                                 glyph: "folder"
@@ -586,7 +586,7 @@ RowLayout {
                             }
                             ChoiceBox {
                                 Layout.preferredWidth: 92
-                                displayText: "已下载"
+                                displayText: qsTr("已下载")
                                 model: paint.service.files.filter(f => /lora|lightning/i.test(f) && !f.endsWith("/"))
                                 onActivated: i => {
                                     lora.text = model[i];
@@ -601,7 +601,7 @@ RowLayout {
                         RowLayout {
                             visible: !!lora.text
                             LabelText {
-                                text: "LoRA 权重"
+                                text: qsTr("LoRA 权重")
                             }
                             Field {
                                 id: multiplier
@@ -610,7 +610,7 @@ RowLayout {
                             }
                         }
                         Btn {
-                            text: "从 PNG 恢复参数"
+                            text: qsTr("从 PNG 恢复参数")
                             kind: "link"
                             onClicked: parameters.open()
                         }
@@ -619,8 +619,8 @@ RowLayout {
             }
             Btn {
                 objectName: "generateOrInstall"
-                text: paint.needsTool ? "安装 " + paint.tool.name :
-                      paint.waiting ? "正在停止语言服务" : paint.service.active ? "添加到队列" : "开始生成"
+                text: paint.needsTool ? qsTr("安装 ") + paint.tool.name :
+                      paint.waiting ? qsTr("正在停止语言服务") : paint.service.active ? qsTr("添加到队列") : qsTr("开始生成")
                 enabled: paint.needsTool ? !paint.service.installation :
                          !paint.waiting && !!paint.chosen.id && !!prompt.text.trim()
                 kind: "major"
@@ -652,21 +652,21 @@ RowLayout {
                 anchors.centerIn: parent
                 visible: !canvas.source.toString()
                 PanelTitle {
-                    text: paint.service.active ? "正在生成…" : paint.needsTool ? "模型已就绪，请先安装推理工具" : paint.service.profiles.length ? "在左侧输入提示词" : "开始生成第一张图片"
+                    text: paint.service.active ? qsTr("正在生成…") : paint.needsTool ? qsTr("模型已就绪，请先安装推理工具") : paint.service.profiles.length ? qsTr("在左侧输入提示词") : qsTr("开始生成第一张图片")
                     Layout.alignment: Qt.AlignHCenter
                 }
                 RowLayout {
                     visible: !paint.service.profiles.length
                     Btn {
-                        text: "安装引擎"
+                        text: qsTr("安装引擎")
                         onClicked: win.imagePage(7)
                     }
                     Btn {
-                        text: "发现模型"
+                        text: qsTr("发现模型")
                         onClicked: win.imagePage(4)
                     }
                     Btn {
-                        text: "添加本地模型"
+                        text: qsTr("添加本地模型")
                         kind: "major"
                         onClicked: win.imagePage(3)
                     }
@@ -683,15 +683,15 @@ RowLayout {
         RowLayout {
             visible: !!paint.viewed.id
             Btn {
-                text: "放大"
+                text: qsTr("放大")
                 onClicked: zoom.show(canvas.source)
             }
             Btn {
-                text: "复制"
+                text: qsTr("复制")
                 onClicked: paint.service.copy(paint.viewed.id)
             }
             Btn {
-                text: "复用参数"
+                text: qsTr("复用参数")
                 onClicked: paint.restore(paint.viewed)
             }
             LabelText {
@@ -702,34 +702,34 @@ RowLayout {
             }
             StudioCheck {
                 id: clean
-                text: "移除元数据"
+                text: qsTr("移除元数据")
                 checked: true
             }
             Btn {
-                text: "导出"
+                text: qsTr("导出")
                 onClicked: folder.open()
             }
         }
         RowLayout {
             LabelText {
                 Layout.fillWidth: true
-                text: paint.service.jobs.length ? "队列 · " + paint.service.jobs.length + "   " + win.imageSize(paint.service.jobs[0]) + " · " + paint.service.progress : "最近生成"
+                text: paint.service.jobs.length ? qsTr("队列 · ") + paint.service.jobs.length + "   " + win.imageSize(paint.service.jobs[0]) + " · " + win.ui(paint.service.progress) : qsTr("最近生成")
                 color: win.colors.secondary
             }
             Btn {
                 visible: paint.service.active
                 kind: "danger"
-                text: "取消当前"
+                text: qsTr("取消当前")
                 onClicked: paint.service.cancel(0)
             }
             Btn {
                 kind: "link"
-                text: "任务管理"
+                text: qsTr("任务管理")
                 onClicked: win.imagePage(0)
             }
             Btn {
                 kind: "link"
-                text: "图片库"
+                text: qsTr("图片库")
                 onClicked: win.imagePage(10)
             }
         }

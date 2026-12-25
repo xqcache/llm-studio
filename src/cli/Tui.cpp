@@ -9,6 +9,7 @@
 #include "TuiCanvas.h"
 #include "TuiMetrics.h"
 #include "core/History.h"
+#include "core/EnglishMessages.h"
 #include "engine/Tools.h"
 #include <array>
 #include <algorithm>
@@ -224,6 +225,10 @@ Map act(const Map &request) {
 }
 
 struct Dashboard {
+    EnglishMessages messages;
+    QString ui(const QString &source) const {
+        return chinese ? source : messages.status(source);
+    }
     Snapshot data;
     Terminal screen;
     int page=Models,span=0,filter=0,scroll=0;
@@ -247,8 +252,9 @@ struct Dashboard {
     List variants,preview;
     QString previewKey;
     int variant=0,recommend=-1;
-    const QStringList filters{tr("All","全部"),"INFO","WARN","HTTP"};
-    const QStringList intervals{tr("1 min","1 分钟"),tr("5 min","5 分钟"),tr("1 h","1 小时")};
+    QString language=Language::mode(readConfig("config/settings.json").value("language").toString());
+    QStringList filters() const { return {tr("All","全部"),"INFO","WARN","HTTP"}; }
+    QStringList intervals() const { return {tr("1 min","1 分钟"),tr("5 min","5 分钟"),tr("1 h","1 小时")}; }
     const int minutes[3]={1,5,60};
     bool simple() const {return prefs.value("ascii").toBool();}
     bool light() const {return prefs.value("light").toBool();}
@@ -293,6 +299,10 @@ struct Dashboard {
             qEnvironmentVariableIsSet("NO_COLOR")?"NO_COLOR":tr("Use a terminal with 256 colors or true color.","推荐使用支持 256 色或真彩色的终端。"));
         add("ascii",tr("Borders","字符集"),simple()?"ASCII":"Unicode",tr("Switch to ASCII if borders misalign over SSH.","SSH 终端框线错位时，可切换为 ASCII 边框。"));
         add("seconds",tr("Refresh","刷新间隔"),interval()?QString::number(interval())+" s":tr("Manual","手动"),tr("Press R to refresh at any time.","慢速 SSH 可以降低刷新频率，随时按 R 刷新。"));
+        add("language",tr("Language","界面语言"),
+            language=="auto"?tr("System (auto)","跟随系统 (auto)"):language=="zh-CN"?QString("简体中文"):QString("English"),
+            tr("Enter cycles through System, Chinese and English. Shared with desktop and CLI.",
+               "按 Enter 切换跟随系统、简体中文和英文。与桌面端和命令行共用。"));
         data.rows[Settings]=rows;
     }
     void saveSetting(const QString &key) {
@@ -300,20 +310,28 @@ struct Dashboard {
             QDir().mkpath(path("config"));
             QDir().mkpath(path("run/studio-windows"));
             const bool model=key=="model";
-            QLockFile lock(path(model?"run/studio.lock":"run/tui-settings.lock"));
+            const bool shared=model || key=="language";
+            QLockFile lock(path(shared?"run/studio.lock":"run/tui-settings.lock"));
             lock.setStaleLockTime(0);
             if (!lock.tryLock()) fail(3,tr("Workspace busy","工作目录正忙"));
             std::unique_ptr<Guard> guard;
-            if (model) guard=std::make_unique<Guard>();
+            if (shared) guard=std::make_unique<Guard>();
             if (guard && !guard->locked) fail(3,tr("Workspace busy","工作目录正忙"));
-            QString file=model?"config/settings.json":"config/tui.json";
+            QString file=shared?"config/settings.json":"config/tui.json";
             auto next=readConfig(file);
             if (model) next["modelDownloadProxy"]=!data.modelSystem;
+            else if (key=="language") {
+                const auto &modes=Language::modes;
+                next[key]=modes[(modes.indexOf(language)+1)%modes.size()];
+            }
             else if (key=="seconds") next[key]=interval()==2?5:interval()==5?0:2;
             else next[key]=!prefs.value(key,key=="toolSystem").toBool();
             if (!write(file,next)) fail(1,tr("Cannot save preferences","无法保存偏好设置"));
             if (model) data.modelSystem=modelProxy(next);
-            else prefs=next;
+            else if (key=="language") {
+                language=next.value(key).toString();
+                chinese=Language::chinese(language);
+            } else prefs=next;
             settingsRows();
             notice=tr("Saved","已保存");
             timer.invalidate();
@@ -388,13 +406,13 @@ struct Dashboard {
         const double last=history.isEmpty()?-1:value(history.last());
         const QString reading=num(last)+unit;
         QString hint;
-        if (!full) hint=intervals[span];
+        if (!full) hint=intervals()[span];
         else if (power) hint=tr("Today ","今日用电 ")+num(data.today.systemWh.value_or(-1))+" Wh";
         else {
             for (int j=0;j<3;++j) {
                 if (j) hint+="  ";
                 if (j==span) hint+="[";
-                hint+=intervals[j];
+                hint+=intervals()[j];
                 if (j==span) hint+="]";
             }
         }
@@ -403,9 +421,9 @@ struct Dashboard {
         const int label=y+(full && h>=11?2:1);
         c.put(x+2,label,n,reading,power?Watts:Speed);
         if (full) {
-            if (width(reading)+width(hint)+1>n) hint=power?num(data.today.systemWh.value_or(-1))+" Wh":intervals[span];
+            if (width(reading)+width(hint)+1>n) hint=power?num(data.today.systemWh.value_or(-1))+" Wh":intervals()[span];
             c.right(x+2,label,n,hint,Dim);
-            const QString active="["+intervals[span]+"]";
+            const QString active="["+intervals()[span]+"]";
             if (!power && hint.contains(active)) {
                 const int start=x+2+n-width(hint)+width(hint.left(hint.indexOf(active)));
                 c.put(start,label,width(active),active,Speed);
@@ -419,7 +437,7 @@ struct Dashboard {
         const int baseline=full?axis-1:y+h-2;
         const int rows=baseline-top+1;
         if (full) {
-            const QString ago=span==0?tr("-60 s","-60 秒"):"-"+intervals[span];
+            const QString ago=span==0?tr("-60 s","-60 秒"):"-"+intervals()[span];
             const QString high=tr("Peak ","峰值 ")+num(peak)+unit;
             c.put(x+2,axis,n,ago,Dim);
             c.right(x+2,axis,n,tr("Now","现在"),Dim);
@@ -602,7 +620,7 @@ struct Dashboard {
                 auto checked=m.value("imageTool").toBool()?m:latest.value(identity(m)).toMap();
                 d=m.value("checking").toBool()?tr("Checking","检查中"):m.value("custom").toBool()?tr("Custom","自定义"):b=="—"?tr("Not installed","未安装"):
                     !checked.contains("version")?tr("Installed","已安装"):checked.value("available").toBool()?tr("Update","可更新"):tr("Current","已最新");
-                sub=m.value("choices").toStringList().value(m.value("choice").toInt());break;
+                sub=ui(m.value("choices").toStringList().value(m.value("choice").toInt()));break;
             }
             case Sessions: a=str(m,"title"); b=str(m,"engine"); d=stamp(m); sub=str(m,"model");break;
             case Settings: a=str(m,"title"); d=str(m,"value");break;
@@ -661,7 +679,7 @@ struct Dashboard {
             pair(tr("Context","上下文"),job.isEmpty()?QString::number(LaunchProfile::context(
                  LaunchProfile::saved(current,id))):str(job,"context"),Blue);
             pair(tr("Vision file","视觉组件"),m.value("vision").toBool()?tr("Present","已配置"):tr("None","无"));
-            pair(tr("Quantization","量化版本"),str(m,"quant")+" "+str(m,"editionLabel",""),Purple);
+            pair(tr("Quantization","量化版本"),str(m,"quant")+" "+ui(str(m,"editionLabel","")),Purple);
             pair(tr("Files","文件数量"),str(m,"parts"));
             panel(tr("Memory estimate","内存预估"));
             double gb=m.value("bytes").toDouble()/1073741824.;
@@ -689,7 +707,7 @@ struct Dashboard {
             pair(tr("Weights","权重"),bytes(m,"weightBytes"));
             pair(tr("Tokens in / out","输入 / 输出"),str(m,"inputTokens")+" / "+str(m,"outputTokens"));
             pair(tr("Est. power","估算功率"),num(m.value("watts",-1).toDouble())+" W",Mint);
-            paragraph(str(m,"error",""),Red);
+            paragraph(ui(str(m,"error","")),Red);
             break;
         case Downloads: {
             line(str(m,"name"),Mint);
@@ -700,7 +718,7 @@ struct Dashboard {
             double speed=m.value("speed").toDouble();
             double remaining=m.value("total").toDouble()-m.value("done").toDouble();
             pair(tr("Remaining","剩余时间"),speed>0 && remaining>0?QString::number(qCeil(remaining/speed))+" s":"—");
-            if (m.contains("error")) paragraph(str(m,"error",""),Red);
+            if (m.contains("error")) paragraph(ui(str(m,"error","")),Red);
             panel(tr("Overview","下载概览"));
             pair(tr("Total speed","总网速"),sizeText(rate())+"/s",Blue);
             int active=0;
@@ -712,7 +730,7 @@ struct Dashboard {
             line(str(m,"name"),Mint);
             pair(tr("Resolution","分辨率"),resolution(m),Blue);
             pair(tr("Elapsed","单张耗时"),m.contains("seconds")?num(m.value("seconds").toDouble())+" s":
-                str(m,"state")=="running"?str(data.images,"progress"):"—");
+                str(m,"state")=="running"?ui(str(data.images,"progress")):"—");
             paragraph(str(m,"prompt"),Text);
             pair(tr("Steps","采样步数"),str(m,"steps")); pair("CFG",str(m,"cfg")); pair("Seed",str(m,"seed"));
             pair(tr("Energy","用电"),str(m,"wh")+" Wh");
@@ -735,7 +753,7 @@ struct Dashboard {
             }
             panel(tr("Download plan","下载计划"));
             auto v=version();
-            line(str(v,"editionLabel","")+" "+idOf(v),Purple);
+            line(ui(str(v,"editionLabel",""))+" "+idOf(v),Purple);
             if (imageSearch) {
                 pair(tr("Route","模型下载"),routeName(data.modelSystem),Blue);
                 line(tr("D  Review files and dependencies","D  核对文件与依赖"),Mint);
@@ -756,11 +774,13 @@ struct Dashboard {
             pair(tr("Latest","最新版本"),str(checked,"version",tr("U Check","U 检查")),Mint);
             pair(tr("Rollback","可回退版本"),str(m,"backup"));
             pair(tr("Route","工具下载"),routeName(toolSystem()),Blue);
-            if (m.contains("error")) paragraph(str(m,"error"),Red);
+            if (m.contains("error")) paragraph(ui(str(m,"error")),Red);
             paragraph(str(m,"directory"));
             panel(tr("Platform","平台匹配"));
             line(QSysInfo::prettyProductName()+" · "+QSysInfo::currentCpuArchitecture(),Blue);
-            paragraph(m.value("choices").toStringList().join(" / "));
+            auto choices=m.value("choices").toStringList();
+            for (auto &choice : choices) choice=ui(choice);
+            paragraph(choices.join(" / "));
             break;
         }
         case Sessions: {
@@ -813,7 +833,7 @@ struct Dashboard {
     void reader(Canvas &c,int w,int h) const {
         const bool logs=!logId.isEmpty();
         c.box(0,2,w,h-4,logs?tr("Instance logs","实例日志"):tr("Terminal chat","终端对话"),logs?logId:str(chat,"model"));
-        auto label=logs?tr("F Filter","F 筛选")+"   ["+filters[filter]+"]":
+        auto label=logs?tr("F Filter","F 筛选")+"   ["+filters()[filter]+"]":
             str(chat,"engine")+"   "+num(chat.value("tokensPerSecond",-1).toDouble())+" tok/s";
         c.put(2,3,w-4,label,Blue);
         c.rule(2,4,w-4);
@@ -823,7 +843,7 @@ struct Dashboard {
         };
         if (logs) {
             for (auto &l : data.logs) {
-                if (filter && !l.contains(filters[filter],Qt::CaseInsensitive)) continue;
+                if (filter && !l.contains(filters()[filter],Qt::CaseInsensitive)) continue;
                 add(l,l.contains("WARN",Qt::CaseInsensitive)?Amber:l.contains("ERROR",Qt::CaseInsensitive)?Red:Text);
             }
         } else {
@@ -841,7 +861,7 @@ struct Dashboard {
             c.rule(2,h-5,w-4);
             c.put(2,h-4,w-4,streaming?tr("Generating…  Esc Cancel","生成中…  Esc 中止"):"> "+tail(input,w-8)+"_",Mint);
         }
-        c.put(1,h-2,w-2,notice,Amber);
+        c.put(1,h-2,w-2,ui(notice),Amber);
         c.put(1,h-1,w-2,logs?tr("PgUp/PgDn Scroll    Esc Back","PgUp/PgDn 滚动   Esc 返回"):
             tr("Enter Send   /clear Reset   /exit Back","Enter 发送   /clear 重置上下文   /exit 返回"),Dim);
     }
@@ -925,7 +945,7 @@ struct Dashboard {
         }
         const int end=h-3;
         if (homePage) {
-            const QString msg=notice.isEmpty()?data.error:notice;
+            const QString msg=ui(notice.isEmpty()?data.error:notice);
             const int boundary=h-2-(!msg.isEmpty());
             overview(c,w,dashboardTop,boundary);
             if (!msg.isEmpty()) c.put(1,boundary,w-2,msg,Amber);
@@ -977,7 +997,7 @@ struct Dashboard {
                     for (const auto &v : data.tools) if (idOf(v.toMap())==name) tool=v.toMap();
                     bool on=engine==name;
                     c.put(2,r,left/2-3,(on?(simple()?"* ":"◉ "):(simple()?"  ":"○ "))+str(tool,"name",name),on?Mint:Dim);
-                    c.right(left/2,r++,left-left/2-2,str(tool,"current")+"   "+tool.value("choices").toStringList().value(tool.value("choice").toInt()),Dim);
+                    c.right(left/2,r++,left-left/2-2,str(tool,"current")+"   "+ui(tool.value("choices").toStringList().value(tool.value("choice").toInt())),Dim);
                 }
             }
             rows(c,left,top,bottom-top);
@@ -986,7 +1006,7 @@ struct Dashboard {
             else if (end-detailTop>=4) details(c,0,detailTop,w,end-detailTop);
         }
         c.put(1,h-3,w-2,searching?"/ "+tail(input,w-7)+"_":keys(),Mint);
-        c.put(1,h-2,w-2,busy?tr("Working…","正在执行…"):notice.isEmpty()?data.error:notice,Amber);
+        c.put(1,h-2,w-2,busy?tr("Working…","正在执行…"):ui(notice.isEmpty()?data.error:notice),Amber);
         c.put(1,h-1,w-2,searching?tr("Enter Search   Esc Back","Enter 搜索   Esc 返回"):
             tr("Tab Switch   ↑↓ Select   R Refresh   ? Help   Q Quit","Tab 切换   ↑↓ 选择   R 刷新   ? 帮助   Q 退出"),Blue);
         if (!pending.isEmpty()) dialog(c,w,h);
@@ -1331,7 +1351,7 @@ struct Dashboard {
             }
             notice.clear();
             if (!logId.isEmpty()) {
-                if (key=='f' || key=='F') {filter=(filter+1)%filters.size();scroll=0;}
+                if (key=='f' || key=='F') {filter=(filter+1)%filters().size();scroll=0;}
                 if (key==27 || key=='l' || key=='L') { logId.clear(); timer.invalidate(); }
                 continue;
             }

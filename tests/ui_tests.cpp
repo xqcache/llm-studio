@@ -4,6 +4,7 @@
 #include <QPdfWriter>
 #include <QPainter>
 #include "engine/Studio.h"
+#include "engine/UiLanguage.h"
 #include "engine/Tools.h"
 #include "models/Match.h"
 #include "images/ImageRelease.h"
@@ -894,6 +895,53 @@ class StudioUi : public QObject {
             QTest::qWait(250);
             QVERIFY(window->grabWindow().save(qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS") + "/download.png"));
         }
+    }
+
+    void interfaceLanguage() {
+        const auto original = read("config/settings.json");
+        auto restore = qScopeGuard([&] { write("config/settings.json", original); });
+        auto demo = original;
+        demo["language"] = "zh-CN";
+        demo["modelDownloadProxy"] = false;
+        QVERIFY(write("config/settings.json", demo));
+        TestWindow view;
+        UiLanguage language(view.studio, view.engine);
+        auto *root = view.window();
+        QVERIFY(root && QTest::qWaitForWindowExposed(root));
+        root->setProperty("page", 6);
+        QTRY_VERIFY(findVisual(root->contentItem(), "languageSelector"));
+        auto select = [&] (int i) {
+            return QMetaObject::invokeMethod(findVisual(root->contentItem(), "languageSelector"), "pick", Q_ARG(int, i));
+        };
+        auto title = [&] {
+            return root->property("pages").value<QJSValue>().property(6).toString();
+        };
+        QCOMPARE(title(), QString("偏好设置"));
+        QVERIFY(select(2));
+        QTRY_COMPARE(title(), QString("Preferences"));
+        demo["language"] = "en-US";
+        QCOMPARE(read("config/settings.json"), demo);
+        QCOMPARE(QCoreApplication::translate("Status", "下载中"), QString("Downloading"));
+        QCOMPARE(QCoreApplication::translate("Status", "已添加 12 页"), QString("Added 12 pages"));
+        QCOMPARE(QCoreApplication::translate("Status", "示例模型"), QString("示例模型"));
+        const auto dir = qEnvironmentVariable("MODELISLE_UI_CAPTURES");
+        if (!dir.isEmpty()) {
+            for (int i = 0; i < root->property("pageCount").toInt(); ++i) {
+                root->setProperty("page", i);
+                QTest::qWait(400);
+                QVERIFY(root->grabWindow().save(dir + "/" + QString::number(i) + ".png"));
+            }
+            root->setProperty("page", 6);
+            QTRY_VERIFY(findVisual(root->contentItem(), "languageSelector"));
+        }
+        QVERIFY(!view.studio.setLanguage("invalid"));
+        QCOMPARE(read("config/settings.json"), demo);
+        QVERIFY(select(1));
+        QTRY_COMPARE(title(), QString("偏好设置"));
+        QCOMPARE(QCoreApplication::translate("Status", "下载中"), QString("下载中"));
+        QVERIFY(select(0));
+        QCOMPARE(read("config/settings.json").value("language").toString(), QString("auto"));
+        QCOMPARE(title(), Language::chinese() ? QString("偏好设置") : QString("Preferences"));
     }
 
     void workspacePage() {

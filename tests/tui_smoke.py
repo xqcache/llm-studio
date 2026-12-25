@@ -157,7 +157,15 @@ def interactive():
         expect("Engines", b"6")
         expect("Conversations", b"7")
         expect("Preferences", b"8")
-        expect("Theme", b"jjj")
+        expect("Enter cycles", b"jjjjjj")
+        expect("(auto)", b"\n")
+        assert json.loads((config / "settings.json").read_text())["language"] == "auto"
+        expect("简体中文", b"\n")
+        assert json.loads((config / "settings.json").read_text())["language"] == "zh-CN"
+        expect("English", b"\n")
+        saved = json.loads((config / "settings.json").read_text())
+        assert saved["language"] == "en-US" and saved["defaultEngine"] == "llama"
+        expect("Theme", b"kkk")
         expect("Light", b"\n")
         expect("+-", b"j\n")
         assert json.loads((config / "tui.json").read_text())["ascii"]

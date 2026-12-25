@@ -128,7 +128,7 @@ Popup {
         Field {
             id: field
             Layout.fillWidth: true
-            placeholderText: picker.dir ? "本地模型目录" : "选择本地文件"
+            placeholderText: picker.dir ? qsTr("本地模型目录") : qsTr("选择本地文件")
             onEditingFinished: if (picker.dirty) {
                 picker.dirty = false;
                 picker.picked();
@@ -139,7 +139,7 @@ Popup {
         ChoiceBox {
             Layout.preferredWidth: 93
             objectName: "imagePicker_" + picker.role
-            displayText: "已下载"
+            displayText: qsTr("已下载")
             enabled: count > 0
             popup.width: Math.min(480, lib.width - 110)
             popup.x: width - popup.width
@@ -160,22 +160,22 @@ Popup {
         RowLayout {
             PanelTitle {
                 Layout.fillWidth: true
-                text: lib.key ? "编辑生图模型" : "添加生图模型"
+                text: lib.key ? qsTr("编辑生图模型") : qsTr("添加生图模型")
             }
             Btn {
                 visible: lib.detected && !lib.missing
-                text: lib.advanced ? "收起" : "高级设置"
+                text: lib.advanced ? qsTr("收起") : qsTr("高级设置")
                 kind: "link"
                 onClicked: lib.advanced = !lib.advanced
             }
         }
         Field {
             id: name
-            placeholderText: "配置名称 · 用于工作台及 API"
+            placeholderText: qsTr("配置名称 · 用于工作台及 API")
             Layout.fillWidth: true
         }
         RowLayout {
-            LabelText { text: "推理工具"; Layout.preferredWidth: 86 }
+            LabelText { text: qsTr("推理工具"); Layout.preferredWidth: 86 }
             LabelText {
                 visible: lib.detected && !lib.advanced
                 text: lib.tool.name || ""
@@ -196,20 +196,20 @@ Popup {
         Picker {
             id: weights
             role: "model"
-            title: "主模型"
+            title: qsTr("主模型")
             visible: !lib.simple
             dir: !!lib.tool.directory
             onPicked: lib.guess()
         }
         RowLayout {
             visible: !!weights.text
-            LabelText { text: "模型架构"; Layout.preferredWidth: 86 }
+            LabelText { text: qsTr("模型架构"); Layout.preferredWidth: 86 }
             LabelText {
                 objectName: "detectedArchitecture"
                 visible: lib.detected
                 text: lib.kind.name || ""
             }
-            Pill { visible: lib.detected; text: "自动识别" }
+            Pill { visible: lib.detected; text: qsTr("自动识别") }
             Item { visible: lib.detected; Layout.fillWidth: true }
             ChoiceBox {
                 id: type
@@ -225,11 +225,11 @@ Popup {
                     lib.selectedKind = next;
                     lib.matchLocal();
                 }
-                displayText: currentText || "未识别，请手动指定架构"
+                displayText: currentText || qsTr("未识别，请手动指定架构")
             }
         }
         Repeater {
-            model: lib.simple ? [["主模型", weights.text], ["文本编码器", encoder.text], ["VAE", vae.text]] : []
+            model: lib.simple ? [[qsTr("主模型"), weights.text], [qsTr("文本编码器"), encoder.text], ["VAE", vae.text]] : []
             delegate: RowLayout {
                 required property var modelData
                 visible: !!modelData[1]
@@ -246,7 +246,7 @@ Popup {
             id: encoder
             role: "encoder"
             visible: !!lib.kind.split && !lib.simple
-            title: "文本编码器"
+            title: qsTr("文本编码器")
         }
         Picker {
             id: vae
@@ -259,14 +259,14 @@ Popup {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             visible: lib.missing || !lib.detected
-            text: !weights.text ? "选择主模型后自动识别架构并匹配本地组件。" :
-                  lib.missing ? "缺少配套文件。请在「发现模型 → 更新与组件」补齐，或选择本地文件。" :
-                  "未能确定架构，请根据模型说明手动选择。"
+            text: !weights.text ? qsTr("选择主模型后自动识别架构并匹配本地组件。") :
+                  lib.missing ? qsTr("缺少配套文件。请在「发现模型 → 更新与组件」补齐，或选择本地文件。") :
+                  qsTr("未能确定架构，请根据模型说明手动选择。")
         }
         RowLayout {
             visible: !!lib.kind.components && !lib.simple
             Btn {
-                text: "重新匹配本地组件"
+                text: qsTr("重新匹配本地组件")
                 objectName: "matchLocalComponents"
                 onClicked: lib.matchLocal()
             }
@@ -276,11 +276,11 @@ Popup {
                 Layout.fillWidth: true
             }
             Btn {
-                text: "取消"
+                text: qsTr("取消")
                 onClicked: lib.close()
             }
             Btn {
-                text: "保存并使用"
+                text: qsTr("保存并使用")
                 kind: "major"
                 enabled: !!lib.kind.id && !!weights.text && !!name.text && !lib.missing
                 onClicked: lib.save()

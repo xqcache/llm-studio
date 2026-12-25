@@ -16,7 +16,7 @@ ColumnLayout {
             objectName: "libraryTabs"
             visible: !win.windows
             Layout.preferredWidth: 210
-            labels: ["主模型", "模型组件"]
+            labels: [qsTr("主模型"), qsTr("模型组件")]
             selected: win.showDrafts ? 1 : 0
             onPick: pos => win.showDrafts = pos === 1
         }
@@ -25,10 +25,10 @@ ColumnLayout {
             visible: !win.showDrafts
             id: keyword
             Layout.fillWidth: true
-            placeholderText: "搜索本地模型、作者或量化版本"
+            placeholderText: qsTr("搜索本地模型、作者或量化版本")
         }
         Btn {
-            text: "打开模型目录"
+            text: qsTr("打开模型目录")
             glyph: "folder"
             onClicked: studio.reveal("models")
         }
@@ -57,11 +57,11 @@ ColumnLayout {
                     Layout.leftMargin: 5
                     Layout.rightMargin: 6
                     PanelTitle {
-                        text: "已安装"
+                        text: qsTr("已安装")
                         Layout.fillWidth: true
                     }
                     LabelText {
-                        text: libPage.filtered.length + " 个模型"
+                        text: libPage.filtered.length + qsTr(" 个模型")
                         font.pixelSize: 13
                         color: win.colors.muted
                     }
@@ -111,7 +111,7 @@ ColumnLayout {
                                     }
                                     Pill {
                                         visible: studio.current.id === entry.modelData.id
-                                        text: win.off ? "已选中" : win.ready ? "运行中" : "使用中"
+                                        text: win.off ? qsTr("已选中") : win.ready ? qsTr("运行中") : qsTr("使用中")
                                         color: win.colors.positiveBg
                                         ink: win.colors.positive
                                     }
@@ -135,7 +135,7 @@ ColumnLayout {
             LabelText {
                 visible: !libPage.item.id
                 anchors.centerIn: parent
-                text: "没有匹配的模型"
+                text: qsTr("没有匹配的模型")
                 color: win.colors.muted
             }
             ColumnLayout {
@@ -153,7 +153,7 @@ ColumnLayout {
                         text: libPage.item.quant || ""
                     }
                     Btn {
-                        text: "更新与组件"
+                        text: qsTr("更新与组件")
                         kind: "soft"
                         visible: !libPage.item.managedExternally
                         enabled: libPage.openActions
@@ -169,12 +169,12 @@ ColumnLayout {
                 Rule {}
                 RowLayout {
                     PanelTitle {
-                        text: "文件与组件"
+                        text: qsTr("文件与组件")
                         Layout.fillWidth: true
                         font.pixelSize: 14
                     }
                     Btn {
-                        text: "校验 SHA-256"
+                        text: qsTr("校验 SHA-256")
                         kind: "link"
                         visible: !libPage.item.managedExternally
                         enabled: libPage.openActions
@@ -203,7 +203,7 @@ ColumnLayout {
                                 LabelText {
                                     Layout.fillWidth: true
                                     font.weight: Font.Medium
-                                    text: part.modelData.role === "vision" ? "视觉投影" : "权重分片 " + (part.index + 1)
+                                    text: part.modelData.role === "vision" ? qsTr("视觉投影") : qsTr("权重分片 ") + (part.index + 1)
                                 }
                                 LabelText {
                                     text: win.pretty(part.modelData.size)
@@ -221,20 +221,20 @@ ColumnLayout {
                         }
                     }
                 }
-                LabelText { visible: !!libPage.item.draft; text: "DFlash2 · 已关联" }
+                LabelText { visible: !!libPage.item.draft; text: qsTr("DFlash2 · 已关联") }
                 Hint {
-                    text: libPage.item.managedExternally ? "从本机路径引用模型及组件，文件由现有工具管理。" : library.busy ? library.notice : libPage.inUse ? "当前模型正在使用中，停止服务后可更新或删除。" : "按分片核对版本，删除时保留共享文件。"
+                    text: libPage.item.managedExternally ? qsTr("从本机路径引用模型及组件，文件由现有工具管理。") : library.busy ? win.ui(library.notice) : libPage.inUse ? qsTr("当前模型正在使用中，停止服务后可更新或删除。") : qsTr("按分片核对版本，删除时保留共享文件。")
                 }
                 RowLayout {
                     Btn {
-                        text: "删除模型"
+                        text: qsTr("删除模型")
                         glyph: "trash"
                         kind: "danger"
                         visible: !libPage.item.managedExternally
                         enabled: libPage.openActions && !libPage.inUse
                         onClicked: {
                             let m = libPage.item;
-                            win.ask("删除本地模型？", m.repo + " · " + m.quant + "\n将移到废纸篓，共 " + win.pretty(library.bytesToRemove(m.id)) + "。共享组件将保留。", "确认删除", function () {
+                            win.ask(qsTr("删除本地模型？"), m.repo + " · " + m.quant + qsTr("\n将移到废纸篓，共 ") + win.pretty(library.bytesToRemove(m.id)) + qsTr("。共享组件将保留。"), qsTr("确认删除"), function () {
                                 library.remove(m.id);
                             });
                         }
@@ -244,7 +244,7 @@ ColumnLayout {
                     }
                     Btn {
                         readonly property bool selectedModel: libPage.item.id === studio.current.id && !win.needsTool(libPage.item)
-                        text: selectedModel ? "启动参数" : "切换模型"
+                        text: selectedModel ? qsTr("启动参数") : qsTr("切换模型")
                         kind: "soft"
                         enabled: win.canModify && !transfer.tasks.some(t => t.status.id === libPage.item.id)
                         onClicked: if (selectedModel)

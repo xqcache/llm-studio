@@ -44,12 +44,12 @@ Card {
         spacing: 7
         RowLayout {
             PanelTitle {
-                text: plot.prefill ? "实时预填充速度" : "实时生成速度"
+                text: plot.prefill ? qsTr("实时预填充速度") : qsTr("实时生成速度")
             }
             Btn {
                 objectName: "metricSelector"
                 glyph: "swap"
-                tip: "切换速度指标"
+                tip: qsTr("切换速度指标")
                 kind: "icon"
                 onClicked: {
                     studio.setViewOption("chartPrefill", !plot.prefill);
@@ -61,7 +61,7 @@ Card {
             }
             Segment {
                 objectName: "speedScale"
-                labels: ["1 分钟", "5 分钟", "1 小时"]
+                labels: [qsTr("1 分钟"), qsTr("5 分钟"), qsTr("1 小时")]
                 Layout.preferredWidth: 162
                 selected: plot.scaleIndex
                 onPick: function (i) {
@@ -73,7 +73,7 @@ Card {
         RowLayout {
             LabelText {
                 objectName: "liveRate"
-                text: !plot.live || plot.currentRate == null ? "—" : plot.idle ? "空闲" : plot.displayed.toFixed(plot.prefill ? 0 : 1)
+                text: !plot.live || plot.currentRate == null ? "—" : plot.idle ? qsTr("空闲") : plot.displayed.toFixed(plot.prefill ? 0 : 1)
                 font.pixelSize: plot.idle ? 24 : 35
                 color: plot.idle ? win.colors.muted : win.colors.text
                 font.weight: Font.DemiBold
@@ -89,7 +89,7 @@ Card {
                 objectName: "sessionAverage"
                 Layout.leftMargin: 6
                 Layout.fillWidth: true
-                text: (win.options?.hostResources && win.engineId !== "llama" && plot.prefill ? "近期平均  " : "本次平均  ") +
+                text: (win.options?.hostResources && win.engineId !== "llama" && plot.prefill ? qsTr("近期平均  ") : qsTr("本次平均  ")) +
                       (plot.mean != null ? Number(plot.mean).toFixed(plot.prefill ? 0 : 1) + " tok/s" : "—")
                 font.pixelSize: 13
                 font.weight: Font.Medium
@@ -99,11 +99,11 @@ Card {
                     anchors.fill: parent
                     hoverEnabled: true
                     ToolTip.visible: containsMouse
-                    ToolTip.text: plot.prefill ? (win.options?.hostResources && win.engineId !== "llama" ? "近期请求实际读入 Token ÷ 预填充时间" : "本次服务累计预填充 Token ÷ 预填充时间") : "本次服务累计生成 Token ÷ 解码时间，不计空闲时间"
+                    ToolTip.text: plot.prefill ? (win.options?.hostResources && win.engineId !== "llama" ? qsTr("近期请求实际读入 Token ÷ 预填充时间") : qsTr("本次服务累计预填充 Token ÷ 预填充时间")) : qsTr("本次服务累计生成 Token ÷ 解码时间，不计空闲时间")
                 }
             }
             LabelText {
-                text: (win.options?.hostResources ? "最近首 Token 延迟　" : "首字延迟 P50　") +
+                text: (win.options?.hostResources ? qsTr("最近首 Token 延迟　") : qsTr("首字延迟 P50　")) +
                       (studio.metrics.ttft != null ? (studio.metrics.ttft / 1000).toFixed(2) + " s" : "—")
                 color: win.colors.muted
                 font.pixelSize: 12
@@ -195,15 +195,15 @@ Card {
                     font.pixelSize: 11
                     y: grid.height + 9
                     x: Math.max(0, Math.min(grid.width - width, index * grid.width / 4 - width / 2))
-                    text: index === 4 ? "现在" : plot.minutes === 1 ? (4 - index) * 15 + " 秒" : (4 - index) * plot.minutes / 4 + " 分"
+                    text: index === 4 ? qsTr("现在") : plot.minutes === 1 ? (4 - index) * 15 + qsTr(" 秒") : (4 - index) * plot.minutes / 4 + qsTr(" 分")
                 }
             }
             LabelText {
                 anchors.centerIn: parent
                 color: win.colors.muted
                 visible: !plot.live
-                text: win.activeInstance ? (win.activeInstance.state === "starting" ? "实例加载中" : "实例正在停止") :
-                          win.off ? "服务启动后显示实时曲线" : studio.detail
+                text: win.activeInstance ? (win.activeInstance.state === "starting" ? qsTr("实例加载中") : qsTr("实例正在停止")) :
+                          win.off ? qsTr("服务启动后显示实时曲线") : win.ui(studio.detail)
             }
             MouseArea {
                 id: chartMouse
@@ -233,7 +233,7 @@ Card {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     hoverEnabled: true
-                    Accessible.name: ["今日", "本周", "今年"][index] + " Token 用量"
+                    Accessible.name: [qsTr("今日"), qsTr("本周"), qsTr("今年")][index] + qsTr(" Token 用量")
                     onClicked: usageDetails.showReport(index)
                     background: Rectangle {
                         radius: 8
@@ -252,7 +252,7 @@ Card {
                             spacing: 1
                             LabelText {
                                 font.pixelSize: 12
-                                text: ["今日", "本周", "今年"][periodButton.index] + " Token"
+                                text: [qsTr("今日 Token"), qsTr("本周 Token"), qsTr("今年 Token")][periodButton.index]
                                 color: win.colors.muted
                             }
                             LabelText {
@@ -272,7 +272,7 @@ Card {
                     }
                     ToolTip.visible: hovered
                     ToolTip.delay: 400
-                    ToolTip.text: studio.usageError || "输入 " + usageDetails.count(stats.input) + "　输出 " + usageDetails.count(stats.output) + "\n点击查看历史用量"
+                    ToolTip.text: win.ui(studio.usageError) || qsTr("输入 ") + usageDetails.count(stats.input) + qsTr("　输出 ") + usageDetails.count(stats.output) + qsTr("\n点击查看历史用量")
                 }
             }
         }
@@ -281,8 +281,8 @@ Card {
             visible: false
             color: win.colors.muted
             font.pixelSize: 12
-            text: "本次服务 · 输入 " + (studio.metrics.promptTokens ?? "—") +
-                  " · 输出 " + (studio.metrics.outputTokens ?? "—") + " · 请求 " + (studio.metrics.requests ?? "—")
+            text: qsTr("本次服务 · 输入 ") + (studio.metrics.promptTokens ?? "—") +
+                  qsTr(" · 输出 ") + (studio.metrics.outputTokens ?? "—") + qsTr(" · 请求 ") + (studio.metrics.requests ?? "—")
         }
     }
 }

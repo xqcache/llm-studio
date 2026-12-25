@@ -15,7 +15,7 @@ Popup {
     property int period: 0
     property int offset: 0
     readonly property var report: offset === 0 ? studio.usage[period] : studio.usageReport(period, offset)
-    readonly property string unit: ["天", "周", "年"][period]
+    readonly property string unit: [qsTr("天"), qsTr("周"), qsTr("年")][period]
     function showReport(i) {
         offset = 0;
         period = i;
@@ -44,12 +44,12 @@ Popup {
         RowLayout {
             spacing: 15
             PanelTitle {
-                text: "Token 用量"
+                text: qsTr("Token 用量")
                 font.pixelSize: 20
                 Layout.fillWidth: true
             }
             Segment {
-                labels: ["每日", "每周", "每年"]
+                labels: [qsTr("每日"), qsTr("每周"), qsTr("每年")]
                 Layout.preferredWidth: 203
                 selected: sheet.period
                 onPick: function (i) {
@@ -60,30 +60,30 @@ Popup {
             Btn {
                 glyph: "close"
                 kind: "icon"
-                tip: "关闭"
+                tip: qsTr("关闭")
                 onClicked: sheet.close()
             }
         }
         RowLayout {
             spacing: 10
             Btn {
-                text: "上一" + sheet.unit
+                text: qsTr("上一") + sheet.unit
                 enabled: !!sheet.report.older
                 onClicked: --sheet.offset
             }
             LabelText {
-                text: sheet.report.caption
+                text: win.ui(sheet.report.caption)
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 font.weight: Font.Medium
             }
             Btn {
-                text: "下一" + sheet.unit
+                text: qsTr("下一") + sheet.unit
                 enabled: sheet.offset < 0
                 onClicked: ++sheet.offset
             }
             Btn {
-                text: ["今天", "本周", "今年"][sheet.period]
+                text: [qsTr("今天"), qsTr("本周"), qsTr("今年")][sheet.period]
                 kind: "link"
                 enabled: sheet.offset < 0
                 onClicked: sheet.offset = 0
@@ -116,7 +116,7 @@ Popup {
                                 color: index === 1 ? win.colors.blueSeries : win.colors.purple
                             }
                             LabelText {
-                                text: ["总计", "输入", "输出", "输入中命中缓存"][index]
+                                text: [qsTr("总计"), qsTr("输入"), qsTr("输出"), qsTr("输入中命中缓存")][index]
                                 font.pixelSize: 12
                                 color: win.colors.muted
                             }
@@ -135,11 +135,11 @@ Popup {
         }
         RowLayout {
             PanelTitle {
-                text: ["按小时", "按天", "按月"][sheet.period]
+                text: [qsTr("按小时"), qsTr("按天"), qsTr("按月")][sheet.period]
                 Layout.fillWidth: true
             }
             LabelText {
-                text: sheet.count(sheet.report.requests) + " 次请求"
+                text: sheet.count(sheet.report.requests) + qsTr(" 次请求")
                 font.pixelSize: 13
                 color: win.colors.muted
             }
@@ -212,21 +212,21 @@ Popup {
                             font.pixelSize: 11
                             color: win.colors.muted
                             visible: sheet.period !== 0 || bar.index % 3 === 0
-                            text: bar.modelData.label
+                            text: win.ui(bar.modelData.label)
                         }
                         MouseArea {
                             id: hover
                             anchors.fill: parent
                             hoverEnabled: true
                             ToolTip.visible: containsMouse && sheet.visible
-                            ToolTip.text: bar.modelData.label + "　" + sheet.count(bar.modelData.total) + " Token\n输入 " + sheet.count(bar.modelData.input) + "　输出 " + sheet.count(bar.modelData.output) + "\n缓存命中 " + sheet.count(bar.modelData.cached)
+                            ToolTip.text: win.ui(bar.modelData.label) + "　" + sheet.count(bar.modelData.total) + qsTr(" Token\n输入 ") + sheet.count(bar.modelData.input) + qsTr("　输出 ") + sheet.count(bar.modelData.output) + qsTr("\n缓存命中 ") + sheet.count(bar.modelData.cached)
                         }
                     }
                 }
             }
             LabelText {
                 anchors.centerIn: parent
-                text: "暂无用量记录"
+                text: qsTr("暂无用量记录")
                 visible: !sheet.report.total
                 color: win.colors.muted
             }
@@ -234,8 +234,8 @@ Popup {
         Rule {}
         LabelText {
             Layout.fillWidth: true
-            text: studio.usageError || "按请求结束的本地时间统计，周一为每周起点。总计为输入加输出，缓存命中已包含在输入中。"
-            color: studio.usageError ? win.colors.warning : win.colors.muted
+            text: win.ui(studio.usageError) || qsTr("按请求结束的本地时间统计，周一为每周起点。总计为输入加输出，缓存命中已包含在输入中。")
+            color: win.ui(studio.usageError) ? win.colors.warning : win.colors.muted
             wrapMode: Text.Wrap
             font.pixelSize: 12
         }

@@ -29,18 +29,18 @@ ColumnLayout {
     }
     function removeFiles(all) {
         if (docs.dirty)
-            win.ask("清除临时任务？", "未导出的识别结果将丢失，原始文件不受影响。", "清除", () => docs.remove(all))
+            win.ask(qsTr("清除临时任务？"), qsTr("未导出的识别结果将丢失，原始文件不受影响。"), qsTr("清除"), () => docs.remove(all))
         else docs.remove(all)
     }
     function run(scope) {
         if (docs.dirty && (scope !== "all" || docs.pages.some(p => p.status === "待重识别")))
-            win.ask("重新识别？", "识别成功后会替换所选页面原有的结果和修改。", "重新识别", () => docs.start(scope, range.text))
+            win.ask(qsTr("重新识别？"), qsTr("识别成功后会替换所选页面原有的结果和修改。"), qsTr("重新识别"), () => docs.start(scope, range.text))
         else docs.start(scope, range.text)
     }
     Connections {
         target: docs
         function onConflict(message) {
-            win.ask("覆盖已有文件？", message, "覆盖", () => bench.exportTo(bench.exportPath,true))
+            win.ask(qsTr("覆盖已有文件？"), message, qsTr("覆盖"), () => bench.exportTo(bench.exportPath,true))
         }
         function onSelected() {
             bench.zoom = 1
@@ -61,7 +61,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Segment {
             Layout.preferredWidth: 304
-            labels: ["对话","文档识别","图片生成"]
+            labels: [qsTr("对话"),qsTr("文档识别"),qsTr("图片生成")]
             selected: win.painting ? 2 : bench.scanning ? 1 : 0
             onPick: pos => {win.showServiceChat = false; win.painting = pos === 2; win.imageMode = win.painting; if (!win.painting) docs.prefer(bench.modeKey, pos === 1)}
         }
@@ -70,19 +70,19 @@ ColumnLayout {
             color: win.colors.muted
             horizontalAlignment: Text.AlignRight
             font.pixelSize: 12
-            text: win.painting ? win.pictures.status : !bench.scanning ? (docs.busy ? docs.status : "") : !(studio.services.selection ? studio.services.images : studio.chat.images) ?
-                  "图片识别需要启动视觉模型" : "使用当前视觉模型 · 退出后清除临时任务"
+            text: win.painting ? win.ui(win.pictures.status) : !bench.scanning ? (docs.busy ? win.ui(docs.status) : "") : !(studio.services.selection ? studio.services.images : studio.chat.images) ?
+                  qsTr("图片识别需要启动视觉模型") : qsTr("使用当前视觉模型 · 退出后清除临时任务")
         }
         Btn {
             visible: !win.painting && bench.scanning
-            text: "识别设置"
+            text: qsTr("识别设置")
             glyph: "cog"
             enabled: !docs.busy
             onClicked: settingsPanel.open()
         }
         Btn {
             visible: !win.painting && bench.scanning
-            text: "导出结果"
+            text: qsTr("导出结果")
             enabled: !docs.busy && docs.pages.some(p => p.result)
             onClicked: exportPanel.open()
         }
@@ -103,30 +103,30 @@ ColumnLayout {
         visible: !win.painting && bench.scanning
         Layout.fillWidth: true
         Btn {
-            text: "添加文件"
+            text: qsTr("添加文件")
             glyph: "plus"
             enabled: !docs.busy
             onClicked: input.open()
         }
-        Btn { text: "文件夹"; enabled: !docs.busy; onClicked: folder.open() }
-        Btn { text: "粘贴"; enabled: !docs.busy; onClicked: if (!docs.paste()) win.msg("请先复制图片或文件") }
+        Btn { text: qsTr("文件夹"); enabled: !docs.busy; onClicked: folder.open() }
+        Btn { text: qsTr("粘贴"); enabled: !docs.busy; onClicked: if (!docs.paste()) win.msg(qsTr("请先复制图片或文件")) }
         Field {
             id: range
             Layout.preferredWidth: 140
             Layout.fillWidth: true
-            placeholderText: "全部页 · 例 1-5,8"
+            placeholderText: qsTr("全部页 · 例 1-5,8")
             enabled: !docs.busy
             text: ""
         }
         Btn {
-            text: docs.busy ? (docs.paused ? "继续" : "暂停") : "开始识别"
+            text: docs.busy ? (docs.paused ? qsTr("继续") : qsTr("暂停")) : qsTr("开始识别")
             kind: "major"
             enabled: bench.hasPage
             onClicked: docs.busy ? docs.pause() : bench.run("all")
         }
-        Btn { text: "取消"; visible: docs.busy; kind: "danger"; onClicked: docs.cancel() }
+        Btn { text: qsTr("取消"); visible: docs.busy; kind: "danger"; onClicked: docs.cancel() }
         Btn {
-            text: "重试失败页"
+            text: qsTr("重试失败页")
             visible: !docs.busy && docs.pages.some(p => p.status === "失败")
             onClicked: bench.run("failed")
         }
@@ -150,8 +150,8 @@ ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 10
                 RowLayout {
-                    LabelText { text: "文件 · " + docs.pages.length + " 页"; font.bold: true; Layout.fillWidth: true }
-                    Btn { text: "隐藏"; kind: "link"; onClicked: docs.prefer("hideFiles",true) }
+                    LabelText { text: qsTr("文件 · ") + docs.pages.length + qsTr(" 页"); font.bold: true; Layout.fillWidth: true }
+                    Btn { text: qsTr("隐藏"); kind: "link"; onClicked: docs.prefer("hideFiles",true) }
                 }
                 ListView {
                     id: list
@@ -186,7 +186,7 @@ ColumnLayout {
                                 LabelText { text: modelData.title; Layout.fillWidth: true; font.pixelSize: 12; elide: Text.ElideMiddle }
                                 LabelText {
                                     Layout.fillWidth: true
-                                    text: modelData.page + "/" + modelData.count + " · " + (modelData.status || "待识别") + (modelData.dirty ? " *" : "")
+                                    text: modelData.page + "/" + modelData.count + " · " + (win.ui(modelData.status) || qsTr("待识别")) + (modelData.dirty ? " *" : "")
                                     color: modelData.status === "失败" ? win.colors.danger : modelData.result ? win.colors.teal : win.colors.muted
                                     font.pixelSize: 11
                                 }
@@ -197,8 +197,8 @@ ColumnLayout {
                 }
                 RowLayout {
                     enabled: bench.hasPage && !docs.busy
-                    Btn { text: "移除文件"; kind: "link"; onClicked: bench.removeFiles(false) }
-                    Btn { text: "清空"; kind: "link"; onClicked: bench.removeFiles(true) }
+                    Btn { text: qsTr("移除文件"); kind: "link"; onClicked: bench.removeFiles(false) }
+                    Btn { text: qsTr("清空"); kind: "link"; onClicked: bench.removeFiles(true) }
                 }
             }
         }
@@ -209,22 +209,22 @@ ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
                 RowLayout {
-                    Btn { visible: !!prefs.hideFiles; text: "列表"; kind: "link"; onClicked: docs.prefer("hideFiles",false) }
-                    LabelText { text: "原始文档"; font.bold: true; Layout.fillWidth: true }
+                    Btn { visible: !!prefs.hideFiles; text: qsTr("列表"); kind: "link"; onClicked: docs.prefer("hideFiles",false) }
+                    LabelText { text: qsTr("原始文档"); font.bold: true; Layout.fillWidth: true }
                     Btn {
-                        text: bench.cropping ? "取消裁剪" : "图像处理"
+                        text: bench.cropping ? qsTr("取消裁剪") : qsTr("图像处理")
                         kind: "link"
                         enabled: bench.hasPage && !docs.busy
                         onClicked: if (bench.cropping) bench.cropping = false; else tools.open()
                         Menu {
                             id: tools
                             y: parent.height
-                            MenuItem { text: "顺时针旋转 90°"; onTriggered: docs.transform("rotate") }
-                            MenuItem { text: "框选裁剪"; onTriggered: bench.cropping = true }
-                            MenuItem { text: "灰度化"; checkable: true; checked: !!bench.pageInfo.gray; onTriggered: docs.transform("gray") }
-                            MenuItem { text: "增强对比度"; checkable: true; checked: !!bench.pageInfo.contrast; onTriggered: docs.transform("contrast") }
-                            MenuItem { text: "自动纠偏"; checkable: true; checked: !!bench.pageInfo.straighten; onTriggered: docs.transform("straighten") }
-                            MenuItem { text: "恢复原图"; onTriggered: docs.transform("reset") }
+                            MenuItem { text: qsTr("顺时针旋转 90°"); onTriggered: docs.transform("rotate") }
+                            MenuItem { text: qsTr("框选裁剪"); onTriggered: bench.cropping = true }
+                            MenuItem { text: qsTr("灰度化"); checkable: true; checked: !!bench.pageInfo.gray; onTriggered: docs.transform("gray") }
+                            MenuItem { text: qsTr("增强对比度"); checkable: true; checked: !!bench.pageInfo.contrast; onTriggered: docs.transform("contrast") }
+                            MenuItem { text: qsTr("自动纠偏"); checkable: true; checked: !!bench.pageInfo.straighten; onTriggered: docs.transform("straighten") }
+                            MenuItem { text: qsTr("恢复原图"); onTriggered: docs.transform("reset") }
                         }
                     }
                 }
@@ -236,7 +236,7 @@ ColumnLayout {
                     LabelText {
                         anchors.centerIn: parent
                         visible: !bench.hasPage
-                        text: "拖入文件或文件夹\n\nPDF、TIFF、PNG、JPEG\nWebP、BMP"
+                        text: qsTr("拖入文件或文件夹\n\nPDF、TIFF、PNG、JPEG\nWebP、BMP")
                         horizontalAlignment: Text.AlignHCenter
                         color: win.colors.muted
                         lineHeight: 1.35
@@ -299,11 +299,11 @@ ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
                 RowLayout {
-                    LabelText { text: "识别结果"; font.bold: true; Layout.fillWidth: true }
+                    LabelText { text: qsTr("识别结果"); font.bold: true; Layout.fillWidth: true }
                     Segment {
                         Layout.preferredWidth: 168
                         selected: bench.resultMode
-                        labels: ["预览","源码","编辑"]
+                        labels: [qsTr("预览"),qsTr("源码"),qsTr("编辑")]
                         onPick: pos => bench.resultMode = pos
                     }
                 }
@@ -318,7 +318,7 @@ ColumnLayout {
                         textFormat: TextEdit.RichText
                         wrapMode: TextEdit.Wrap
                         text: docs.text ? docs.html : ""
-                        placeholderText: "识别完成后，在这里校对内容"
+                        placeholderText: qsTr("识别完成后，在这里校对内容")
                         color: win.colors.text
                         placeholderTextColor: win.colors.muted
                     }
@@ -343,11 +343,11 @@ ColumnLayout {
                     }
                 }
                 RowLayout {
-                    Btn { text: "复制"; kind: "link"; enabled: !!docs.text; onClicked: { docs.copy(); win.msg("已复制当前页") } }
-                    Btn { text: "撤销"; kind: "link"; visible: bench.resultMode===2; enabled: editor.canUndo && !editor.readOnly; onClicked: editor.undo() }
-                    Btn { text: "恢复"; kind: "link"; visible: bench.resultMode===2; enabled: !editor.readOnly; onClicked: docs.restore() }
+                    Btn { text: qsTr("复制"); kind: "link"; enabled: !!docs.text; onClicked: { docs.copy(); win.msg(qsTr("已复制当前页")) } }
+                    Btn { text: qsTr("撤销"); kind: "link"; visible: bench.resultMode===2; enabled: editor.canUndo && !editor.readOnly; onClicked: editor.undo() }
+                    Btn { text: qsTr("恢复"); kind: "link"; visible: bench.resultMode===2; enabled: !editor.readOnly; onClicked: docs.restore() }
                     Item { Layout.fillWidth: true }
-                    Btn { text: "重识别本页"; kind: "link"; enabled: bench.hasPage && !docs.busy; onClicked: bench.run("one") }
+                    Btn { text: qsTr("重识别本页"); kind: "link"; enabled: bench.hasPage && !docs.busy; onClicked: bench.run("one") }
                 }
             }
         }
@@ -363,7 +363,7 @@ ColumnLayout {
             Layout.fillWidth: true
             font.pixelSize: 13
             color: win.colors.muted
-            text: docs.status || "添加文件开始识别 · 原件保持不变"
+            text: win.ui(docs.status) || qsTr("添加文件开始识别 · 原件保持不变")
         }
         ProgressBar { visible: docs.busy; value: docs.progress; Layout.preferredWidth: 165 }
         LabelText { visible: docs.busy; text: Math.round(docs.progress*100)+"%" }
@@ -383,7 +383,7 @@ ColumnLayout {
     FileDialog {
         id: input
         fileMode: FileDialog.OpenFiles
-        nameFilters: ["文档及图片 (*.pdf *.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)", "全部文件 (*)"]
+        nameFilters: [qsTr("文档及图片 (*.pdf *.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"), qsTr("全部文件 (*)")]
         onAccepted: docs.add(selectedFiles)
     }
     FolderDialog { id: folder; onAccepted: docs.add([selectedFolder]) }
@@ -407,35 +407,35 @@ ColumnLayout {
         id: settingsPanel
         contentItem: ColumnLayout {
             spacing: 9
-            LabelText { text: "识别设置"; font.pixelSize: 18; font.bold: true }
+            LabelText { text: qsTr("识别设置"); font.pixelSize: 18; font.bold: true }
             Option {
-                label: "识别模式"
+                label: qsTr("识别模式")
                 Layout.fillWidth: true
                 values: [0,1,2,3,4,5]
-                titles: ["自动识别","纯文字","表格识别","公式识别","版式还原","自定义"]
+                titles: [qsTr("自动识别"),qsTr("纯文字"),qsTr("表格识别"),qsTr("公式识别"),qsTr("版式还原"),qsTr("自定义")]
                 value: prefs.mode
                 onEdited: value => docs.prefer("mode",value)
             }
             Field {
                 visible: prefs.mode===5
                 Layout.fillWidth: true
-                placeholderText: "自定义识别要求"
+                placeholderText: qsTr("自定义识别要求")
                 text: prefs.custom || ""
                 onTextEdited: docs.prefer("custom",text)
             }
             Option {
-                label: "PDF 精度"
+                label: qsTr("PDF 精度")
                 Layout.fillWidth: true
                 values: [0,1,2]
-                titles: ["快速 · 150 DPI","均衡 · 200 DPI","高清 · 300 DPI"]
+                titles: [qsTr("快速 · 150 DPI"),qsTr("均衡 · 200 DPI"),qsTr("高清 · 300 DPI")]
                 value: prefs.quality
                 boxWidth: 158
                 onEdited: value => docs.prefer("quality",value)
             }
             Repeater {
-                model: [["layer","优先提取 PDF 现有文字层"],["headers","保留页眉页脚"],["numbers","保留页码"],
-                        ["tables","识别表格"],["math","识别数学公式"],["paragraphs","保留段落结构"],["language","保留原文语言"],
-                        ["merge","导出时合并跨页段落"]]
+                model: [["layer",qsTr("优先提取 PDF 现有文字层")],["headers",qsTr("保留页眉页脚")],["numbers",qsTr("保留页码")],
+                        ["tables",qsTr("识别表格")],["math",qsTr("识别数学公式")],["paragraphs",qsTr("保留段落结构")],["language",qsTr("保留原文语言")],
+                        ["merge",qsTr("导出时合并跨页段落")]]
                 Option {
                     required property var modelData
                     Layout.fillWidth: true
@@ -445,36 +445,36 @@ ColumnLayout {
                     onEdited: value => docs.prefer(modelData[0],value)
                 }
             }
-            Btn { text: "完成"; kind: "major"; Layout.alignment: Qt.AlignRight; onClicked: settingsPanel.close() }
+            Btn { text: qsTr("完成"); kind: "major"; Layout.alignment: Qt.AlignRight; onClicked: settingsPanel.close() }
         }
     }
     Panel {
         id: exportPanel
         contentItem: ColumnLayout {
             spacing: 15
-            LabelText { text: "导出识别结果"; font.bold: true; font.pixelSize: 18 }
+            LabelText { text: qsTr("导出识别结果"); font.bold: true; font.pixelSize: 18 }
             Option {
                 Layout.fillWidth: true
-                label: "文件格式"
+                label: qsTr("文件格式")
                 values: ["md","txt","html","docx","xlsx","pdf"]
-                titles: ["Markdown","纯文本","HTML","Word","Excel","双层 PDF"]
+                titles: ["Markdown",qsTr("纯文本"),"HTML","Word","Excel",qsTr("双层 PDF")]
                 value: bench.ext
                 onEdited: value => bench.ext=value
             }
-            Option { Layout.fillWidth: true; label: "导出全部文件"; toggle: true; value: bench.batch; onEdited: value => bench.batch=value }
-            Option { Layout.fillWidth: true; label: "每页单独保存"; toggle: true; value: bench.splitFiles; onEdited: value => bench.splitFiles=value }
+            Option { Layout.fillWidth: true; label: qsTr("导出全部文件"); toggle: true; value: bench.batch; onEdited: value => bench.batch=value }
+            Option { Layout.fillWidth: true; label: qsTr("每页单独保存"); toggle: true; value: bench.splitFiles; onEdited: value => bench.splitFiles=value }
             LabelText {
                 Layout.fillWidth: true
                 font.pixelSize: 12
                 color: win.colors.muted
                 wrapMode: Text.Wrap
-                text: "按页序保存有结果的页面，跳过空白和未识别页。" + (bench.ext==="pdf" ? "双层 PDF 的文字位置为估算值，复杂版面可能偏移。" : "")
+                text: qsTr("按页序保存有结果的页面，跳过空白和未识别页。") + (bench.ext==="pdf" ? qsTr("双层 PDF 的文字位置为估算值，复杂版面可能偏移。") : "")
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
-                Btn { text: "取消"; onClicked: exportPanel.close() }
+                Btn { text: qsTr("取消"); onClicked: exportPanel.close() }
                 Btn {
-                    text: "选择保存位置"
+                    text: qsTr("选择保存位置")
                     kind: "major"
                     onClicked: {
                         exportPanel.close()

@@ -24,7 +24,7 @@ Flickable {
         property var metrics: studio.metrics
         function details() {
             const data = metrics;
-            win.dialogText("资源快照", ["统一内存　" + studio.memory, "推理内存　" + win.pretty(data.memory), "活动 KV　" + win.pretty(data.kv), "纯内存上下文容量　" + (data.resident ? Math.floor(data.resident / 1024) + "K" : "—"), "SSD 缓存占用　" + win.pretty(data.disk), "近一天缓存写入　" + win.pretty(data.writes), "草稿接受率　" + (data.accepted != null ? (data.accepted * 100).toFixed(1) + "%" : "—"), "已完成请求　" + (data.requests ?? "—")].join("\n"));
+            win.dialogText(qsTr("资源快照"), [qsTr("统一内存　") + studio.memory, qsTr("推理内存　") + win.pretty(data.memory), qsTr("活动 KV　") + win.pretty(data.kv), qsTr("纯内存上下文容量　") + (data.resident ? Math.floor(data.resident / 1024) + "K" : "—"), qsTr("SSD 缓存占用　") + win.pretty(data.disk), qsTr("近一天缓存写入　") + win.pretty(data.writes), qsTr("草稿接受率　") + (data.accepted != null ? (data.accepted * 100).toFixed(1) + "%" : "—"), qsTr("已完成请求　") + (data.requests ?? "—")].join("\n"));
         }
         Card {
             Layout.fillWidth: true
@@ -96,7 +96,7 @@ Flickable {
                         LabelText {
                             font.pixelSize: win.width < 1150 ? 20 : 23
                             font.weight: Font.DemiBold
-                            text: dash.m.family || "尚未添加模型"
+                            text: dash.m.family || qsTr("尚未添加模型")
                             Layout.maximumWidth: 310
                         }
                         Pill {
@@ -114,7 +114,7 @@ Flickable {
                         Layout.fillWidth: true
                         font.pixelSize: 13
                         color: win.colors.muted
-                        text: win.has ? (dash.m.repo || "").split("/")[0] + "　·　" + (win.engine.name || "未接入的工具") + "　·　" + studio.visionStatus : "请先选择或添加模型"
+                        text: win.has ? (dash.m.repo || "").split("/")[0] + "　·　" + (win.engine.name || qsTr("未接入的工具")) + "　·　" + win.ui(studio.visionStatus) : qsTr("请先选择或添加模型")
                     }
                     RowLayout {
                         visible: win.has
@@ -122,12 +122,12 @@ Flickable {
                         LabelText {
                             font.pixelSize: 13
                             color: win.colors.accent
-                            text: win.activeInstance ? dash.endpoint : win.options?.hostResources ? studio.detail : win.off || win.ready ? dash.endpoint : studio.detail
+                            text: win.activeInstance ? dash.endpoint : win.options?.hostResources ? win.ui(studio.detail) : win.off || win.ready ? dash.endpoint : win.ui(studio.detail)
                         }
                         Btn {
                             kind: "link"
                             glyph: win.off || win.ready ? "copy" : "right"
-                            tip: win.off || win.ready ? "复制接口地址" : "查看日志"
+                            tip: win.off || win.ready ? qsTr("复制接口地址") : qsTr("查看日志")
                             implicitHeight: 18
                             onClicked: if (win.off || win.ready)
                                 studio.copy(dash.endpoint)
@@ -137,7 +137,7 @@ Flickable {
                     }
                 }
                 Btn {
-                    text: win.has ? "切换模型" : "添加模型"
+                    text: win.has ? qsTr("切换模型") : qsTr("添加模型")
                     glyph: win.has ? "swap" : "plus"
                     kind: "soft"
                     enabled: win.canModify
@@ -186,33 +186,33 @@ Flickable {
                         visible: !win.options?.hostResources
                         RowLayout {
                             PanelTitle {
-                                text: "资源使用"
+                                text: qsTr("资源使用")
                                 Layout.fillWidth: true
                             }
                             Btn {
-                                text: "查看详情"
+                                text: qsTr("查看详情")
                                 kind: "link"
                                 glyph: "right"
                                 onClicked: dash.details()
                             }
                         }
                         Meter {
-                            label: "推理内存"
+                            label: qsTr("推理内存")
                             value: win.pretty(dash.metrics.memory) + "  /  " + (studio.profile.maxMemory || "—")
                             fraction: (dash.metrics.memory || 0) / 1073741824 / (parseInt(studio.profile.maxMemory) || 27)
                         }
                         Meter {
-                            label: "活动 KV 页 · 约合上下文"
+                            label: qsTr("活动 KV 页 · 约合上下文")
                             ink: win.colors.purple
                             value: (dash.metrics.pages != null ? (dash.metrics.pages / 32).toFixed(1) + "K" : "—") + "  /  " + (studio.profile.maxContext || "—")
                             fraction: (dash.metrics.pages || 0) / 32 / (parseInt(studio.profile.maxContext) || 512)
                         }
                         Meter {
-                            label: "SSD 缓存"
-                            action: win.options?.diskCache ? "缓存管理" : ""
+                            label: qsTr("SSD 缓存")
+                            action: win.options?.diskCache ? qsTr("缓存管理") : ""
                             onActivated: cacheDialog.open()
                             ink: win.colors.teal
-                            value: win.pretty(dash.metrics.disk) + "  /  " + (dash.metrics.limit ? win.pretty(dash.metrics.limit) : "自动")
+                            value: win.pretty(dash.metrics.disk) + "  /  " + (dash.metrics.limit ? win.pretty(dash.metrics.limit) : qsTr("自动"))
                             fraction: (dash.metrics.disk || 0) / (dash.metrics.limit || 1)
                         }
                     }
@@ -227,11 +227,11 @@ Flickable {
                     spacing: win.compact ? 7 : 11
                     RowLayout {
                         PanelTitle {
-                            text: "常用参数"
+                            text: qsTr("常用参数")
                             Layout.fillWidth: true
                         }
                         Btn {
-                            text: "全部设置"
+                            text: qsTr("全部设置")
                             kind: "link"
                             glyph: "right"
                             onClicked: win.page = 1
@@ -241,13 +241,13 @@ Flickable {
                         Layout.fillWidth: true
                         spacing: 7
                         LabelText {
-                            text: "上下文上限"
+                            text: qsTr("上下文上限")
                         }
                         Segment {
                             enabled: !win.externalService
                             Layout.fillWidth: true
                             property var vals: ["128K", "256K", "512K"]
-                            labels: ["128K", "256K", "512K", selected === 3 ? String(win.draft.maxContext || "自定义") : "自定义"]
+                            labels: ["128K", "256K", "512K", selected === 3 ? String(win.draft.maxContext || qsTr("自定义")) : qsTr("自定义")]
                             selected: vals.indexOf(win.draft.maxContext) < 0 ? 3 : vals.indexOf(win.draft.maxContext)
                             onPick: function (i) {
                                 if (i === 3)
@@ -263,7 +263,7 @@ Flickable {
                         spacing: 3
                         RowLayout {
                             LabelText {
-                                text: "内存预算"
+                                text: qsTr("内存预算")
                                 Layout.fillWidth: true
                             }
                             LabelText {
@@ -336,7 +336,7 @@ Flickable {
                 spacing: 12
                 RowLayout {
                     PanelTitle {
-                        text: "切换模型"
+                        text: qsTr("切换模型")
                         Layout.fillWidth: true
                     }
                     Btn {
@@ -385,7 +385,7 @@ Flickable {
                 }
                 Rule {}
                 Btn {
-                    text: "添加模型"
+                    text: qsTr("添加模型")
                     glyph: "plus"
                     kind: "link"
                     onClicked: {
@@ -411,7 +411,7 @@ Flickable {
             contentItem: ColumnLayout {
                 spacing: 14
                 PanelTitle {
-                    text: "自定义上下文 (K)"
+                    text: qsTr("自定义上下文 (K)")
                 }
                 Field {
                     id: customValue
@@ -424,7 +424,7 @@ Flickable {
                 }
                 Btn {
                     Layout.alignment: Qt.AlignRight
-                    text: "确定"
+                    text: qsTr("确定")
                     kind: "major"
                     enabled: customValue.acceptableInput
                     onClicked: {

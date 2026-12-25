@@ -18,13 +18,13 @@ RowLayout {
             LabelText {
                 font.weight: Font.DemiBold
                 color: index ? win.colors.teal : win.colors.accent
-                text: index ? "推理估算  " + strip.value(strip.live.watts) :
-                      (strip.partial ? "仅 GPU  " : "整机  ") + strip.value(strip.live.systemW ?? strip.live.systemGpuW)
+                text: index ? qsTr("推理估算  ") + strip.value(strip.live.watts) :
+                      (strip.partial ? qsTr("仅 GPU  ") : qsTr("整机  ")) + strip.value(strip.live.systemW ?? strip.live.systemGpuW)
             }
             LabelText {
                 font.pixelSize: 11
                 color: win.colors.muted
-                text: "今日 · " + strip.today(index ? strip.dataSet.reports?.[strip.key]?.today : strip.dataSet.machine?.today)
+                text: qsTr("今日 · ") + strip.today(index ? strip.dataSet.reports?.[strip.key]?.today : strip.dataSet.machine?.today)
             }
         }
     }
@@ -37,7 +37,7 @@ RowLayout {
     }
     Btn {
         objectName: "powerSummary"
-        text: "能耗统计"
+        text: qsTr("能耗统计")
         kind: "link"
         glyph: "energy"
         onClicked: win.page = win.sources.indexOf("EnergyPage")

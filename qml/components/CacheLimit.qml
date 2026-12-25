@@ -15,7 +15,7 @@ RowLayout {
     LabelText {
         id: title
         Layout.fillWidth: true
-        text: setting.writes ? "每日写入上限" : "SSD 缓存容量"
+        text: setting.writes ? qsTr("每日写入上限") : qsTr("SSD 缓存容量")
     }
     ChoiceBox {
         id: selector
@@ -23,7 +23,7 @@ RowLayout {
         Accessible.name: title.text
         Layout.preferredWidth: 135
         Layout.preferredHeight: 31
-        model: setting.choices.map((v, i) => i ? parseInt(v) + " GiB" : (setting.writes ? "不限" : "自动")).concat(["自定义…"])
+        model: setting.choices.map((v, i) => i ? parseInt(v) + " GiB" : (setting.writes ? qsTr("不限") : qsTr("自动"))).concat([qsTr("自定义…")])
         currentIndex: setting.custom ? setting.choices.length : setting.choices.indexOf(setting.saved)
         displayText: setting.custom ? parseInt(setting.saved) + " GiB" : currentText
         onActivated: function (index) {
@@ -51,13 +51,13 @@ RowLayout {
         contentItem: ColumnLayout {
             spacing: 15
             PanelTitle {
-                text: "自定义" + title.text + "（GiB）"
+                text: qsTr("自定义") + title.text + "（GiB）"
             }
             Field {
                 id: input
                 objectName: setting.key + "Input"
                 Layout.fillWidth: true
-                placeholderText: "输入正整数"
+                placeholderText: qsTr("输入正整数")
                 maximumLength: 6
                 validator: RegularExpressionValidator {
                     regularExpression: /[1-9][0-9]{0,5}/
@@ -67,12 +67,12 @@ RowLayout {
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 Btn {
-                    text: "取消"
+                    text: qsTr("取消")
                     onClicked: editor.close()
                 }
                 Btn {
                     id: save
-                    text: "确定"
+                    text: qsTr("确定")
                     kind: "major"
                     enabled: input.acceptableInput
                     onClicked: {

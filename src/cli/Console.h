@@ -1,5 +1,7 @@
 #pragma once
 #include "core/Data.h"
+#include "core/Language.h"
+#include <atomic>
 #include <cstdio>
 #ifdef Q_OS_WIN
 #include <io.h>
@@ -25,7 +27,7 @@ inline QTextStream &consoleInput() {
     static QTextStream stream(stdin);
     return stream;
 }
-inline bool chinese = false;
+inline std::atomic_bool chinese{false};
 inline bool json = false;
 inline bool bordered = false;
 inline QString tr(const char *en, const char *zh) {

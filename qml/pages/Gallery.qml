@@ -18,19 +18,19 @@ ColumnLayout {
     RowLayout {
         Field {
             id: search
-            placeholderText: "按日期、模型、提示词搜索"
+            placeholderText: qsTr("按日期、模型、提示词搜索")
             Layout.fillWidth: true
         }
         StudioCheck {
             id: star
-            text: "仅收藏"
+            text: qsTr("仅收藏")
         }
         Btn {
-            text: "全选"
+            text: qsTr("全选")
             onClicked: gallery.selected = gallery.items.map(m => m.id)
         }
         Btn {
-            text: "图片生成"
+            text: qsTr("图片生成")
             kind: "major"
             onClicked: win.imagePage(9)
         }
@@ -47,7 +47,7 @@ ColumnLayout {
         PanelTitle {
             anchors.centerIn: parent
             visible: !grid.count
-            text: "暂无匹配的图片"
+            text: qsTr("暂无匹配的图片")
         }
         delegate: Card {
             id: tile
@@ -85,7 +85,7 @@ ColumnLayout {
                 }
                 RowLayout {
                     StudioCheck {
-                        Accessible.name: "选择图片 " + tile.modelData.date
+                        Accessible.name: qsTr("选择图片 ") + tile.modelData.date
                         checked: gallery.selected.includes(tile.modelData.id)
                         onClicked: gallery.selected = checked ? gallery.selected.concat([tile.modelData.id]) : gallery.selected.filter(k => k !== tile.modelData.id)
                     }
@@ -98,7 +98,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                     }
                     Btn {
-                        text: "复用参数"
+                        text: qsTr("复用参数")
                         onClicked: {
                             win.imageDraft = tile.modelData;
                             win.imagePage(9);
@@ -111,30 +111,30 @@ ColumnLayout {
     RowLayout {
         LabelText {
             Layout.fillWidth: true
-            text: gallery.items.length + " 张 · 已选 " + gallery.selected.length
+            text: gallery.items.length + qsTr(" 张 · 已选 ") + gallery.selected.length
         }
         Btn {
-            text: "取消选择"
+            text: qsTr("取消选择")
             kind: "link"
             onClicked: gallery.selected = []
         }
         StudioCheck {
             id: clean
-            text: "移除元数据"
+            text: qsTr("移除元数据")
             checked: true
         }
         Btn {
-            text: "导出"
+            text: qsTr("导出")
             enabled: !!gallery.selected.length
             onClicked: folder.open()
         }
         Btn {
-            text: "删除"
+            text: qsTr("删除")
             kind: "danger"
             enabled: !!gallery.selected.length
             onClicked: {
                 const keys = gallery.selected;
-                win.ask("永久删除 " + keys.length + " 张图片？", "图片文件和图库记录都将删除。", "删除", () => gallery.service.erase(keys));
+                win.ask(qsTr("永久删除 ") + keys.length + qsTr(" 张图片？"), qsTr("图片文件和图库记录都将删除。"), qsTr("删除"), () => gallery.service.erase(keys));
             }
         }
     }
@@ -163,12 +163,12 @@ ColumnLayout {
             }
             LabelText {
                 property var m: details.itemData
-                text: [m.model?.name, win.imageSize(m), win.imageDuration(m.seconds), m.steps + " 步", "CFG " + m.cfg, "种子 " + m.seed].join("   ·   ")
+                text: [m.model?.name, win.imageSize(m), win.imageDuration(m.seconds), m.steps + qsTr(" 步"), "CFG " + m.cfg, qsTr("种子 ") + m.seed].join("   ·   ")
                 Layout.fillWidth: true
                 color: win.colors.secondary
             }
             Btn {
-                text: "关闭"
+                text: qsTr("关闭")
                 onClicked: details.close()
             }
         }

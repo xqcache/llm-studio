@@ -16,9 +16,9 @@ Popup {
     property int row: 0
     readonly property var item: toolsManager.engines[row] || ({})
     function selectPackage(r) {
-        if (!r.ok) return win.msg(r.reason)
+        if (!r.ok) return win.msg(win.ui(r.reason))
         const target = toolsManager.engines[r.row]
-        if (!win.canInstallTool(target)) return win.msg("推荐工具暂时无法安装")
+        if (!win.canInstallTool(target)) return win.msg(qsTr("推荐工具暂时无法安装"))
         if (target.choice !== r.choice) toolsManager.variant(r.row, r.choice)
         show(r.row)
     }
@@ -33,9 +33,9 @@ Popup {
     contentItem: ColumnLayout {
         spacing: 16
         RowLayout {
-            PanelTitle { text: "安装推理工具"; font.pixelSize: 18; Layout.fillWidth: true }
+            PanelTitle { text: qsTr("安装推理工具"); font.pixelSize: 18; Layout.fillWidth: true }
             Btn {
-                text: "AI匹配"
+                text: qsTr("AI匹配")
                 kind: "soft"
                 enabled: !box.item.active
                 onClicked: box.selectPackage(studio.matchTool(false, toolsManager.engines))
@@ -70,29 +70,29 @@ Popup {
         }
         LabelText {
             Layout.fillWidth: true
-            text: box.item.active ? box.item.task?.status || "" : box.item.custom ? (box.item.hint || "自定义路径由本机管理。") :
-                  box.item.packages ? box.item.packages.map(p => p.name).join("\n") : box.item.task?.status || ""
+            text: box.item.active ? win.ui(box.item.task?.status) || "" : box.item.custom ? (win.ui(box.item.hint) || qsTr("自定义路径由本机管理。")) :
+                  box.item.packages ? box.item.packages.map(p => p.name).join("\n") : win.ui(box.item.task?.status) || ""
             wrapMode: Text.WrapAnywhere
             color: win.colors.secondary
             font.pixelSize: 13
         }
         DownloadRoute { id: downloadRoute; tool: true }
         Hint {
-            text: win.toolInUse(box.item.id) ? box.item.name + " 正在使用，停止服务后可更新此工具。" : box.item.custom ? "自定义路径由本机管理。" :
-                  box.item.version && !box.item.available ? "已安装此版本。" :
-                  box.item.directory + "\n校验 SHA-256 后安装，只保留上一版。\n" + (box.item.hint || "")
+            text: win.toolInUse(box.item.id) ? box.item.name + qsTr(" 正在使用，停止服务后可更新此工具。") : box.item.custom ? qsTr("自定义路径由本机管理。") :
+                  box.item.version && !box.item.available ? qsTr("已安装此版本。") :
+                  box.item.directory + qsTr("\n校验 SHA-256 后安装，只保留上一版。\n") + (win.ui(box.item.hint) || "")
         }
         RowLayout {
             Layout.alignment: Qt.AlignRight
-            Btn { text: "取消"; onClicked: box.close() }
+            Btn { text: qsTr("取消"); onClicked: box.close() }
             Btn {
-                text: "重新检查"
+                text: qsTr("重新检查")
                 enabled: downloadRoute.valid && !box.item.active && !box.item.custom
                 onClicked: toolsManager.check(box.row, downloadRoute.route)
             }
             Btn {
                 objectName: "confirmToolInstall"
-                text: "确认安装"
+                text: qsTr("确认安装")
                 kind: "major"
                 glyph: "download"
                 enabled: downloadRoute.valid && win.canInstallTool(box.item) && !!box.item.available

@@ -23,40 +23,40 @@ ColumnLayout {
             RowLayout {
                 PanelTitle {
                     Layout.fillWidth: true
-                    text: overview.service.profiles.find(p => p.id === overview.service.settings.selected)?.name || "未选择图片模型"
+                    text: overview.service.profiles.find(p => p.id === overview.service.settings.selected)?.name || qsTr("未选择图片模型")
                 }
                 Pill {
-                    text: overview.service.active ? "正在生成" : overview.service.loaded ? "模型驻留" : "未加载"
+                    text: overview.service.active ? qsTr("正在生成") : overview.service.loaded ? qsTr("模型驻留") : qsTr("未加载")
                 }
                 Btn {
-                    text: "释放"
+                    text: qsTr("释放")
                     enabled: overview.service.loaded && !overview.service.active
                     onClicked: overview.service.release()
                 }
                 Btn {
-                    text: "配置模型"
+                    text: qsTr("配置模型")
                     onClicked: win.imagePage(3)
                 }
                 Btn {
-                    text: "进入工作台"
+                    text: qsTr("进入工作台")
                     kind: "major"
                     onClicked: win.imagePage(9)
                 }
             }
             LabelText {
-                text: overview.service.status + "   " + overview.service.progress
+                text: win.ui(overview.service.status) + "   " + win.ui(overview.service.progress)
                 Layout.fillWidth: true
                 color: win.colors.secondary
             }
             RowLayout {
                 LabelText {
-                    text: "空闲释放"
+                    text: qsTr("空闲释放")
                 }
                 ChoiceBox {
                     id: idle
                     property var minutes: [0, 5, 15, 30, -1]
                     Layout.preferredWidth: 132
-                    model: ["立即", "5 分钟", "15 分钟", "30 分钟", "常驻"]
+                    model: [qsTr("立即"), qsTr("5 分钟"), qsTr("15 分钟"), qsTr("30 分钟"), qsTr("常驻")]
                     currentIndex: minutes.indexOf(overview.service.settings.idle ?? 5)
                     onActivated: i => overview.service.configure(Object.assign({}, overview.service.settings, {
                             idle: minutes[i]
@@ -65,7 +65,7 @@ ColumnLayout {
                 LabelText {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignRight
-                    text: studio.resources.ramFree !== undefined ? "可用内存 " + win.pretty(studio.resources.ramFree) + " · 剩余显存 " + win.pretty(studio.resources.gpuFree) : studio.memory + " 统一内存"
+                    text: studio.resources.ramFree !== undefined ? qsTr("可用内存 ") + win.pretty(studio.resources.ramFree) + qsTr(" · 剩余显存 ") + win.pretty(studio.resources.gpuFree) : studio.memory + qsTr(" 统一内存")
                     color: win.colors.muted
                 }
             }
@@ -74,7 +74,7 @@ ColumnLayout {
     RowLayout {
         spacing: 10
         Repeater {
-            model: [["今日 / 图库总数", overview.service.gallery.filter(m => m.date.startsWith(overview.today)).length + " / " + overview.service.gallery.length], ["最近耗时", overview.last ? win.imageDuration(overview.last.seconds) : "—"], ["平均速度（含加载）", overview.last ? (overview.last.steps / overview.last.seconds).toFixed(2) + " it/s" : "—"], ["生成期间整机估算", overview.last?.wh ? overview.last.wh.toFixed(3) + " Wh" : "—"]]
+            model: [[qsTr("今日 / 图库总数"), overview.service.gallery.filter(m => m.date.startsWith(overview.today)).length + " / " + overview.service.gallery.length], [qsTr("最近耗时"), overview.last ? win.imageDuration(overview.last.seconds) : "—"], [qsTr("平均速度（含加载）"), overview.last ? (overview.last.steps / overview.last.seconds).toFixed(2) + " it/s" : "—"], [qsTr("生成期间整机估算"), overview.last?.wh ? overview.last.wh.toFixed(3) + " Wh" : "—"]]
             delegate: Card {
                 required property var modelData
                 Layout.preferredWidth: 180
@@ -105,14 +105,14 @@ ColumnLayout {
             RowLayout {
                 PanelTitle {
                     Layout.fillWidth: true
-                    text: "生成队列 · " + overview.service.jobs.length
+                    text: qsTr("生成队列 · ") + overview.service.jobs.length
                 }
                 LabelText {
-                    text: "单张耗时含模型加载，不含排队"
+                    text: qsTr("单张耗时含模型加载，不含排队")
                     font.pixelSize: 12
                     color: win.colors.muted
                 }
-                Btn { text: "图片库"; kind: "link"; onClicked: win.imagePage(10) }
+                Btn { text: qsTr("图片库"); kind: "link"; onClicked: win.imagePage(10) }
             }
             // The header owns column geometry. Only the prompt column stretches.
             component Heading: LabelText {
@@ -127,19 +127,19 @@ ColumnLayout {
                 Layout.rightMargin: 12
                 Layout.preferredWidth: 0
                 spacing: 12
-                Heading { id: stateColumn; width: 56; text: "状态"; horizontalAlignment: Text.AlignHCenter }
-                Heading { id: previewColumn; width: 38; text: "预览"; horizontalAlignment: Text.AlignHCenter }
+                Heading { id: stateColumn; width: 56; text: qsTr("状态"); horizontalAlignment: Text.AlignHCenter }
+                Heading { id: previewColumn; width: 38; text: qsTr("预览"); horizontalAlignment: Text.AlignHCenter }
                 Heading {
                     id: promptColumn
                     objectName: "queuePromptHeader"
                     width: Math.max(0, columns.width - stateColumn.width - previewColumn.width -
                                     sizeColumn.width - timeColumn.width - actionColumn.width - 5 * columns.spacing)
-                    text: "提示词 / 模型"
+                    text: qsTr("提示词 / 模型")
                     horizontalAlignment: Text.AlignLeft
                 }
-                Heading { id: sizeColumn; objectName: "queueSizeHeader"; width: 108; text: "分辨率" }
-                Heading { id: timeColumn; objectName: "queueTimeHeader"; width: 126; text: "耗时" }
-                Heading { id: actionColumn; objectName: "queueActionHeader"; width: 148; text: "完成时间 / 操作" }
+                Heading { id: sizeColumn; objectName: "queueSizeHeader"; width: 108; text: qsTr("分辨率") }
+                Heading { id: timeColumn; objectName: "queueTimeHeader"; width: 126; text: qsTr("耗时") }
+                Heading { id: actionColumn; objectName: "queueActionHeader"; width: 148; text: qsTr("完成时间 / 操作") }
             }
             Rule { visible: columns.visible }
             ListView {
@@ -153,7 +153,7 @@ ColumnLayout {
                 LabelText {
                     visible: !queue.count
                     anchors.centerIn: parent
-                    text: "暂无生成任务"
+                    text: qsTr("暂无生成任务")
                     color: win.colors.muted
                 }
                 delegate: Item {
@@ -168,7 +168,7 @@ ColumnLayout {
                         x: stateColumn.x
                         width: stateColumn.width
                         anchors.verticalCenter: parent.verticalCenter
-                        text: row.finished ? "已完成" : row.running ? "生成中" : "等待中"
+                        text: row.finished ? qsTr("已完成") : row.running ? qsTr("生成中") : qsTr("等待中")
                     }
                     Image {
                         x: previewColumn.x
@@ -216,8 +216,8 @@ ColumnLayout {
                         horizontalAlignment: Text.AlignRight
                         color: row.running ? win.colors.accent : win.colors.text
                         text: row.finished ? win.imageDuration(row.modelData.seconds) :
-                              row.running ? overview.service.progress :
-                              "已等 " + Math.max(0, Math.floor((overview.service.queueTime - row.modelData.queuedAt) / 1000)) + " 秒"
+                              row.running ? win.ui(overview.service.progress) :
+                              qsTr("已等 ") + Math.max(0, Math.floor((overview.service.queueTime - row.modelData.queuedAt) / 1000)) + qsTr(" 秒")
                     }
                     RowLayout {
                         objectName: "queueAction" + row.index
@@ -233,12 +233,12 @@ ColumnLayout {
                         }
                         Btn {
                             visible: !row.finished && row.index > 1
-                            text: "优先"
+                            text: qsTr("优先")
                             onClicked: overview.service.promote(row.index)
                         }
                         Btn {
                             visible: !row.finished
-                            text: "取消"
+                            text: qsTr("取消")
                             onClicked: overview.service.cancel(row.index)
                         }
                     }
@@ -259,11 +259,11 @@ ColumnLayout {
             anchors.margins: 16
             RowLayout {
                 PanelTitle {
-                    text: "图片生成 API"
+                    text: qsTr("图片生成 API")
                     Layout.fillWidth: true
                 }
                 LabelText {
-                    text: "仅供外部应用调用，工作台可直接生成"
+                    text: qsTr("仅供外部应用调用，工作台可直接生成")
                     color: win.colors.muted
                     font.pixelSize: 13
                 }
@@ -271,7 +271,7 @@ ColumnLayout {
             RowLayout {
                 enabled: !overview.service.listening
                 LabelText {
-                    text: "端口"
+                    text: qsTr("端口")
                 }
                 Field {
                     id: port
@@ -282,19 +282,19 @@ ColumnLayout {
                 StudioCheck {
                     id: lan
                     objectName: "imageLan"
-                    text: "局域网"
+                    text: qsTr("局域网")
                     checked: !!overview.service.settings.lan
                 }
                 Field {
                     id: key
                     visible: lan.checked
                     echoMode: TextInput.Password
-                    placeholderText: "API Key · 至少 16 位"
+                    placeholderText: qsTr("API Key · 至少 16 位")
                     Layout.fillWidth: true
                 }
             }
             LabelText {
-                text: lan.checked ? "仅在可信网络使用 HTTP，密钥只在本次会话使用。" : "http://127.0.0.1:" + port.text + "/v1/images/generations · 按需加载模型"
+                text: lan.checked ? qsTr("仅在可信网络使用 HTTP，密钥只在本次会话使用。") : "http://127.0.0.1:" + port.text + qsTr("/v1/images/generations · 按需加载模型")
                 Layout.fillWidth: true
                 color: win.colors.secondary
             }

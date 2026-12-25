@@ -39,15 +39,15 @@ Popup {
         RowLayout {
             Layout.alignment: Qt.AlignRight
             Btn {
-                visible: box.acceptLabel !== "完成"
+                visible: box.acceptLabel !== qsTr("完成")
                 objectName: "confirmCancel"
-                text: box.acceptLabel === "中断并退出" ? "继续任务" : "取消"
+                text: box.acceptLabel === qsTr("中断并退出") ? qsTr("继续任务") : qsTr("取消")
                 onClicked: box.close()
             }
             Btn {
                 objectName: "confirmAccept"
                 text: box.acceptLabel
-                kind: box.acceptLabel.includes("删除") || box.acceptLabel === "中断并退出" ? "danger" : "major"
+                kind: box.acceptLabel.includes(qsTr("删除")) || box.acceptLabel === qsTr("中断并退出") ? "danger" : "major"
                 onClicked: {
                     box.close();
                     box.callback();

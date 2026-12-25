@@ -22,17 +22,17 @@ ColumnLayout {
     readonly property bool canMatch: service.engines.length > 0
     function matchAI() {
         const r = studio.matchTool(true, service.engines)
-        if (!r.ok) return win.dialogText("AI推荐", r.reason)
-        const title = "AI推荐 · " + r.name
-        const detail = platform(service.engines[r.row]) + " · " + r.side + " × " + r.side + "\n" + r.reason
+        if (!r.ok) return win.dialogText(qsTr("AI推荐"), win.ui(r.reason))
+        const title = qsTr("AI推荐 · ") + r.name
+        const detail = platform(service.engines[r.row]) + " · " + r.side + " × " + r.side + "\n" + win.ui(r.reason)
         if (service.installation || service.active)
-            return win.dialogText(title, detail + "\n请在当前任务结束后应用。")
+            return win.dialogText(title, detail + qsTr("\n请在当前任务结束后应用。"))
         const ready = r.profile && selected?.engine === r.id
-        const action = !r.installed ? "选择安装包" : ready ? "填入工作台" : "配置模型"
-        win.ask(title, detail + (!r.installed ? "\n确认安装后才会下载。" : ready ?
-                "\n将填入模型和建议尺寸，不会开始生成。" : "\n请在本地模型中配置此工具。"), action, function() {
+        const action = !r.installed ? qsTr("选择安装包") : ready ? qsTr("填入工作台") : qsTr("配置模型")
+        win.ask(title, detail + (!r.installed ? qsTr("\n确认安装后才会下载。") : ready ?
+                qsTr("\n将填入模型和建议尺寸，不会开始生成。") : qsTr("\n请在本地模型中配置此工具。")), action, function() {
             if (service.installation || service.active || (selected?.id || "") !== r.profile)
-                return win.msg("状态已改变，请重新匹配")
+                return win.msg(qsTr("状态已改变，请重新匹配"))
             if (!r.installed) installer.show(r.row)
             else if (!ready) win.imagePage(3)
             else {
@@ -73,7 +73,7 @@ ColumnLayout {
                                 font.pixelSize: 20
                             }
                             Pill {
-                                text: !tool.modelData.installed ? "未安装" : tool.current ? "当前工具" : "已安装"
+                                text: !tool.modelData.installed ? qsTr("未安装") : tool.current ? qsTr("当前工具") : qsTr("已安装")
                             }
                         }
                         LabelText {
@@ -90,13 +90,13 @@ ColumnLayout {
                         ink: win.colors.secondary
                     }
                     Btn {
-                        text: "发布说明"
+                        text: qsTr("发布说明")
                         kind: "link"
                         glyph: "external"
                         onClicked: Qt.openUrlExternally(tool.modelData.notes)
                     }
                     Btn {
-                        text: tool.release.checking ? "检查中…" : "检查更新"
+                        text: tool.release.checking ? qsTr("检查中…") : qsTr("检查更新")
                         glyph: "restart"
                         enabled: !tool.release.checking && !tools.service.installation
                         onClicked: tools.service.checkTool(tool.modelData.id)
@@ -105,7 +105,7 @@ ColumnLayout {
                 Rule {}
                 RowLayout {
                     Repeater {
-                        model: [["当前版本", tool.modelData.installed ? tool.modelData.version : "—"], ["匹配版本", tool.release.version || (tool.release.checking ? "查询中…" : tool.release.error ? "检查失败" : "未检查")], ["本机备份", tool.modelData.backup || "无"]]
+                        model: [[qsTr("当前版本"), tool.modelData.installed ? tool.modelData.version : "—"], [qsTr("匹配版本"), tool.release.version || (tool.release.checking ? qsTr("查询中…") : win.ui(tool.release.error) ? qsTr("检查失败") : qsTr("未检查"))], [qsTr("本机备份"), tool.modelData.backup || qsTr("无")]]
                         delegate: RowLayout {
                             required property var modelData
                             Layout.fillWidth: true
@@ -127,22 +127,22 @@ ColumnLayout {
                     LabelText {
                         Layout.fillWidth: true
                         font.pixelSize: 13
-                        color: tool.release.error ? win.colors.warning : win.colors.muted
-                        text: tool.release.error || (tool.modelData.directory ? "PyPI · 独立 Python 环境，由 uv 管理" : "GitHub · 官方发行包，安装前校验 SHA-256")
+                        color: win.ui(tool.release.error) ? win.colors.warning : win.colors.muted
+                        text: win.ui(tool.release.error) || (tool.modelData.directory ? qsTr("PyPI · 独立 Python 环境，由 uv 管理") : qsTr("GitHub · 官方发行包，安装前校验 SHA-256"))
                     }
                     Btn {
-                        text: "卸载"
+                        text: qsTr("卸载")
                         visible: tool.modelData.installed
                         kind: "danger"
-                        onClicked: win.ask("卸载当前版本？", "移入废纸篓，保留模型、历史和独立运行环境。", "卸载", () => tools.service.manage(tool.modelData.id, true))
+                        onClicked: win.ask(qsTr("卸载当前版本？"), qsTr("移入废纸篓，保留模型、历史和独立运行环境。"), qsTr("卸载"), () => tools.service.manage(tool.modelData.id, true))
                     }
                     Btn {
-                        text: "回退版本"
+                        text: qsTr("回退版本")
                         enabled: !!tool.modelData.rollback && !tools.service.installation
-                        onClicked: win.ask("回退推理工具？", "保留当前版本以便恢复。", "回退", () => tools.service.manage(tool.modelData.id, false))
+                        onClicked: win.ask(qsTr("回退推理工具？"), qsTr("保留当前版本以便恢复。"), qsTr("回退"), () => tools.service.manage(tool.modelData.id, false))
                     }
                     Btn {
-                        text: !tool.modelData.installed ? "安装" : tool.release.version === tool.modelData.version ? "重新安装" : "更新"
+                        text: !tool.modelData.installed ? qsTr("安装") : tool.release.version === tool.modelData.version ? qsTr("重新安装") : qsTr("更新")
                         kind: tool.modelData.installed ? "soft" : "major"
                         enabled: !tools.service.installation
                         onClicked: installer.show(tool.index)
@@ -158,18 +158,18 @@ ColumnLayout {
             color: win.colors.accent
         }
         Btn {
-            text: "下载管理"
+            text: qsTr("下载管理")
             visible: !!tools.service.installation
             onClicked: win.page = 5
         }
         Btn {
-            text: "释放已加载模型"
+            text: qsTr("释放已加载模型")
             visible: tools.service.loaded
             enabled: !tools.service.active
             onClicked: tools.service.release()
         }
         Btn {
-            text: "管理生图模型"
+            text: qsTr("管理生图模型")
             glyph: "cube"
             onClicked: win.imagePage(3)
         }
@@ -202,17 +202,17 @@ ColumnLayout {
             RowLayout {
                 PanelTitle {
                     Layout.fillWidth: true
-                    text: installer.tool.installed ? "更新推理工具" : "安装推理工具"
+                    text: installer.tool.installed ? qsTr("更新推理工具") : qsTr("安装推理工具")
                     font.pixelSize: 18
                 }
                 Btn {
-                    text: "AI匹配"
+                    text: qsTr("AI匹配")
                     kind: "soft"
                     enabled: !tools.service.installation
                     onClicked: {
                         const r = studio.matchTool(true, tools.service.engines)
                         if (r.ok) installer.show(r.row)
-                        else win.msg(r.reason)
+                        else win.msg(win.ui(r.reason))
                     }
                 }
             }
@@ -229,32 +229,32 @@ ColumnLayout {
             }
             SearchStatus {
                 running: !!installer.release.checking
-                label: "正在核对版本和校验信息…"
+                label: qsTr("正在核对版本和校验信息…")
             }
             LabelText {
                 Layout.fillWidth: true
                 visible: !installer.release.checking
                 wrapMode: Text.Wrap
-                text: installer.release.error || (installer.release.size ? (installer.tool.directory ? "MFLUX " + installer.release.version + " · uv " + installer.release.bootstrap + " · " : "版本 " + installer.release.version + " · ") + win.downloadSize(installer.release.size) : "")
-                color: installer.release.error ? win.colors.danger : win.colors.secondary
+                text: win.ui(installer.release.error) || (installer.release.size ? (installer.tool.directory ? "MFLUX " + installer.release.version + " · uv " + installer.release.bootstrap + " · " : qsTr("版本 ") + installer.release.version + " · ") + win.downloadSize(installer.release.size) : "")
+                color: win.ui(installer.release.error) ? win.colors.danger : win.colors.secondary
             }
             DownloadRoute { id: downloadRoute; tool: true }
             Hint {
-                text: studio.base + "/engines/images/" + (installer.tool.id || "") + "\n" + (installer.tool.directory ? "以上为 uv 安装包大小。Python 和推理依赖将单独下载到工作目录。" : "将校验 SHA-256 并保留上一版本。")
+                text: studio.base + "/engines/images/" + (installer.tool.id || "") + "\n" + (installer.tool.directory ? qsTr("以上为 uv 安装包大小。Python 和推理依赖将单独下载到工作目录。") : qsTr("将校验 SHA-256 并保留上一版本。"))
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 Btn {
-                    text: "取消"
+                    text: qsTr("取消")
                     onClicked: installer.close()
                 }
                 Btn {
-                    text: "重新检查"
+                    text: qsTr("重新检查")
                     enabled: downloadRoute.valid && !installer.release.checking
                     onClicked: tools.service.checkTool(installer.tool.id,downloadRoute.route)
                 }
                 Btn {
-                    text: "确认安装"
+                    text: qsTr("确认安装")
                     kind: "major"
                     enabled: downloadRoute.valid && !!installer.release.size && !tools.service.installation
                     onClicked: {

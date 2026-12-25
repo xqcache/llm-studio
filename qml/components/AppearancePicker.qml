@@ -19,7 +19,7 @@ Card {
         anchors.rightMargin: anchors.leftMargin
         spacing: 0
         Repeater {
-            model: ["跟随系统", "浅色", "深色"]
+            model: [qsTr("跟随系统"), qsTr("浅色"), qsTr("深色")]
             delegate: AbstractButton {
                 id: choice
                 required property int index

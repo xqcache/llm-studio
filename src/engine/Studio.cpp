@@ -1,4 +1,5 @@
 #include "Studio.h"
+#include "core/Language.h"
 #include "LaunchProfile.h"
 #include "core/History.h"
 #include <QtConcurrent>
@@ -115,6 +116,40 @@ bool Studio::canPower() const { return !changing; }
 bool Studio::canRestart() const { return !changing && state == "running"; }
 bool Studio::canEditProfile() const { return !changing && !session.generating(); }
 #endif
+bool Studio::setLanguage(const QString &mode) {
+    if (!Language::modes.contains(mode)) return false;
+    {
+        Guard guard;
+        if (!guard.locked) {
+            emit message("工作目录正忙，请稍后重试");
+            return false;
+        }
+        const QString file = "config/settings.json";
+        QFile input(path(file));
+        QJsonObject settings;
+        if (input.exists()) {
+            if (!input.open(QIODevice::ReadOnly)) {
+                emit message("无法读取配置");
+                return false;
+            }
+            const auto document = QJsonDocument::fromJson(input.readAll());
+            input.close();
+            if (!document.isObject()) {
+                emit message("配置格式错误，请检查 settings.json");
+                return false;
+            }
+            settings = document.object();
+        }
+        settings["language"] = mode;
+        if (!write(file, settings.toVariantMap())) {
+            emit message("无法保存语言设置");
+            return false;
+        }
+        prefs["language"] = mode;
+    }
+    emit changed();
+    return true;
+}
 QVariantMap Studio::requiredTool(const QVariantMap &model) const {
     if (!isXiaomiOcr(model))
         return {};

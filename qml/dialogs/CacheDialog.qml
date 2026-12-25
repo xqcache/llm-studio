@@ -39,7 +39,7 @@ Popup {
     property bool wasOff: true
     function confirmClear() {
         const token = info.token;
-        win.ask("清理持久化缓存", "将删除此目录下 " + info.groups + " 组推理缓存，可能涉及多个模型，预计释放 " + win.pretty(info.allocated) + "。\n" + folder + "\n\n模型文件、配置和用量记录会保留。下次使用时需要重新计算上下文。", "确认删除", function () {
+        win.ask(qsTr("清理持久化缓存"), qsTr("将删除此目录下 ") + info.groups + qsTr(" 组推理缓存，可能涉及多个模型，预计释放 ") + win.pretty(info.allocated) + "。\n" + folder + qsTr("\n\n模型文件、配置和用量记录会保留。下次使用时需要重新计算上下文。"), qsTr("确认删除"), function () {
             studio.clearCache(token);
         });
     }
@@ -96,17 +96,17 @@ Popup {
         spacing: 14
         RowLayout {
             PanelTitle {
-                text: "SSD 缓存管理"
+                text: qsTr("SSD 缓存管理")
                 font.pixelSize: 19
             }
             Pill {
-                text: win.ready ? "当前服务" : win.off ? "本地持久化文件" : "等待服务就绪"
+                text: win.ready ? qsTr("当前服务") : win.off ? qsTr("本地持久化文件") : qsTr("等待服务就绪")
             }
             Item {
                 Layout.fillWidth: true
             }
             Btn {
-                text: "缓存设置"
+                text: qsTr("缓存设置")
                 objectName: "cacheSettings"
                 kind: "link"
                 glyph: "tune"
@@ -118,7 +118,7 @@ Popup {
             Btn {
                 glyph: "close"
                 kind: "icon"
-                tip: "关闭"
+                tip: qsTr("关闭")
                 onClicked: sheet.close()
             }
         }
@@ -168,7 +168,7 @@ Popup {
                     }
                     Caption {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: sheet.limit ? "已使用" : "文件总量"
+                        text: sheet.limit ? qsTr("已使用") : qsTr("文件总量")
                     }
                 }
             }
@@ -176,26 +176,26 @@ Popup {
                 spacing: 10
                 Layout.fillWidth: true
                 Fact {
-                    name: "缓存占用"
+                    name: qsTr("缓存占用")
                     result: win.pretty(sheet.info.disk) + (sheet.limit ? "  /  " + win.pretty(sheet.limit) : "")
                 }
                 Fact {
-                    name: "KV 缓存"
+                    name: qsTr("KV 缓存")
                     dot: win.colors.blueSeries
                     result: win.pretty(sheet.info.diskKv)
                 }
                 Fact {
-                    name: "状态快照"
+                    name: qsTr("状态快照")
                     dot: win.colors.greenSeries
                     result: win.pretty(sheet.info.diskState)
                 }
                 Fact {
-                    name: "剩余配额"
+                    name: qsTr("剩余配额")
                     dot: win.colors.strongBorder
                     result: sheet.limit ? win.pretty(Math.max(0, sheet.limit - sheet.total)) : "—"
                 }
                 Fact {
-                    name: "磁盘可用空间"
+                    name: qsTr("磁盘可用空间")
                     result: win.pretty(sheet.info.available)
                 }
             }
@@ -203,49 +203,49 @@ Popup {
         Rule {}
         RowLayout {
             PanelTitle {
-                text: "缓存收益"
+                text: qsTr("缓存收益")
             }
             Item {
                 Layout.fillWidth: true
             }
             Caption {
-                text: "本次服务累计，SSD 复用已计入总复用量"
+                text: qsTr("本次服务累计，SSD 复用已计入总复用量")
             }
         }
         RowLayout {
             spacing: 10
             Stat {
-                title: "Token 命中率"
+                title: qsTr("Token 命中率")
                 result: sheet.hasRequests && sheet.info.hitRate != null ? (sheet.info.hitRate * 100).toFixed(2) + "%" : "—"
             }
             Stat {
-                title: "复用 Token"
+                title: qsTr("复用 Token")
                 result: sheet.hasRequests && sheet.info.reused != null ? win.shortCount(sheet.info.reused) : "—"
             }
             Stat {
-                title: "从 SSD 恢复的 Token"
+                title: qsTr("从 SSD 恢复的 Token")
                 result: sheet.hasRequests && sheet.info.diskReused != null ? win.shortCount(sheet.info.diskReused) : "—"
             }
         }
         RowLayout {
             spacing: 22
             Fact {
-                name: "近一小时写入"
+                name: qsTr("近一小时写入")
                 result: win.pretty(sheet.info.hourWrites)
             }
             Fact {
-                name: "近一天写入"
+                name: qsTr("近一天写入")
                 result: win.pretty(sheet.info.writes)
             }
             Fact {
-                name: "每日上限"
-                result: sheet.info.writeBudget === 0 ? "不限" : win.pretty(sheet.info.writeBudget)
+                name: qsTr("每日上限")
+                result: sheet.info.writeBudget === 0 ? qsTr("不限") : win.pretty(sheet.info.writeBudget)
             }
         }
         Rule {}
         RowLayout {
             Caption {
-                text: "持久化目录"
+                text: qsTr("持久化目录")
             }
             LabelText {
                 text: sheet.folder
@@ -255,7 +255,7 @@ Popup {
             }
             Btn {
                 kind: "link"
-                text: "在 Finder 中打开"
+                text: qsTr("在 Finder 中打开")
                 glyph: "folder"
                 enabled: !!sheet.folder
                 onClicked: studio.reveal("cache")
@@ -267,17 +267,17 @@ Popup {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
-                text: !win.off ? (sheet.info.gated && sheet.info.gated !== "no" ? "写入已受限。" : "") + "停止服务后可清理持久化缓存。" : sheet.info.error || (sheet.info.busy ? "正在核实缓存文件…" : sheet.info.groups ? "预计释放 " + win.pretty(sheet.info.allocated) + "，包括此目录中所有模型的缓存。" : "没有可清理的持久化缓存")
+                text: !win.off ? (sheet.info.gated && sheet.info.gated !== "no" ? qsTr("写入已受限。") : "") + qsTr("停止服务后可清理持久化缓存。") : sheet.info.error || (sheet.info.busy ? qsTr("正在核实缓存文件…") : sheet.info.groups ? qsTr("预计释放 ") + win.pretty(sheet.info.allocated) + qsTr("，包括此目录中所有模型的缓存。") : qsTr("没有可清理的持久化缓存"))
             }
             Btn {
-                text: "刷新"
+                text: qsTr("刷新")
                 visible: win.off
                 enabled: !sheet.info.busy
                 kind: "link"
                 onClicked: studio.inspectCache()
             }
             Btn {
-                text: "清理缓存"
+                text: qsTr("清理缓存")
                 objectName: "clearDiskCache"
                 kind: "danger"
                 enabled: win.off && win.canModify && !!sheet.info.groups && !!sheet.info.token && sheet.info.path === sheet.folder

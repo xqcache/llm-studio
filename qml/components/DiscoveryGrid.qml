@@ -78,7 +78,7 @@ GridView {
         if (!enabled) return
         const candidates = Array.from(feed.active ? featuredModels : []).concat(Array.from(feed.candidates()))
         if (!candidates.length && !feed.loading) {
-            win.msg("当前筛选没有可比较的模型")
+            win.msg(qsTr("当前筛选没有可比较的模型"))
             return
         }
         const result = studio.matchCatalog(win.imageMode, candidates)
@@ -170,17 +170,17 @@ GridView {
         readonly property bool featured: grid.featuredModels.length > 0
         RowLayout {
             visible: parent.featured
-            PanelTitle { text: "精选推荐" }
+            PanelTitle { text: qsTr("精选推荐") }
             LabelText {
                 Layout.fillWidth: true
-                text: "也可以搜索其他 Hugging Face 仓库"
+                text: qsTr("也可以搜索其他 Hugging Face 仓库")
                 font.pixelSize: 13
                 color: win.colors.muted
             }
             Btn {
                 objectName: "expandPicks"
                 visible: grid.featuredModels.length > 3
-                text: grid.expanded ? "收起" : "查看更多"
+                text: grid.expanded ? qsTr("收起") : qsTr("查看更多")
                 kind: "link"
                 onClicked: {
                     grid.expanded = !grid.expanded
@@ -224,13 +224,13 @@ GridView {
                                 PanelTitle {
                                     Layout.fillWidth: true
                                     font.pixelSize: 15
-                                    text: pick.modelData.title
+                                    text: win.ui(pick.modelData.title)
                                 }
                                 LabelText {
                                     Layout.fillWidth: true
                                     font.pixelSize: 12
                                     color: win.colors.muted
-                                    text: pick.modelData.repo.split("/")[0] + "  ·  " + pick.modelData.kind
+                                    text: pick.modelData.repo.split("/")[0] + "  ·  " + win.ui(pick.modelData.kind)
                                 }
                             }
                         }
@@ -238,14 +238,14 @@ GridView {
                             Layout.fillWidth: true
                             font.pixelSize: 12
                             color: win.colors.muted
-                            text: pick.modelData.hint || pick.modelData.repo
+                            text: win.ui(pick.modelData.hint) || pick.modelData.repo
                         }
                         RowLayout {
-                            Pill { text: pick.modelData.use }
+                            Pill { text: win.ui(pick.modelData.use) }
                             UncensoredPill { objectName: "featuredBadge"; marker: pick.modelData.marker || "" }
                             Item { Layout.fillWidth: true }
                             LabelText {
-                                text: "选择版本 ›"
+                                text: qsTr("选择版本 ›")
                                 font.pixelSize: 12
                                 color: win.colors.accent
                             }
@@ -256,10 +256,10 @@ GridView {
                         anchors.fill: parent
                         objectName: "pick-" + pick.modelData.repo
                         hoverEnabled: true
-                        Accessible.name: pick.modelData.title + "，选择版本"
+                        Accessible.name: win.ui(pick.modelData.title) + qsTr("，选择版本")
                         ToolTip.visible: hovered
                         ToolTip.delay: 550
-                        ToolTip.text: pick.modelData.repo + (pick.modelData.marker ? "\n" + pick.modelData.marker + " · 未实测" : "")
+                        ToolTip.text: pick.modelData.repo + (pick.modelData.marker ? "\n" + pick.modelData.marker + qsTr(" · 未实测") : "")
                         onClicked: grid.inspect(pick.modelData.repo)
                     }
                 }
@@ -276,23 +276,23 @@ GridView {
             RowLayout {
                 anchors.fill: parent
                 spacing: 10
-                PanelTitle { text: "热门模型" }
+                PanelTitle { text: qsTr("热门模型") }
                 LabelText {
                     Layout.fillWidth: true
                     font.pixelSize: 13
                     color: win.colors.muted
-                    text: (grid.filtered ? "匹配 " + grid.count + " / 已加载 " + grid.feed.totalCount :
-                           "已加载 " + grid.count + " 个模型") + (grid.feed.updated ? "  ·  " + grid.feed.updated + " 更新" : "")
+                    text: (grid.filtered ? qsTr("匹配 ") + grid.count + qsTr(" / 已加载 ") + grid.feed.totalCount :
+                           qsTr("已加载 ") + grid.count + qsTr(" 个模型")) + (grid.feed.updated ? "  ·  " + grid.feed.updated + qsTr(" 更新") : "")
                 }
                 LabelText {
                     visible: grid.count > 0 && !!grid.feed.error
                     color: win.colors.warning
                     font.pixelSize: 12
-                    text: grid.feed.error
+                    text: win.ui(grid.feed.error)
                 }
                 Btn {
                     objectName: "refreshRanking"
-                    text: grid.feed.refreshing ? "刷新中…" : "刷新"
+                    text: grid.feed.refreshing ? qsTr("刷新中…") : qsTr("刷新")
                     kind: "link"
                     enabled: !grid.feed.loading
                     onClicked: {
@@ -303,7 +303,7 @@ GridView {
                 Segment {
                     objectName: "feedSort"
                     Layout.preferredWidth: 186
-                    labels: ["下载最多", "最近更新"]
+                    labels: [qsTr("下载最多"), qsTr("最近更新")]
                     selected: grid.feed.latest ? 1 : 0
                     onPick: pos => grid.selectOrder(pos === 1)
                 }
@@ -317,17 +317,17 @@ GridView {
         Item { Layout.fillWidth: true }
         SearchStatus {
             running: grid.feed.loading
-            label: grid.feed.refreshing ? "正在刷新榜单…" : grid.count ? "正在加载更多…" : "正在加载模型…"
+            label: grid.feed.refreshing ? qsTr("正在刷新榜单…") : grid.count ? qsTr("正在加载更多…") : qsTr("正在加载模型…")
         }
         LabelText {
             visible: !grid.feed.loading && (!!grid.feed.error || !grid.count || !grid.feed.more)
-            text: grid.feed.error || (!grid.count ? (grid.filtered ? "当前没有匹配项，可调整筛选" : "暂无模型") : "已显示全部结果")
+            text: win.ui(grid.feed.error) || (!grid.count ? (grid.filtered ? qsTr("当前没有匹配项，可调整筛选") : qsTr("暂无模型")) : qsTr("已显示全部结果"))
             color: win.colors.muted
             font.pixelSize: 13
         }
         Btn {
             visible: !grid.feed.loading && (!!grid.feed.error || grid.feed.more)
-            text: grid.feed.error ? "重试" : "加载更多"
+            text: win.ui(grid.feed.error) ? qsTr("重试") : qsTr("加载更多")
             objectName: "loadMoreModels"
             kind: "link"
             onClicked: grid.requestPage()

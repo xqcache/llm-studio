@@ -15,7 +15,7 @@ ColumnLayout {
     readonly property var service: win.pictures
     property bool parts: false
     function roleLabel(role) {
-        return role === "encoder" ? "文本编码器" : role === "vae" ? "VAE" : "模型组件"
+        return role === "encoder" ? qsTr("文本编码器") : role === "vae" ? "VAE" : qsTr("模型组件")
     }
     property string selection: service.settings.selected || ""
     readonly property var inventory: win.imageInventory.map(m => Object.assign({}, service.describe(m.model), m))
@@ -28,7 +28,7 @@ ColumnLayout {
         !!((current.encoder || automatic.encoder) && (current.vae || automatic.vae)))
     readonly property var detail: {
         const all = [];
-        for (const [key, label] of [["model", parts ? roleLabel(current.componentRole) : "主模型"], ["encoder", "文本编码器"], ["vae", "VAE"]]) {
+        for (const [key, label] of [["model", parts ? roleLabel(current.componentRole) : qsTr("主模型")], ["encoder", qsTr("文本编码器")], ["vae", "VAE"]]) {
             const file = current[key] || automatic[key];
             if (file)
                 all.push(Object.assign({ label }, service.describe(file)));
@@ -65,23 +65,23 @@ ColumnLayout {
     RowLayout {
         Segment {
             Layout.preferredWidth: 210
-            labels: ["主模型", "模型组件"]
+            labels: [qsTr("主模型"), qsTr("模型组件")]
             selected: lib.parts ? 1 : 0
             onPick: pos => lib.parts = pos === 1
         }
         Field {
             id: term
-            placeholderText: "搜索本地模型、作者或量化版本"
+            placeholderText: qsTr("搜索本地模型、作者或量化版本")
             Layout.fillWidth: true
         }
         Btn {
             glyph: "plus"
-            text: "导入本地"
+            text: qsTr("导入本地")
             onClicked: editor.show({})
         }
         Btn {
             glyph: "folder"
-            text: "打开模型目录"
+            text: qsTr("打开模型目录")
             onClicked: studio.reveal("models")
         }
     }
@@ -97,17 +97,17 @@ ColumnLayout {
                 spacing: 12
                 RowLayout {
                     PanelTitle {
-                        text: lib.parts ? "模型组件" : "已安装"
+                        text: lib.parts ? qsTr("模型组件") : qsTr("已安装")
                         Layout.fillWidth: true
                     }
                     LabelText {
-                        text: lib.items.length + (lib.parts ? " 个组件" : " 个模型")
+                        text: lib.items.length + (lib.parts ? qsTr(" 个组件") : qsTr(" 个模型"))
                         color: win.colors.muted
                     }
                     Btn {
                         glyph: "restart"
                         kind: "icon"
-                        tip: "刷新文件"
+                        tip: qsTr("刷新文件")
                         onClicked: lib.service.scan()
                     }
                 }
@@ -120,7 +120,7 @@ ColumnLayout {
                     ScrollBar.vertical: ScrollBar {}
                     LabelText {
                         anchors.centerIn: parent
-                        text: term.text ? "没有匹配项" : lib.parts ? "暂无已下载组件" : "暂无生图模型"
+                        text: term.text ? qsTr("没有匹配项") : lib.parts ? qsTr("暂无已下载组件") : qsTr("暂无生图模型")
                         visible: !parent.count
                         color: win.colors.muted
                     }
@@ -149,7 +149,7 @@ ColumnLayout {
                                     elide: Text.ElideMiddle
                                 }
                                 LabelText {
-                                    text: (row.modelData.repo.split("/")[0] || "本地导入") + "  ·  " + win.downloadSize(row.modelData.size)
+                                    text: (row.modelData.repo.split("/")[0] || qsTr("本地导入")) + "  ·  " + win.downloadSize(row.modelData.size)
                                     color: win.colors.muted
                                     font.pixelSize: 12
                                     Layout.fillWidth: true
@@ -160,7 +160,7 @@ ColumnLayout {
                                     }
                                     Pill {
                                         visible: !!row.modelData.id && row.modelData.id === lib.service.settings.selected
-                                        text: "已选中"
+                                        text: qsTr("已选中")
                                         color: win.colors.positiveBg
                                         ink: win.colors.positive
                                     }
@@ -190,23 +190,23 @@ ColumnLayout {
                 }
                 PanelTitle {
                     Layout.alignment: Qt.AlignHCenter
-                    text: term.text ? "没有匹配的文件" : lib.parts ? "管理生图组件" : "添加图片生成模型"
+                    text: term.text ? qsTr("没有匹配的文件") : lib.parts ? qsTr("管理生图组件") : qsTr("添加图片生成模型")
                     font.pixelSize: 19
                 }
                 LabelText {
-                    text: lib.parts ? "在发现模型中下载编码器、VAE 或 LoRA" : "从模型仓库下载，或导入已有的权重和模型目录"
+                    text: lib.parts ? qsTr("在发现模型中下载编码器、VAE 或 LoRA") : qsTr("从模型仓库下载，或导入已有的权重和模型目录")
                     color: win.colors.muted
                     font.pixelSize: 13
                 }
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
                     Btn {
-                        text: "导入本地"
+                        text: qsTr("导入本地")
                         visible: !lib.parts
                         onClicked: editor.show({})
                     }
                     Btn {
-                        text: "发现模型"
+                        text: qsTr("发现模型")
                         glyph: "search"
                         kind: "major"
                         onClicked: win.imagePage(4)
@@ -229,7 +229,7 @@ ColumnLayout {
                         text: lib.current.format || ""
                     }
                     Btn {
-                        text: lib.parts ? "查看仓库版本" : "更新与组件"
+                        text: lib.parts ? qsTr("查看仓库版本") : qsTr("更新与组件")
                         visible: !lib.parts || !!lib.current.repo
                         kind: "soft"
                         enabled: !lib.service.searching
@@ -242,7 +242,7 @@ ColumnLayout {
                     }
                 }
                 LabelText {
-                    text: lib.current.repo || "本地导入"
+                    text: lib.current.repo || qsTr("本地导入")
                     color: win.colors.accent
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
@@ -251,7 +251,7 @@ ColumnLayout {
                 RowLayout {
                     PanelTitle {
                         Layout.fillWidth: true
-                        text: "文件与组件"
+                        text: qsTr("文件与组件")
                     }
                     Pill {
                         visible: !!lib.architecture
@@ -278,7 +278,7 @@ ColumnLayout {
                                 font.weight: Font.DemiBold
                             }
                             LabelText {
-                                text: modelData.exists ? win.downloadSize(modelData.size) : "文件缺失"
+                                text: modelData.exists ? win.downloadSize(modelData.size) : qsTr("文件缺失")
                                 color: modelData.exists ? win.colors.secondary : win.colors.danger
                             }
                         }
@@ -297,20 +297,20 @@ ColumnLayout {
                     label: lib.service.queryStatus
                 }
                 Hint {
-                    text: lib.parts ? (lib.current.componentRole === "encoder" ? "文本编码器把提示词转换成生图模型使用的特征。要润色文字，请先启动本机对话模型。"
-                        : lib.current.componentRole === "vae" ? "VAE 负责在图像和潜在表示之间转换，生成时将结果解码为图片。"
-                        : "在模型配置或工作台高级参数中选择此组件。") : lib.ready ? "使用此模型不会停止正在运行的语言服务。" :
-                        lib.architecture ? "已识别架构，尚需补齐配套组件。" : "无法自动识别，请按模型说明设置架构。"
+                    text: lib.parts ? (lib.current.componentRole === "encoder" ? qsTr("文本编码器把提示词转换成生图模型使用的特征。要润色文字，请先启动本机对话模型。")
+                        : lib.current.componentRole === "vae" ? qsTr("VAE 负责在图像和潜在表示之间转换，生成时将结果解码为图片。")
+                        : qsTr("在模型配置或工作台高级参数中选择此组件。")) : lib.ready ? qsTr("使用此模型不会停止正在运行的语言服务。") :
+                        lib.architecture ? qsTr("已识别架构，尚需补齐配套组件。") : qsTr("无法自动识别，请按模型说明设置架构。")
                 }
                 RowLayout {
                     visible: !lib.parts
                     Btn {
                         visible: !!lib.current.id
-                        text: "移除配置"
+                        text: qsTr("移除配置")
                         kind: "danger"
                         onClicked: {
                             const m = lib.current;
-                            win.ask("移除模型配置？", "保留权重与全部组件。", "移除", () => lib.service.saveProfile({
+                            win.ask(qsTr("移除模型配置？"), qsTr("保留权重与全部组件。"), qsTr("移除"), () => lib.service.saveProfile({
                                     id: m.id,
                                     name: m.name,
                                     remove: true
@@ -322,12 +322,12 @@ ColumnLayout {
                     }
                     Btn {
                         visible: !!lib.current.id || !!lib.architecture
-                        text: lib.current.id ? "编辑配置" : "高级设置"
+                        text: lib.current.id ? qsTr("编辑配置") : qsTr("高级设置")
                         onClicked: editor.show(lib.current)
                     }
                     Btn {
-                        text: !lib.current.id ? (lib.ready ? "直接使用" : lib.architecture ? "补齐组件" : "配置模型") :
-                              lib.current.id === lib.service.settings.selected ? "进入工作台" : "切换模型"
+                        text: !lib.current.id ? (lib.ready ? qsTr("直接使用") : lib.architecture ? qsTr("补齐组件") : qsTr("配置模型")) :
+                              lib.current.id === lib.service.settings.selected ? qsTr("进入工作台") : qsTr("切换模型")
                         kind: "major"
                         onClicked: lib.choose()
                     }

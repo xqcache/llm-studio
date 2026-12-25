@@ -53,7 +53,7 @@ Popup {
         background: Card {}
         contentItem: ColumnLayout {
             RowLayout {
-                PanelTitle { text: "选择 DFlash2 仓库"; Layout.fillWidth: true }
+                PanelTitle { text: qsTr("选择 DFlash2 仓库"); Layout.fillWidth: true }
                 Btn { kind: "icon"; glyph: "close"; onClicked: chooser.close() }
             }
             ListView {
@@ -79,7 +79,7 @@ Popup {
     contentItem: ColumnLayout {
         spacing: 14
         RowLayout {
-            PanelTitle { text: "更新与组件"; Layout.fillWidth: true }
+            PanelTitle { text: qsTr("更新与组件"); Layout.fillWidth: true }
             Btn { kind: "icon"; glyph: "close"; onClicked: panel.close() }
         }
         ChoiceBox {
@@ -91,12 +91,12 @@ Popup {
         }
         LabelText {
             visible: !panel.models.length
-            text: "暂无可更新的本地模型。请先在发现模型中选择版本。"
+            text: qsTr("暂无可更新的本地模型。请先在发现模型中选择版本。")
         }
         RowLayout {
             visible: panel.image && !!panel.target.model
             Btn {
-                text: "查看仓库版本"
+                text: qsTr("查看仓库版本")
                 visible: !!panel.target.repo
                 enabled: !win.pictures.searching
                 onClicked: {
@@ -107,7 +107,7 @@ Popup {
             }
             Btn {
                 objectName: "checkImageComponents"
-                text: "检查配套组件"
+                text: qsTr("检查配套组件")
                 kind: "major"
                 visible: !!panel.kind.components
                 enabled: !win.pictures.searching
@@ -119,7 +119,7 @@ Popup {
                 }
             }
             Btn {
-                text: "查找加速 LoRA"
+                text: qsTr("查找加速 LoRA")
                 visible: !!panel.kind.acceleration
                 enabled: !win.pictures.searching
                 onClicked: {
@@ -134,28 +134,28 @@ Popup {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: win.colors.muted
-            text: panel.kind.components ? "优先复用已匹配的本地组件，确认后再下载缺少的文件。" :
-                panel.kind.id ? "此模型无需单独匹配组件。" : "未识别架构，请先在本地模型中确认配置。"
+            text: panel.kind.components ? qsTr("优先复用已匹配的本地组件，确认后再下载缺少的文件。") :
+                panel.kind.id ? qsTr("此模型无需单独匹配组件。") : qsTr("未识别架构，请先在本地模型中确认配置。")
         }
         RowLayout {
             visible: !panel.image && !!panel.target.id
             Btn {
-                text: "检查更新"
+                text: qsTr("检查更新")
                 enabled: panel.available
                 onClicked: library.check(panel.target.id)
             }
             LabelText {
                 Layout.fillWidth: true
-                text: panel.update ? panel.update.names.length + " 个文件有变化 · " + win.pretty(panel.update.size) : library.notice
+                text: panel.update ? panel.update.names.length + qsTr(" 个文件有变化 · ") + win.pretty(panel.update.size) : win.ui(library.notice)
                 elide: Text.ElideRight
             }
             Btn {
-                text: "更新分片"
+                text: qsTr("更新分片")
                 visible: !!panel.update
                 enabled: panel.available && (win.off || panel.target.id !== studio.current.id)
                 onClicked: {
                     const id = panel.target.id
-                    win.askDownload("下载变化的分片", panel.update.names.join("\n") + "\n" + win.pretty(panel.update.size), route => library.update(id,route))
+                    win.askDownload(qsTr("下载变化的分片"), panel.update.names.join("\n") + "\n" + win.pretty(panel.update.size), route => library.update(id,route))
                 }
             }
         }
@@ -171,11 +171,11 @@ Popup {
                     id: repo
                     objectName: "draftRepo"
                     Layout.fillWidth: true
-                    placeholderText: "输入模型关键词或作者/仓库，留空浏览 DFlash2"
+                    placeholderText: qsTr("输入模型关键词或作者/仓库，留空浏览 DFlash2")
                     onAccepted: if (panel.available) library.searchDrafts(text)
                 }
                 Btn {
-                    text: library.busy ? "处理中…" : repo.text.includes("/") ? "查询版本" : "搜索"
+                    text: library.busy ? qsTr("处理中…") : repo.text.includes("/") ? qsTr("查询版本") : qsTr("搜索")
                     kind: "major"
                     enabled: panel.available
                     onClicked: library.searchDrafts(repo.text)
@@ -185,19 +185,19 @@ Popup {
                 visible: !panel.image && panel.advanced && !!panel.preview.repo && panel.preview.repo === repo.text.trim()
                 LabelText {
                     Layout.fillWidth: true
-                    text: "最新版本  " + (panel.preview.revision || "").slice(0, 10) + "   ·   " + win.pretty(panel.preview.bytes || 0) + "   ·   config.json + model.safetensors"
+                    text: qsTr("最新版本  ") + (panel.preview.revision || "").slice(0, 10) + "   ·   " + win.pretty(panel.preview.bytes || 0) + "   ·   config.json + model.safetensors"
                 }
                 Btn {
-                    text: panel.preview.installed ? "已安装" : "下载此版本"
+                    text: panel.preview.installed ? qsTr("已安装") : qsTr("下载此版本")
                     enabled: panel.available && !panel.preview.installed
                     kind: "soft"
                     onClicked: {
-                        win.askDownload("下载草稿模型",panel.preview.repo, route => library.installDraft(route));
+                        win.askDownload(qsTr("下载草稿模型"),panel.preview.repo, route => library.installDraft(route));
                     }
                 }
             }
             Btn {
-                text: panel.advanced ? "收起搜索" : "搜索 DFlash2 仓库"
+                text: panel.advanced ? qsTr("收起搜索") : qsTr("搜索 DFlash2 仓库")
                 kind: "link"
                 onClicked: panel.advanced = !panel.advanced
             }

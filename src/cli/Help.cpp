@@ -313,7 +313,7 @@ bool showHelp(QStringList args) {
     // Help must work without a mounted workspace and must never dispatch a command.
     if (initializeHome(true)) {
         const auto lang = read("config/settings.json").value("language").toString();
-        if (lang=="zh-CN" || lang=="en-US") chinese = lang=="zh-CN";
+        chinese = Language::chinese(lang);
     }
     auto topic = commandName(args);
     const auto *entry = findEntry(topic);

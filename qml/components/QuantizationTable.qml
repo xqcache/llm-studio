@@ -14,10 +14,10 @@ ColumnLayout {
 
     // Shared by the fixed header and every delegate, including unmarked weights.
     readonly property var features: [
-        { key: "regular", label: "Regular（常规版）", width: 112 },
-        { key: "mtp", label: "MTP（多 Token 预测）", width: 144 },
-        { key: "plusiq", label: "plusIQ（增强推理）", width: 126 },
-        { key: "tools", label: "Tools（工具调用增强）", width: 148 }
+        { key: "regular", label: qsTr("Regular（常规版）"), width: 112 },
+        { key: "mtp", label: qsTr("MTP（多 Token 预测）"), width: 144 },
+        { key: "plusiq", label: qsTr("plusIQ（增强推理）"), width: 126 },
+        { key: "tools", label: qsTr("Tools（工具调用增强）"), width: 148 }
     ]
     readonly property int featureWidth: features.reduce((n, f) => n + f.width, 0)
     readonly property int sizeWidth: 103
@@ -46,7 +46,7 @@ ColumnLayout {
                 width: table.titleWidth
                 leftPadding: 12
                 horizontalAlignment: Text.AlignLeft
-                text: "Quantization（量化版本）"
+                text: qsTr("Quantization（量化版本）")
             }
             Repeater {
                 model: table.features
@@ -56,7 +56,7 @@ ColumnLayout {
                     text: modelData.label
                 }
             }
-            Heading { text: "Size（大小）"; width: table.sizeWidth; horizontalAlignment: Text.AlignRight }
+            Heading { text: qsTr("Size（大小）"); width: table.sizeWidth; horizontalAlignment: Text.AlignRight }
         }
     }
     ListView {
@@ -74,7 +74,7 @@ ColumnLayout {
             readonly property var flags: Array.from(modelData.editionFlags || [])
             readonly property string file: table.filename(modelData)
             objectName: "quantizationRow" + index
-            Accessible.name: [modelData.quant, modelData.editionLabel || "", modelData.installed ? "已下载" : modelData.localStatus || ""].concat(
+            Accessible.name: [modelData.quant, modelData.editionLabel || "", modelData.installed ? qsTr("已下载") : modelData.localStatus || ""].concat(
                                   table.features.filter(f => flags.includes(f.key)).map(f => f.label)).join(" ")
             width: list.width
             height: 48
@@ -118,11 +118,11 @@ ColumnLayout {
                                 text: variant.modelData.quant
                                 font.weight: Font.Medium
                             }
-                            Pill { visible: variant.index === table.recommended; text: "AI推荐" }
+                            Pill { visible: variant.index === table.recommended; text: qsTr("AI推荐") }
                             Pill {
                                 objectName: "downloadBadge" + variant.index
                                 visible: !!variant.modelData.installed || !!variant.modelData.localStatus
-                                text: variant.modelData.installed ? "已下载" : variant.modelData.localStatus || ""
+                                text: variant.modelData.installed ? qsTr("已下载") : win.ui(variant.modelData.localStatus)
                                 ink: variant.modelData.installed ? win.colors.positive : win.colors.warning
                                 color: variant.modelData.installed ? win.colors.positiveBg : win.colors.warningBg
                             }
@@ -130,7 +130,7 @@ ColumnLayout {
                         LabelText {
                             width: parent.width
                             visible: !!text
-                            text: variant.modelData.editionLabel || ""
+                            text: win.ui(variant.modelData.editionLabel) || ""
                             font.pixelSize: 12
                             color: win.colors.secondary
                             elide: Text.ElideMiddle
@@ -166,7 +166,7 @@ ColumnLayout {
                         horizontalAlignment: Text.AlignRight
                         font.pixelSize: 12
                         color: win.colors.muted
-                        text: variant.modelData.parts + " 个分片"
+                        text: variant.modelData.parts + qsTr(" 个分片")
                     }
                 }
             }
@@ -190,6 +190,6 @@ ColumnLayout {
         Layout.fillWidth: true
         font.pixelSize: 12
         color: win.colors.muted
-        text: "按权重文件名标记，— 表示未确认。MTP 加速需推理工具支持并启用。"
+        text: qsTr("按权重文件名标记，— 表示未确认。MTP 加速需推理工具支持并启用。")
     }
 }

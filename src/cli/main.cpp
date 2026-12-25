@@ -34,8 +34,8 @@ static void doctor(bool fix) {
 static void config(QStringList args) {
     const QString file = "config/settings.json";
     Map prefs = readConfig(file);
-    auto lang = prefs.value("language", "auto").toString();
-    if (lang != "auto") chinese = lang.startsWith("zh");
+    auto lang = Language::mode(prefs.value("language").toString());
+    chinese = Language::chinese(lang);
     const auto verb = args.value(0);
     if (verb == "set" && args.size() == 3) {
         const auto key = args[1], value = args[2];
@@ -49,7 +49,7 @@ static void config(QStringList args) {
         prefs = readConfig(file);
         if (key == "models.proxy" && (value == "true" || value == "false"))
             prefs["modelDownloadProxy"] = value == "true";
-        else if (key == "language" && QStringList{"auto","zh-CN","en-US"}.contains(value))
+        else if (key == "language" && Language::modes.contains(value))
             prefs["language"] = value;
         else fail(2, "config set models.proxy true|false / language auto|zh-CN|en-US");
         if (!write(file, prefs)) fail(1, tr("Cannot save settings", "无法保存设置"));
@@ -172,7 +172,7 @@ static void removeModel(QStringList args) {
 
 static int execute(QStringList args) {
     json = args.removeAll("--json") > 0;
-    chinese = QLocale::system().language() == QLocale::Chinese;
+    chinese = Language::chinese();
     const bool wantTable = args.removeAll("--table") > 0;
     if (wantTable && json)
         fail(2, tr("Choose either --table or --json.", "--table 和 --json 只能选一个。"));
@@ -186,7 +186,7 @@ static int execute(QStringList args) {
     if (!initializeHome(true)) fail(1, tr("Workspace unavailable. Reconnect the drive or set MODELISLE_HOME to an absolute workspace directory.",
                                             "工作目录不可用，请重新连接磁盘或将 MODELISLE_HOME 设为独立工作目录的绝对路径。"));
     const auto lang = read("config/settings.json").value("language").toString();
-    if (lang == "zh-CN" || lang == "en-US") chinese = lang == "zh-CN";
+    chinese = Language::chinese(lang);
     if (cmd=="tui") return tui(args.mid(1));
     if (cmd=="image" || cmd=="ocr") return media(args);
     if (cmd=="studiofile") { studiofile(args.mid(1)); return 0; }

@@ -12,20 +12,20 @@ Card {
             ChoiceBox {
                 visible: studio.services.instances.length > 0
                 Layout.preferredWidth: 185
-                model: ["当前模型"].concat(studio.services.instances.map(m => m.engine + " · :" + m.port))
+                model: [qsTr("当前模型")].concat(studio.services.instances.map(m => m.engine + " · :" + m.port))
                 currentIndex: 1 + studio.services.instances.findIndex(m => m.generation === win.logToken)
                 onActivated: index => win.logToken = index ? studio.services.instances[index - 1].generation : ""
             }
             Field {
                 id: query
-                placeholderText: "搜索运行日志"
+                placeholderText: qsTr("搜索运行日志")
                 Layout.fillWidth: true
             }
             Option {
                 id: filter
                 objectName: "logFilter"
                 label: ""
-                values: ["全部级别", "警告与错误"]
+                values: [qsTr("全部级别"), qsTr("警告与错误")]
                 value: values[studio.viewSettings.logWarningsOnly ? 1 : 0]
                 onEdited: function (v) {
                     studio.setViewOption("logWarningsOnly", v === values[1]);
@@ -34,7 +34,7 @@ Card {
             Option {
                 id: follow
                 objectName: "followLogs"
-                label: "跟随滚动"
+                label: qsTr("跟随滚动")
                 toggle: true
                 value: studio.viewSettings.followLogs !== false
                 onEdited: function (v) {
@@ -42,7 +42,7 @@ Card {
                 }
             }
             Btn {
-                text: "日志目录"
+                text: qsTr("日志目录")
                 glyph: "folder"
                 onClicked: studio.reveal("logs")
             }
@@ -74,7 +74,7 @@ Card {
             LabelText {
                 visible: list.count === 0
                 anchors.centerIn: parent
-                text: studio.log ? "没有匹配的日志" : "启动服务后会在这里显示日志"
+                text: studio.log ? qsTr("没有匹配的日志") : qsTr("启动服务后会在这里显示日志")
                 color: win.colors.muted
             }
         }
@@ -83,10 +83,10 @@ Card {
             LabelText {
                 Layout.fillWidth: true
                 color: win.colors.muted
-                text: list.count + " 行 · 最近 1000 行"
+                text: list.count + qsTr(" 行 · 最近 1000 行")
             }
             Btn {
-                text: "复制可见日志"
+                text: qsTr("复制可见日志")
                 glyph: "copy"
                 enabled: list.count > 0
                 onClicked: studio.copy(list.model.join("\n"))

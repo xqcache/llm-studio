@@ -87,6 +87,8 @@ class Studio : public QObject {
     Q_PROPERTY(QVariantMap capabilities READ capabilities NOTIFY changed)
     QVariantMap capabilities() const;
     Q_INVOKABLE bool save(QVariantMap draft);
+    QString language() const { return prefs.value("language").toString(); }
+    Q_INVOKABLE bool setLanguage(const QString &mode);
     Q_INVOKABLE void setModelDownloadProxy(bool enabled);
     Q_INVOKABLE void preferences(QString cache, bool reduced);
     Q_INVOKABLE bool setTariff(bool enabled, double flat, double peak, double valley, int start, int end);

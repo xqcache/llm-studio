@@ -9,11 +9,11 @@ ColumnLayout {
         ModelDownloadProxy {}
         LabelText {
             visible: library.sharedDownloads && (transfer.tasks.length > 0 || library.submitting)
-            text: library.submitting ? "正在提交后台任务…" : "关闭窗口后，语言模型仍会继续下载"
+            text: library.submitting ? qsTr("正在提交后台任务…") : qsTr("关闭窗口后，语言模型仍会继续下载")
             color: win.colors.secondary
         }
         Item { Layout.fillWidth: true }
-        Btn { text: "推理工具"; onClicked: win.page = 7 }
+        Btn { text: qsTr("推理工具"); onClicked: win.page = 7 }
     }
     Flickable {
         id: scroll
@@ -41,11 +41,11 @@ ColumnLayout {
                         anchors.margins: 18
                         RowLayout {
                             PanelTitle { Layout.fillWidth: true; text: toolsManager.engines[tool.index].name }
-                            Pill { text: "推理工具" }
+                            Pill { text: qsTr("推理工具") }
                             ToolActions { job: tool.modelData }
                         }
                         Meter {
-                            label: tool.modelData.status + (tool.modelData.downloading && !tool.modelData.paused ? "    " + win.downloadSpeed(tool.modelData.speed) : "")
+                            label: win.ui(tool.modelData.status) + (tool.modelData.downloading && !tool.modelData.paused ? "    " + win.downloadSpeed(tool.modelData.speed) : "")
                             fraction: tool.modelData.progress
                             value: fraction > 0 ? Math.round(fraction * 100) + "%" : ""
                         }
@@ -70,20 +70,20 @@ ColumnLayout {
                                 text: (modelCard.task.name || modelCard.task.id || "") + "  " + (modelCard.task.quant || "")
                                 elide: Text.ElideMiddle
                             }
-                            Pill { text: modelCard.task.phase || "" }
+                            Pill { text: win.ui(modelCard.task.phase) }
                             Btn {
                                 enabled: modelCard.paused || modelCard.task.phase === "下载中"
-                                text: modelCard.paused ? "继续" : "暂停"
+                                text: modelCard.paused ? qsTr("继续") : qsTr("暂停")
                                 onClicked: modelCard.paused ? modelCard.modelData.resume() : modelCard.modelData.pause()
                             }
                             Btn {
                                 enabled: modelCard.task.phase !== "校验中" && modelCard.task.phase !== "安装中"
                                 kind: "danger"
-                                text: "取消"
+                                text: qsTr("取消")
                                 onClicked: {
                                     const job = modelCard.modelData;
                                     const id = modelCard.task.id;
-                                    win.ask("取消下载？", "仅删除这次任务的临时文件，保留已安装的模型。", "取消下载", function () {
+                                    win.ask(qsTr("取消下载？"), qsTr("仅删除这次任务的临时文件，保留已安装的模型。"), qsTr("取消下载"), function () {
                                         if (job && job.status.id === id) job.cancel();
                                     });
                                 }
@@ -97,9 +97,9 @@ ColumnLayout {
                         LabelText {
                             Layout.fillWidth: true
                             color: win.colors.muted
-                            text: modelCard.task.error || "文件 " + Math.min(modelCard.task.index, modelCard.task.count) + " / " + modelCard.task.count +
+                            text: win.ui(modelCard.task.error) || qsTr("文件 ") + Math.min(modelCard.task.index, modelCard.task.count) + " / " + modelCard.task.count +
                                 (modelCard.task.phase === "下载中" ? "    " + win.downloadSpeed(modelCard.task.speed) : "") +
-                                (modelCard.task.speed > 0 ? "    预计剩余 " + Math.ceil((modelCard.task.total - modelCard.task.done) / modelCard.task.speed) + " 秒" : "")
+                                (modelCard.task.speed > 0 ? qsTr("    预计剩余 ") + Math.ceil((modelCard.task.total - modelCard.task.done) / modelCard.task.speed) + qsTr(" 秒") : "")
                         }
                     }
                 }
@@ -110,7 +110,7 @@ ColumnLayout {
                 Layout.preferredHeight: 180
                 PanelTitle {
                     anchors.centerIn: parent
-                    text: library.busy ? "正在准备文件清单…" : "当前没有下载任务"
+                    text: library.busy ? qsTr("正在准备文件清单…") : qsTr("当前没有下载任务")
                 }
             }
         }

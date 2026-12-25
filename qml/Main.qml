@@ -96,7 +96,7 @@ ApplicationWindow {
         target: studio.services
         function onNotice(text) { win.msg(text) }
         function onMemoryWarning(text, token) {
-            win.ask("启动可能导致内存紧张", text, "仍要启动", () => studio.services.confirmMemory(token))
+            win.ask(qsTr("启动可能导致内存紧张"), text, qsTr("仍要启动"), () => studio.services.confirmMemory(token))
         }
     }
     function askDownload(title, body, callback) {
@@ -132,9 +132,9 @@ ApplicationWindow {
             DownloadRoute { id: route }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
-                Btn { text: "取消"; onClicked: downloadBox.close() }
+                Btn { text: qsTr("取消"); onClicked: downloadBox.close() }
                 Btn {
-                    text: "确认下载"
+                    text: qsTr("确认下载")
                     enabled: route.valid
                     kind: "major"
                     onClicked: { downloadBox.accept(route.route); downloadBox.close() }
@@ -148,8 +148,8 @@ ApplicationWindow {
     function imageDuration(seconds) {
         if (!(seconds >= 0)) return "—"
         const tenths = Math.round(seconds * 10)
-        return (tenths >= 600 ? Math.floor(tenths / 600) + " 分 " : "") +
-               (tenths % 600 / 10).toFixed(1) + " 秒"
+        return (tenths >= 600 ? Math.floor(tenths / 600) + qsTr(" 分 ") : "") +
+               (tenths % 600 / 10).toFixed(1) + qsTr(" 秒")
     }
     function showModelFiles(target) {
         page = 4
@@ -184,11 +184,11 @@ ApplicationWindow {
     }
     readonly property int pageCount: pages.length
     readonly property bool localChat: !!studio.chat
-    readonly property var pages: ["运行总览", "启动参数", "运行日志", "本地模型", "发现模型", "下载管理", "偏好设置", "推理工具", "能耗统计"].concat(localChat ? ["工作台","图片库"] : [])
+    readonly property var pages: [qsTr("运行总览"), qsTr("启动参数"), qsTr("运行日志"), qsTr("本地模型"), qsTr("发现模型"), qsTr("下载管理"), qsTr("偏好设置"), qsTr("推理工具"), qsTr("能耗统计")].concat(localChat ? [qsTr("工作台"),qsTr("图片库")] : [])
     readonly property var glyphs: ["pulse", "tune", "log", "cube", "search", "download", "cog", "folder", "energy"].concat(localChat ? ["log","folder"] : [])
     readonly property var sources: ["Dashboard", "Parameters", "Logs", "LibraryPage", "Discover", "Downloads", "Preferences", "ToolsPage", "EnergyPage"].concat(localChat ? ["Workbench","Gallery"] : [])
     readonly property bool windows: studio.capabilities.platform === "windows"
-    readonly property string memoryLabel: windows ? "系统内存" : "统一内存"
+    readonly property string memoryLabel: windows ? qsTr("系统内存") : qsTr("统一内存")
     readonly property string editorId: engineId
     readonly property var editorTool: engine
     readonly property var editorProfile: studio.profile
@@ -280,8 +280,10 @@ ApplicationWindow {
     function pretty(n) {
         return n === undefined || n === null ? "—" : (Number(n) / 1073741824).toFixed(2) + " GiB";
     }
+    // Only pass application status text here, never user or model content.
+    function ui(s) { return s ? qsTranslate("Status", String(s)) : "" }
     function msg(s) {
-        toaster.text = s;
+        toaster.text = ui(s);
         toaster.open();
         hideToast.restart();
     }
@@ -297,7 +299,7 @@ ApplicationWindow {
             return;
         const select = function() { studio.chooseTool(id); };
         if (anyDirty)
-            ask("切换推理工具", "切换后会舍弃当前工具未保存的参数修改。", "确认切换", select);
+            ask(qsTr("切换推理工具"), qsTr("切换后会舍弃当前工具未保存的参数修改。"), qsTr("确认切换"), select);
         else
             select();
     }
@@ -309,22 +311,22 @@ ApplicationWindow {
         const required = studio.requiredTool(m);
         if (required.id && required.id !== engineId) {
             if (!off || studio.changing) {
-                msg("请等服务停止后再切换模型和推理工具");
+                msg(qsTr("请等服务停止后再切换模型和推理工具"));
                 return;
             }
             if (!required.available) {
-                ask("此模型需要 " + required.name,
-                    "请先安装或配置 " + required.name + "，再切换到 " + m.family + "。",
-                    "前往推理工具", function() { win.page = win.pages.indexOf("推理工具"); });
+                ask(qsTr("此模型需要 ") + required.name,
+                    qsTr("请先安装或配置 %1，再切换到 %2。").arg(required.name).arg(m.family),
+                    qsTr("前往推理工具"), function() { win.page = win.pages.indexOf(qsTr("推理工具")); });
                 return;
             }
             const target = m.id;
-            ask("同时切换推理工具？",
-                "切换到 " + m.family + " 需要将推理工具从 " + engine.name + " 切换为 " + required.name + "。" +
-                (anyDirty ? "\n未保存的参数修改将被丢弃。" : ""),
-                "同时切换", function() {
+            ask(qsTr("同时切换推理工具？"),
+                qsTr("切换到 %1 需要将推理工具从 %2 切换为 %3。").arg(m.family).arg(engine.name).arg(required.name) +
+                (anyDirty ? qsTr("\n未保存的参数修改将被丢弃。") : ""),
+                qsTr("同时切换"), function() {
                     if (!win.canModify) {
-                        win.msg("推理工具状态已变化，请稍后重试");
+                        win.msg(qsTr("推理工具状态已变化，请稍后重试"));
                         return;
                     }
                     if (studio.chooseWithTool(target, required.id))
@@ -335,7 +337,7 @@ ApplicationWindow {
         if (m.id === studio.current.id)
             return;
         if (required.id && (!off || studio.changing)) {
-            msg("请等服务停止后再切换模型");
+            msg(qsTr("请等服务停止后再切换模型"));
             return;
         }
         function select() {
@@ -344,7 +346,7 @@ ApplicationWindow {
         }
         const restart = !off && studio.canPower;
         if (restart || anyDirty)
-            ask("切换模型", m.repo + " · " + m.quant + "\n" + (restart ? "当前服务将停止并重新启动。" : "") + (anyDirty ? "未保存的设置将被丢弃。" : ""), "确认切换", select);
+            ask(qsTr("切换模型"), m.repo + " · " + m.quant + "\n" + (restart ? qsTr("当前服务将停止并重新启动。") : "") + (anyDirty ? qsTr("未保存的设置将被丢弃。") : ""), qsTr("确认切换"), select);
         else
             select();
     }
@@ -352,18 +354,18 @@ ApplicationWindow {
         if (off || externalService) {
             if (studio.save(draft)) {
                 reset();
-                msg("设置已保存");
+                msg(qsTr("设置已保存"));
             }
         } else
             studio.launch(draft);
     }
     function dialogText(title, body) {
-        ask(title, body, "完成", function () {});
+        ask(title, body, qsTr("完成"), function () {});
     }
     Component.onCompleted: {
         syncDrafts()
         if (studio.nextHome !== studio.base)
-            Qt.callLater(() => msg("原工作目录不可用，本次使用 " + studio.base))
+            Qt.callLater(() => msg(qsTr("原工作目录不可用，本次使用 ") + studio.base))
     }
     Connections {
         target: studio
@@ -405,7 +407,7 @@ ApplicationWindow {
         }
         if (!discardDocuments && (studio.documents.dirty || studio.documents.busy)) {
             e.accepted = false
-            ask("离开工作台？", "退出会清除识别任务和未导出的结果，已保存的对话不受影响。", "放弃并退出", function() {
+            ask(qsTr("离开工作台？"), qsTr("退出会清除识别任务和未导出的结果，已保存的对话不受影响。"), qsTr("放弃并退出"), function() {
                 discardDocuments = true
                 win.close()
                 discardDocuments = false
@@ -414,7 +416,7 @@ ApplicationWindow {
         }
         if (library.submitting || studio.services.busy || pictures.submitting) {
             e.accepted = false
-            msg("正在提交后台操作，请稍候")
+            msg(qsTr("正在提交后台操作，请稍候"))
             return
         }
         const localImages = !pictures.shared && pictures.jobs.length > 0
@@ -423,12 +425,12 @@ ApplicationWindow {
             e.accepted = false;
             const tasks = [];
             for (const t of toolsManager.engines)
-                if (t.active) tasks.push(t.name + " · " + t.task.status);
-            if (localImages || pictures.installation) tasks.push("图片生成 · " + (pictures.installation || pictures.jobs.length + " 项任务"))
+                if (t.active) tasks.push(t.name + " · " + win.ui(t.task.status));
+            if (localImages || pictures.installation) tasks.push(qsTr("图片生成 · ") + (pictures.installation || pictures.jobs.length + qsTr(" 项任务")))
             for (const t of localTransfers.concat(pictures.downloads))
-                tasks.push("模型" + t.status.phase + " · " + t.status.name);
-            ask("仍有任务，确定退出？", tasks.join("\n") +
-                "\n\n退出将中断未完成的任务。已下载的模型分片会保留，未安装的工具临时文件会清理。", "中断并退出", function () {
+                tasks.push(qsTr("模型") + win.ui(t.status.phase) + " · " + t.status.name);
+            ask(qsTr("仍有任务，确定退出？"), tasks.join("\n") +
+                qsTr("\n\n退出将中断未完成的任务。已下载的模型分片会保留，未安装的工具临时文件会清理。"), qsTr("中断并退出"), function () {
                 win.exitConfirmed = true;
                 win.pictures.interrupt();
                 if (!library.sharedDownloads) transfer.interruptAll();
@@ -437,7 +439,7 @@ ApplicationWindow {
             });
         } else if (studio.changing || toolsManager.busy) {
             e.accepted = false;
-            msg("正在完成操作，请稍候");
+            msg(qsTr("正在完成操作，请稍候"));
         } else if (win.localChat)
             studio.chat.cancel();
     }
@@ -516,7 +518,7 @@ ApplicationWindow {
                         font.weight: Font.DemiBold
                     }
                     LabelText {
-                        text: (win.engine.name || "推理工具") +
+                        text: (win.engine.name || qsTr("推理工具")) +
                               (win.windows && win.engine.name?.endsWith(win.engine.current || "—") ? "" : "   " + (win.engine.current || "—"))
                         width: win.windows ? parent.width : implicitWidth
                         color: win.colors.muted
@@ -542,9 +544,9 @@ ApplicationWindow {
                         font.weight: Font.Medium
                         color: win.colors.muted
                         text: ({
-                                "-1": "服务",
-                                "-2": "模型",
-                                "-3": "系统"
+                                "-1": qsTr("服务"),
+                                "-2": qsTr("模型"),
+                                "-3": qsTr("系统")
                             })[navRow.modelData] || ""
                     }
                     Rectangle {
@@ -609,14 +611,14 @@ ApplicationWindow {
                         font.pixelSize: 13
                     }
                     LabelText {
-                        text: studio.resources.ramFree !== undefined ? "可用内存  " + win.pretty(studio.resources.ramFree) : studio.memory + " " + win.memoryLabel
+                        text: studio.resources.ramFree !== undefined ? qsTr("可用内存  ") + win.pretty(studio.resources.ramFree) : studio.memory + " " + win.memoryLabel
                         color: win.colors.muted
                         font.pixelSize: 12
                     }
                     LabelText {
                         objectName: "freeVideoMemory"
                         visible: studio.resources.ramFree !== undefined
-                        text: "剩余显存  " + win.pretty(studio.resources.gpuFree)
+                        text: qsTr("剩余显存  ") + win.pretty(studio.resources.gpuFree)
                         color: win.colors.muted
                         font.pixelSize: 12
                     }
@@ -651,7 +653,7 @@ ApplicationWindow {
                 Segment {
                     visible: win.imageSection
                     Layout.preferredWidth: 210
-                    labels: ["语言模型","图片生成"]
+                    labels: [qsTr("语言模型"),qsTr("图片生成")]
                     selected: win.imageMode ? 1 : 0
                     onPick: pos => win.imageMode = pos === 1
                 }
@@ -660,7 +662,7 @@ ApplicationWindow {
                 }
                 Btn {
                     visible: win.page === 9 && !win.painting && win.showServiceChat && studio.services.selection !== win.defaultChat
-                    text: "返回当前模型"
+                    text: qsTr("返回当前模型")
                     kind: "soft"
                     enabled: !studio.services.generating && !studio.chat.generating
                     onClicked: win.showServiceChat = false
@@ -674,14 +676,14 @@ ApplicationWindow {
                     }
                     LabelText {
                         text: ({
-                                running: "运行中",
-                                starting: "加载中",
-                                off: win.activeInstance ? ({starting:"加载中", ready:"运行中", stopping:"停止中", unauthorized:"认证失败"})[win.activeInstance.state] :
-                                     win.runningInstances ? "当前已停止 · 其他运行中 " + win.runningInstances : "已停止",
-                                waiting: "等待内存",
-                                stopping: "停止中",
-                                unavailable: "暂不可用",
-                                error: "异常"
+                                running: qsTr("运行中"),
+                                starting: qsTr("加载中"),
+                                off: win.activeInstance ? ({starting:qsTr("加载中"), ready:qsTr("运行中"), stopping:qsTr("停止中"), unauthorized:qsTr("认证失败")})[win.activeInstance.state] :
+                                     win.runningInstances ? qsTr("当前已停止 · 其他运行中 ") + win.runningInstances : qsTr("已停止"),
+                                waiting: qsTr("等待内存"),
+                                stopping: qsTr("停止中"),
+                                unavailable: qsTr("暂不可用"),
+                                error: qsTr("异常")
                             })[studio.state] || studio.state
                         color: parent.stateTint
                         font.pixelSize: 13
@@ -697,27 +699,27 @@ ApplicationWindow {
                         visible: studio.canRestart
                         kind: "icon"
                         glyph: "restart"
-                        tip: "重启服务"
+                        tip: qsTr("重启服务")
                         enabled: !studio.changing && !win.currentToolBusy
                         onClicked: studio.launch(win.launchDraft)
                     }
                     Btn {
                         objectName: "stopInstance"
-                        text: "停止实例"
+                        text: qsTr("停止实例")
                         visible: !!win.activeInstance
                         enabled: !studio.services.busy && win.activeInstance?.state !== "stopping"
                         kind: "danger"
                         glyph: "stop"
                         onClicked: {
                             const instance = win.activeInstance
-                            win.ask("停止实例？", instance.model + " · 端口 " + instance.port + " 的请求将中断。", "停止",
+                            win.ask(qsTr("停止实例？"), instance.model + qsTr(" · 端口 ") + instance.port + qsTr(" 的请求将中断。"), qsTr("停止"),
                                     () => studio.services.stopInstance(instance.generation))
                         }
                     }
                     Btn {
                         objectName: "power"
                         visible: !win.activeInstance
-                        text: win.off ? "启动服务" : studio.state === "starting" || studio.state === "waiting" ? "取消启动" : "停止"
+                        text: win.off ? qsTr("启动服务") : studio.state === "starting" || studio.state === "waiting" ? qsTr("取消启动") : qsTr("停止")
                         kind: win.off ? "major" : "danger"
                         glyph: win.off ? "play" : "stop"
                         enabled: !studio.services.busy && studio.canPower && ((win.off && win.windows) ||
@@ -726,7 +728,7 @@ ApplicationWindow {
                             if (!win.off)
                                 studio.stop();
                             else if (win.currentToolBusy)
-                                launchError.show("正在处理 " + win.engine.name + " 的工具任务，请等待任务完成后再启动。");
+                                launchError.show(qsTr("正在处理 ") + win.engine.name + qsTr(" 的工具任务，请等待任务完成后再启动。"));
                             else
                                 studio.launch(win.launchDraft);
                         }
@@ -742,16 +744,16 @@ ApplicationWindow {
                         waiting: false
                     }
                     LabelText {
-                        text: win.pictures.listening ? "API 运行中" : "API 已停止"
+                        text: win.pictures.listening ? qsTr("API 运行中") : qsTr("API 已停止")
                         color: parent.stateTint
                         font.pixelSize: 13
                     }
                     Btn {
                         objectName: "imagePower"
-                        text: win.pictures.listening ? "停止服务" : "启动服务"
+                        text: win.pictures.listening ? qsTr("停止服务") : qsTr("启动服务")
                         kind: win.pictures.listening ? "danger" : "major"
                         glyph: win.pictures.listening ? "stop" : "play"
-                        tip: "图片生成 API · 工作台生图无需开启"
+                        tip: qsTr("图片生成 API · 工作台生图无需开启")
                         enabled: !!content.item?.toggleApi
                         onClicked: content.item.toggleApi()
                     }
@@ -761,12 +763,12 @@ ApplicationWindow {
                     visible: win.page === 3
                     glyph: "plus"
                     kind: "major"
-                    text: "添加模型"
+                    text: qsTr("添加模型")
                     onClicked: win.page = 4
                 }
                 Btn {
                     visible: win.page === 4
-                    text: "更新与组件"
+                    text: qsTr("更新与组件")
                     objectName: "manageModelFiles"
                     onClicked: win.showModelFiles(win.imageMode ? win.pictures.settings.selected : studio.current.id)
                 }
@@ -774,34 +776,34 @@ ApplicationWindow {
                     objectName: "aiMatch"
                     visible: win.page === 4 || win.page === 7
                     enabled: !!content.item?.matchAI && content.item.canMatch
-                    text: content.item?.matching ? "取消匹配" : "AI匹配"
-                    tip: win.page === 4 ? "AI推荐 · 根据本机配置对比已缓存的版本" : "AI推荐 · 匹配本机平台和推理参数"
+                    text: content.item?.matching ? qsTr("取消匹配") : qsTr("AI匹配")
+                    tip: win.page === 4 ? qsTr("AI推荐 · 根据本机配置对比已缓存的版本") : qsTr("AI推荐 · 匹配本机平台和推理参数")
                     kind: "soft"
                     onClicked: content.item.matchAI()
                 }
                 Btn {
                     visible: win.page === 4
                     glyph: "download"
-                    text: "下载管理"
+                    text: qsTr("下载管理")
                     onClicked: win.page = 5
                 }
                 Btn {
                     visible: win.page === 5
                     glyph: "search"
-                    text: "发现模型"
+                    text: qsTr("发现模型")
                     onClicked: win.page = 4
                 }
                 Btn {
                     visible: win.page === 6 || win.page === 7
                     glyph: "folder"
-                    text: "打开工具目录"
+                    text: qsTr("打开工具目录")
                     onClicked: studio.reveal(win.imageMode && win.page === 7 ? "imageEngines" : "engine")
                 }
                 Btn {
                     objectName: "installToolButton"
                     visible: win.page === 7 && !!content.item?.openInstaller
                     enabled: win.imageMode ? !win.pictures.installation : toolsManager.engines.some(t => win.canInstallTool(t))
-                    text: "安装推理工具"
+                    text: qsTr("安装推理工具")
                     kind: "major"
                     glyph: "plus"
                     onClicked: content.item.openInstaller()
@@ -837,11 +839,11 @@ ApplicationWindow {
     Confirm {
         id: launchError
         objectName: "launchError"
-        heading: "无法启动服务"
-        acceptLabel: "完成"
+        heading: qsTr("无法启动服务")
+        acceptLabel: qsTr("完成")
         callback: function () {}
         function show(reason) {
-            body = reason;
+            body = win.ui(reason);
             open();
         }
     }

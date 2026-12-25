@@ -9,7 +9,7 @@ ColumnLayout {
     function matchAI() { results.matchAI() }
     id: browse
     spacing: win.gap
-    readonly property var authors: ["全部作者"].concat(Array.from(library.feed.authors))
+    readonly property var authors: [qsTr("全部作者")].concat(Array.from(library.feed.authors))
     readonly property string owner: author.text.trim().toLowerCase()
     readonly property int scopedCount: library.feed.scopedCount
     readonly property int pending: library.feed.uncheckedCount
@@ -52,7 +52,7 @@ ColumnLayout {
             id: term
             objectName: "search"
             text: library.searchTerm
-            placeholderText: "搜索 Hugging Face 模型或输入作者/仓库"
+            placeholderText: qsTr("搜索 Hugging Face 模型或输入作者/仓库")
             Layout.fillWidth: true
             onAccepted: browse.search()
         }
@@ -77,7 +77,7 @@ ColumnLayout {
                 anchors.rightMargin: 32
                 background: null
                 text: win.languageOwner
-                placeholderText: "输入或选择作者"
+                placeholderText: qsTr("输入或选择作者")
                 onTextEdited: {
                     win.languageOwner = text
                     library.stopCards()
@@ -96,17 +96,17 @@ ColumnLayout {
             objectName: "uncensoredFilter"
             Layout.preferredWidth: 146
             Layout.preferredHeight: 35
-            model: ["全部模型","标注无审查","未标注"]
+            model: [qsTr("全部模型"),qsTr("标注无审查"),qsTr("未标注")]
             currentIndex: win.languagePolicy
             onActivated: index => {
                 win.languagePolicy = index
                 browse.updateCards()
             }
             ToolTip.visible: hovered
-            ToolTip.text: "按模型名和 README 关键词筛选，未标注不代表经过审查"
+            ToolTip.text: qsTr("按模型名和 README 关键词筛选，未标注不代表经过审查")
         }
         Btn {
-            text: "搜索"
+            text: qsTr("搜索")
             kind: "major"
             glyph: "search"
             enabled: !library.busy
@@ -114,23 +114,23 @@ ColumnLayout {
         }
     }
     RowLayout {
-        visible: !library.feed.active || library.hasPrevious || library.busy || library.checkingCards || browse.filtered || !!library.notice
+        visible: !library.feed.active || library.hasPrevious || library.busy || library.checkingCards || browse.filtered || !!win.ui(library.notice)
         SearchStatus {
             running: library.busy || library.checkingCards
-            label: library.busy ? library.notice : library.cardsCoolingDown ? "镜像限流，等待自动重试…" : "正在核对模型说明…"
+            label: library.busy ? win.ui(library.notice) : library.cardsCoolingDown ? qsTr("镜像限流，等待自动重试…") : qsTr("正在核对模型说明…")
         }
         Item { Layout.fillWidth: true }
         LabelText {
             visible: browse.filtered
-            text: "匹配 " + results.count + " / " + browse.scopedCount +
-                  (policy.currentIndex && browse.pending ? " · 待查 " + browse.pending : "") +
-                  (policy.currentIndex && browse.failed ? " · 失败 " + browse.failed : "")
+            text: qsTr("匹配 ") + results.count + " / " + browse.scopedCount +
+                  (policy.currentIndex && browse.pending ? qsTr(" · 待查 ") + browse.pending : "") +
+                  (policy.currentIndex && browse.failed ? qsTr(" · 失败 ") + browse.failed : "")
             color: win.colors.accent
             font.pixelSize: 13
         }
         Btn {
             visible: policy.currentIndex > 0 && (browse.pending || browse.failed || library.checkingCards)
-            text: library.checkingCards ? "停止核对" : browse.pending ? "恢复核对" : "重试失败项"
+            text: library.checkingCards ? qsTr("停止核对") : browse.pending ? qsTr("恢复核对") : qsTr("重试失败项")
             kind: "link"
             enabled: !library.busy
             onClicked: library.checkingCards ? library.stopCards() : library.checkCards(browse.owner,!browse.pending)
@@ -138,14 +138,14 @@ ColumnLayout {
         Btn {
             objectName: "resetModelFilters"
             visible: browse.filtered || !!library.searchAuthor
-            text: "重置筛选"
+            text: qsTr("重置筛选")
             kind: "link"
             enabled: !library.busy
             onClicked: browse.resetFilters()
         }
         Btn {
             visible: library.feed.active && library.hasPrevious && !browse.filtered
-            text: "上次搜索"
+            text: qsTr("上次搜索")
             kind: "link"
             enabled: !library.busy
             onClicked: {
@@ -157,7 +157,7 @@ ColumnLayout {
         Btn {
             objectName: "returnToLanguageRecommendations"
             visible: !library.feed.active
-            text: "返回推荐"
+            text: qsTr("返回推荐")
             kind: "link"
             enabled: !library.busy
             onClicked: {
@@ -171,11 +171,11 @@ ColumnLayout {
             }
         }
         LabelText {
-            visible: !library.busy && !library.checkingCards && (!library.feed.active || !!library.notice)
+            visible: !library.busy && !library.checkingCards && (!library.feed.active || !!win.ui(library.notice))
             Layout.maximumWidth: browse.filtered ? 170 : 420
             Layout.minimumWidth: 0
             color: win.colors.muted
-            text: library.notice || "HF Mirror  ·  GGUF"
+            text: win.ui(library.notice) || "HF Mirror  ·  GGUF"
             font.pixelSize: 13
         }
     }
@@ -232,12 +232,12 @@ ColumnLayout {
                             ink: win.colors.muted
                         }
                         Pill {
-                            text: library.models.some(m => m.repo === languageRow.modelData.repo) ? "已安装" : "可选版本"
+                            text: library.models.some(m => m.repo === languageRow.modelData.repo) ? qsTr("已安装") : qsTr("可选版本")
                         }
                         UncensoredPill { marker: languageRow.modelData.marker || "" }
                         LabelText {
                             Layout.fillWidth: true
-                            text: library.feed.active && library.feed.latest && languageRow.modelData.modified ? languageRow.modelData.modified : "下载  " + Number(languageRow.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
+                            text: library.feed.active && library.feed.latest && languageRow.modelData.modified ? languageRow.modelData.modified : qsTr("下载  ") + Number(languageRow.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
                             color: win.colors.muted
                             horizontalAlignment: Text.AlignRight
                             font.pixelSize: 12
@@ -248,11 +248,11 @@ ColumnLayout {
                         LabelText {
                             Layout.fillWidth: true
                             color: win.colors.muted
-                            text: "选择权重与可选组件"
+                            text: qsTr("选择权重与可选组件")
                             font.pixelSize: 12
                         }
                         Btn {
-                            text: "选择版本"
+                            text: qsTr("选择版本")
                             kind: "soft"
                             glyph: "plus"
                             enabled: !library.busy
@@ -273,13 +273,13 @@ ColumnLayout {
                 anchors.horizontalCenter: parent.horizontalCenter
             }
             PanelTitle {
-                text: library.busy ? "正在查询 HF Mirror…" : library.checkingCards ? "正在核对模型说明…" : browse.filtered ?
-                      "当前结果没有匹配项，可更换筛选条件或点击搜索" : "搜索要安装的 GGUF 模型"
+                text: library.busy ? qsTr("正在查询 HF Mirror…") : library.checkingCards ? qsTr("正在核对模型说明…") : browse.filtered ?
+                      qsTr("当前结果没有匹配项，可更换筛选条件或点击搜索") : qsTr("搜索要安装的 GGUF 模型")
                 anchors.horizontalCenter: parent.horizontalCenter
             }
             Btn {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: browse.filtered ? "重置筛选" : "浏览热门模型"
+                text: browse.filtered ? qsTr("重置筛选") : qsTr("浏览热门模型")
                 kind: "link"
                 enabled: !library.busy
                 onClicked: if (browse.filtered) browse.resetFilters(); else { term.clear(); library.feed.selectOrder(false) }
@@ -342,12 +342,12 @@ ColumnLayout {
             RowLayout {
                 PanelTitle {
                     Layout.fillWidth: true
-                    text: "选择量化版本"
+                    text: qsTr("选择量化版本")
                 }
                 Btn {
                     objectName: "matchLanguageVersion"
                     kind: "soft"
-                    text: "AI匹配"
+                    text: qsTr("AI匹配")
                     enabled: !!variants.advice.ok
                     onClicked: variants.applyRecommendation()
                 }
@@ -377,7 +377,7 @@ ColumnLayout {
                 objectName: "downloadVision"
                 visible: !variants.local || !!variants.entry.canAddVision
                 enabled: !!variants.entry.image
-                label: variants.local ? "补充视觉投影（复用已下载的权重）" : "附带视觉投影"
+                label: variants.local ? qsTr("补充视觉投影（复用已下载的权重）") : qsTr("附带视觉投影")
                 toggle: true
                 value: variants.vision
                 onEdited: function (v) {
@@ -395,34 +395,34 @@ ColumnLayout {
             Option {
                 Layout.fillWidth: true
                 visible: variants.offerDraft
-                label: "附带 Splash 草稿模型（DFlash2）"
+                label: qsTr("附带 Splash 草稿模型（DFlash2）")
                 toggle: true
                 value: variants.draft
                 onEdited: v => variants.draft = v
             }
             LabelText {
                 Layout.fillWidth: true
-                text: "保存到  " + studio.settings.models + "/" + (variants.entry.repo || "")
+                text: qsTr("保存到  ") + studio.settings.models + "/" + (variants.entry.repo || "")
                 font.pixelSize: 12
                 elide: Text.ElideMiddle
             }
             Hint {
-                text: (variants.compared ? "已对比 " + variants.compared + " 个缓存仓库 · " : "") +
-                      (variants.advice.ok ? "AI推荐 " + variants.advice.label + (variants.advice.context ? " · " + variants.advice.context + " Token" : "") + "\n" : "") +
-                      (variants.advice.reason || "") + (variants.draft ? " · 草稿模型另计" : "")
+                text: (variants.compared ? qsTr("已对比 ") + variants.compared + qsTr(" 个缓存仓库 · ") : "") +
+                      (variants.advice.ok ? qsTr("AI推荐 ") + variants.advice.label + (variants.advice.context ? " · " + variants.advice.context + " Token" : "") + "\n" : "") +
+                      (win.ui(variants.advice.reason) || "") + (variants.draft ? qsTr(" · 草稿模型另计") : "")
             }
             DownloadRoute { id: downloadRoute; visible: !variants.local || variants.addVision }
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: variants.entry.localStatus ? variants.entry.localStatus + "，请在本地模型中检查更新"
-                          : variants.addVision ? "仅补充视觉投影　" + win.pretty(variants.projections[variants.projector].size)
-                          : variants.entry.installed ? "主权重已下载，无需重复下载"
-                          : "所选文件　" + win.pretty(variants.selectionBytes) + " · " + win.pictures.estimate(variants.selectionBytes)
+                    text: variants.entry.localStatus ? win.ui(variants.entry.localStatus) + qsTr("，请在本地模型中检查更新")
+                          : variants.addVision ? qsTr("仅补充视觉投影　") + win.pretty(variants.projections[variants.projector].size)
+                          : variants.entry.installed ? qsTr("主权重已下载，无需重复下载")
+                          : qsTr("所选文件　") + win.pretty(variants.selectionBytes) + " · " + win.pictures.estimate(variants.selectionBytes)
                     font.pixelSize: 13
                 }
                 Btn {
-                    text: variants.addVision ? "补充投影" : variants.entry.installed ? "已下载" : variants.entry.localStatus ? "已登记" : "开始下载"
+                    text: variants.addVision ? qsTr("补充投影") : variants.entry.installed ? qsTr("已下载") : variants.entry.localStatus ? qsTr("已登记") : qsTr("开始下载")
                     glyph: "download"
                     kind: "major"
                     objectName: "startDownload"

@@ -6,6 +6,12 @@ ModelIsle 原名 LLM Studio。升级后可继续使用原来的工作目录、�
 
 **[下载便携版](https://github.com/xqcache/modelisle/releases/latest)** · [TUI 运行截图](#tui-交互式终端) · [使用指南](docs/usage.md) · [编译与部署](#build) · [致谢](#credits)
 
+## 界面语言 / Language
+
+桌面端打开 **偏好设置 → 界面语言**，可选跟随系统、简体中文或 English。TUI 按 **8** 进入设置，选中 **界面语言** 后按 **Enter** 切换。当前界面立即生效，同一工作区的其他客户端下次启动时使用新设置。
+
+Open **Preferences → Language** or press **8** in the TUI, select **Language** and press **Enter**. To switch from Chinese, choose **English** in **偏好设置** or run `modelisle config set language en-US`. Use `zh-CN` for Simplified Chinese or `auto` to follow the system. The default is English on non-Chinese systems.
+
 ## TUI 交互式终端
 
 运行 `modelisle tui`，可直接在终端查看生成速度和功耗、启停模型、选择量化版本、管理下载和继续对话。按 `0` 到 `8` 切换页面，按 `?` 查看快捷键。操作前按 `Enter` 确认，按 `Esc` 取消。

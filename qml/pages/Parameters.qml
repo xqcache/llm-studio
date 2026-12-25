@@ -7,7 +7,7 @@ ColumnLayout {
     PanelTitle {
         objectName: "currentEngineTitle"
         Layout.fillWidth: true
-        text: (win.engine.name || win.engineId) + "  ·  " + (win.has ? studio.current.family + "  ·  " + studio.current.quant : "尚未选择模型")
+        text: (win.engine.name || win.engineId) + "  ·  " + (win.has ? studio.current.family + "  ·  " + studio.current.quant : qsTr("尚未选择模型"))
     }
     RowLayout {
         Layout.fillWidth: true
@@ -26,7 +26,7 @@ ColumnLayout {
                     anchors.margins: win.compact ? 15 : 21
                     spacing: win.compact ? 7 : 10
                     PanelTitle {
-                        text: form.index === 0 ? (win.editorProfile.localWorker === false ? "服务要求" : "上下文与内存") : "推理与服务"
+                        text: form.index === 0 ? (win.editorProfile.localWorker === false ? qsTr("服务要求") : qsTr("上下文与内存")) : qsTr("推理与服务")
                     }
                     Rule {}
                     Repeater {
@@ -36,9 +36,9 @@ ColumnLayout {
                             required property string modelData
                             LabelText {
                                 text: ({
-                                        maxContext: "上下文上限 (K)",
-                                        maxMemory: "内存预算 (GiB)",
-                                        port: "本地端口"
+                                        maxContext: qsTr("上下文上限 (K)"),
+                                        maxMemory: qsTr("内存预算 (GiB)"),
+                                        port: qsTr("本地端口")
                                     })[modelData]
                                 Layout.fillWidth: true
                             }
@@ -62,13 +62,13 @@ ColumnLayout {
                     }
                     RowLayout {
                         visible: form.index === 1 && !!win.options?.hostResources
-                        LabelText { text: "模型 ID" }
+                        LabelText { text: qsTr("模型 ID") }
                         Field {
                             objectName: "profileModelId"
                             enabled: !win.externalService
                             Layout.fillWidth: true
                             text: win.draft.modelId || ""
-                            placeholderText: "服务公布的模型 ID"
+                            placeholderText: qsTr("服务公布的模型 ID")
                             maximumLength: 256
                             onTextEdited: win.edit("modelId", text)
                         }
@@ -110,23 +110,23 @@ ColumnLayout {
                             Layout.fillWidth: true
                             enabled: !!studio.current.draft
                             toggle: true
-                            label: "DFlash2 推测解码"
+                            label: qsTr("DFlash2 推测解码")
                             value: !!studio.current.draft && win.draft.draftEnabled !== false
                             onEdited: v => win.edit("draftEnabled", v)
                         }
                         Btn {
-                            text: studio.current.draft ? "管理组件" : "关联组件"
+                            text: studio.current.draft ? qsTr("管理组件") : qsTr("关联组件")
                             kind: "link"
                             onClicked: { win.showDrafts = true; win.page = 3; }
                         }
                     }
                     Hint {
                         visible: form.index === 1 && !!win.options?.diskCache && !win.compact
-                        text: "容量过低或写入额度耗尽可能缩短可用上下文。持久化开关控制重启后是否保留缓存。"
+                        text: qsTr("容量过低或写入额度耗尽可能缩短可用上下文。持久化开关控制重启后是否保留缓存。")
                     }
                     Hint {
                         visible: form.index === 1
-                        text: win.options ? win.options.hint : ""
+                        text: win.options ? win.ui(win.options.hint) : ""
                     }
                 }
             }
@@ -141,14 +141,14 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 LabelText {
-                    text: win.externalService ? "已连接外部服务，可调整回复上限和温度" : "按模型保存当前推理工具的启动配置"
+                    text: win.externalService ? qsTr("已连接外部服务，可调整回复上限和温度") : qsTr("按模型保存当前推理工具的启动配置")
                     font.weight: Font.Medium
                 }
                 Btn {
-                    text: "查看启动配置"
+                    text: qsTr("查看启动配置")
                     kind: "link"
                     glyph: "log"
-                    onClicked: win.dialogText("启动配置", JSON.stringify(win.draft, null, 2))
+                    onClicked: win.dialogText(qsTr("启动配置"), JSON.stringify(win.draft, null, 2))
                 }
             }
             Item {

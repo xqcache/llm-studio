@@ -41,7 +41,7 @@ ColumnLayout {
 
     FileDialog {
         id: imagePicker
-        title: "选择图片"
+        title: qsTr("选择图片")
         nameFilters: ["PNG / JPEG (*.png *.jpg *.jpeg)"]
         onAccepted: {
             chat.removeImage()
@@ -51,7 +51,7 @@ ColumnLayout {
     }
     Hint {
         Layout.fillWidth: true
-        text: inference.detail + "\n" + inference.capability + (studio.services.selection ? "" : " · " + studio.visionStatus)
+        text: win.ui(inference.detail) + "\n" + win.ui(inference.capability) + (studio.services.selection ? "" : " · " + win.ui(studio.visionStatus))
     }
 
     Card {
@@ -65,12 +65,12 @@ ColumnLayout {
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: inference.result || "完成的问答仅保存在本机"
+                    text: win.ui(inference.result) || qsTr("完成的问答仅保存在本机")
                     elide: Text.ElideRight
                 }
                 Btn {
                     objectName: "toggleMarkdown"
-                    text: chat.markdown ? "查看原文" : "渲染 Markdown"
+                    text: chat.markdown ? qsTr("查看原文") : qsTr("渲染 Markdown")
                     kind: "link"
                     enabled: !!(inference.answer || inference.transcript)
                     onClicked: { response.clear(); chat.markdown = !chat.markdown }
@@ -82,24 +82,24 @@ ColumnLayout {
                     enabled: count > 0 && !inference.generating
                     model: inference.archives.map(item => item.title)
                     currentIndex: inference.archives.findIndex(item => item.id === inference.activeChat)
-                    displayText: "本机对话历史 (" + count + ")"
+                    displayText: qsTr("本机对话历史 (") + count + ")"
                     onActivated: index => inference.openChat(index)
                 }
                 Btn {
-                    text: "删除"
+                    text: qsTr("删除")
                     enabled: !!inference.activeChat && !inference.generating
                     objectName: "deleteChat"
                     kind: "danger"
                     onClicked: {
                         const id = inference.activeChat;
-                        win.ask("删除当前对话？", "这段对话的所有消息都将从本机删除，删除后无法恢复。", "删除对话", function () {
+                        win.ask(qsTr("删除当前对话？"), qsTr("这段对话的所有消息都将从本机删除，删除后无法恢复。"), qsTr("删除对话"), function () {
                             if (id && id === inference.activeChat && !inference.generating)
                                 inference.clear();
                         });
                     }
                 }
                 Btn {
-                    text: "新对话"
+                    text: qsTr("新对话")
                     enabled: !inference.generating
                     onClicked: inference.newChat()
                 }
@@ -113,7 +113,7 @@ ColumnLayout {
                 TextArea {
                     id: response
                     objectName: "chatOutput"
-                    Accessible.name: "模型输出"
+                    Accessible.name: qsTr("模型输出")
                     readOnly: true
                     selectByMouse: true
                     textFormat: chat.markdown ? TextEdit.RichText : TextEdit.PlainText
@@ -122,9 +122,9 @@ ColumnLayout {
                     padding: 10
                     function refresh() {
                         text = chat.markdown ? inference.renderedChat() : inference.transcript +
-                            (inference.question ? "你\n" + inference.question + "\n\n" : "") +
-                            (inference.reasoning ? "推理\n" + inference.reasoning + "\n\n" : "") +
-                            (inference.answer ? "回答\n" + inference.answer : "")
+                            (inference.question ? qsTr("你\n") + inference.question + "\n\n" : "") +
+                            (inference.reasoning ? qsTr("推理\n") + inference.reasoning + "\n\n" : "") +
+                            (inference.answer ? qsTr("回答\n") + inference.answer : "")
                     }
                     Component.onCompleted: refresh()
                     onTextFormatChanged: refresh()
@@ -170,7 +170,7 @@ ColumnLayout {
                     color: win.colors.text
                     placeholderTextColor: win.colors.muted
                     objectName: "chatPrompt"
-                    Accessible.name: "消息"
+                    Accessible.name: qsTr("消息")
                     Keys.onPressed: event => {
                         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                             if (prompt.inputMethodComposing || (event.modifiers & Qt.ShiftModifier))
@@ -183,14 +183,14 @@ ColumnLayout {
                         if (event.matches(StandardKey.Paste))
                             event.accepted = inference.images && inference.pasteImage()
                     }
-                    placeholderText: !win.showServiceChat && studio.current.family === "Xiaomi-OCR-0" ? "粘贴或添加图片后直接发送可识别为 Markdown，也可输入提取要求" : inference.images ? "输入消息或粘贴图片" : "输入消息"
+                    placeholderText: !win.showServiceChat && studio.current.family === "Xiaomi-OCR-0" ? qsTr("粘贴或添加图片后直接发送可识别为 Markdown，也可输入提取要求") : inference.images ? qsTr("输入消息或粘贴图片") : qsTr("输入消息")
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                 }
             }
             RowLayout {
                 Btn {
-                    text: "添加图片"
+                    text: qsTr("添加图片")
                     glyph: "plus"
                     enabled: inference.images && !inference.generating
                     onClicked: imagePicker.open()
@@ -209,24 +209,24 @@ ColumnLayout {
                 LabelText {
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
-                    text: chat.attachment.toString().startsWith("clipboard:") ? "粘贴的图片" :
+                    text: chat.attachment.toString().startsWith("clipboard:") ? qsTr("粘贴的图片") :
                           chat.attachment.toString() ? decodeURIComponent(chat.attachment.toString().split("/").pop()) : ""
                 }
                 Btn {
-                    text: "移除图片"
+                    text: qsTr("移除图片")
                     visible: chat.attachment.toString() !== ""
                     onClicked: chat.removeImage()
                 }
                 Btn {
-                    text: "取消生成"
+                    text: qsTr("取消生成")
                     kind: "danger"
                     visible: inference.generating
                     onClicked: inference.cancel()
                 }
                 Btn {
                     id: sendButton
-                    text: "发送"
-                    tip: "回车发送，Shift + 回车换行"
+                    text: qsTr("发送")
+                    tip: qsTr("回车发送，Shift + 回车换行")
                     kind: "major"
                     enabled: inference.ready && !inference.generating &&
                              (prompt.text.trim().length > 0 || chat.attachment.toString() !== "")

@@ -20,7 +20,7 @@ ColumnLayout {
         term.clear();
         service.feed.selectOrder(false);
     }
-    readonly property var authors: ["全部作者"].concat(Array.from(service.feed.authors))
+    readonly property var authors: [qsTr("全部作者")].concat(Array.from(service.feed.authors))
     readonly property string filterAuthor: win.imageOwner
     readonly property bool markedOnly: policy.currentIndex === 1
     readonly property int scopedCount: service.feed.scopedCount
@@ -54,7 +54,7 @@ ColumnLayout {
             else if (variants.pending.length) variants.includeParts()
         }
         function onPlan(entries, description) {
-            win.askDownload("确认下载组件", description, route => win.pictures.download(entries,route))
+            win.askDownload(qsTr("确认下载组件"), description, route => win.pictures.download(entries,route))
         }
         function onCatalogChanged() {
             if (variants.visible) variants.refreshLocal()
@@ -68,7 +68,7 @@ ColumnLayout {
             id: term
             objectName: "imageSearch"
             Layout.fillWidth: true
-            placeholderText: "搜索 Hugging Face 模型或输入作者/仓库"
+            placeholderText: qsTr("搜索 Hugging Face 模型或输入作者/仓库")
             text: discover.service.queryTerm
             onAccepted: discover.search()
         }
@@ -86,7 +86,7 @@ ColumnLayout {
             id: type
             Layout.preferredWidth: 116
             enabled: !discover.service.searching
-            model: ["图片生成", "LoRA", "全部类型"]
+            model: [qsTr("图片生成"), "LoRA", qsTr("全部类型")]
             currentIndex: win.imageType
             onActivated: i => {
                 win.imageType = i;
@@ -102,17 +102,17 @@ ColumnLayout {
             id: policy
             objectName: "imageUncensoredFilter"
             Layout.preferredWidth: 134
-            model: ["全部模型", "标注无审查"]
+            model: [qsTr("全部模型"), qsTr("标注无审查")]
             currentIndex: win.imagePolicy
             onActivated: i => {
                 win.imagePolicy = i;
                 discover.updateCards();
             }
             ToolTip.visible: hovered
-            ToolTip.text: "按仓库名、标签和模型说明中的无审查关键词筛选，仅标注 NSFW 不计入"
+            ToolTip.text: qsTr("按仓库名、标签和模型说明中的无审查关键词筛选，仅标注 NSFW 不计入")
         }
         Btn {
-            text: "搜索"
+            text: qsTr("搜索")
             glyph: "search"
             kind: "major"
             enabled: !discover.service.searching
@@ -121,11 +121,11 @@ ColumnLayout {
     }
     RowLayout {
         visible: !discover.recommended || discover.service.searching || discover.service.checkingCards ||
-                 discover.markedOnly || !!discover.filterAuthor || !!win.imageScale || !!discover.service.queryStatus
+                 discover.markedOnly || !!discover.filterAuthor || !!win.imageScale || !!win.ui(discover.service.queryStatus)
         Layout.minimumHeight: 22
         SearchStatus {
             running: discover.service.searching || discover.service.checkingCards
-            label: discover.service.searching ? discover.service.queryStatus : discover.service.cardsCoolingDown ? "镜像限流，等待自动重试…" : "正在核对模型说明…"
+            label: discover.service.searching ? win.ui(discover.service.queryStatus) : discover.service.cardsCoolingDown ? qsTr("镜像限流，等待自动重试…") : qsTr("正在核对模型说明…")
         }
         LabelText {
             visible: !discover.service.searching
@@ -133,15 +133,15 @@ ColumnLayout {
             color: win.colors.muted
             font.pixelSize: 13
             elide: Text.ElideRight
-            text: discover.service.queryStatus || (discover.markedOnly
-                ? "匹配 " + grid.count + " / " + discover.scopedCount
-                    + (discover.pending ? "  ·  待查 " + discover.pending : "")
-                    + (discover.failed ? "  ·  失败 " + discover.failed : "")
-                : (discover.recommended ? "" : "HF Mirror  ·  ") + grid.count + " 个仓库")
+            text: win.ui(discover.service.queryStatus) || (discover.markedOnly
+                ? qsTr("匹配 ") + grid.count + " / " + discover.scopedCount
+                    + (discover.pending ? qsTr("  ·  待查 ") + discover.pending : "")
+                    + (discover.failed ? qsTr("  ·  失败 ") + discover.failed : "")
+                : (discover.recommended ? "" : "HF Mirror  ·  ") + grid.count + qsTr(" 个仓库"))
         }
         Btn {
             visible: discover.markedOnly && !discover.service.searching && (discover.pending || discover.failed || discover.service.checkingCards)
-            text: discover.service.checkingCards ? "停止核对" : discover.pending ? "恢复核对" : "重试失败项"
+            text: discover.service.checkingCards ? qsTr("停止核对") : discover.pending ? qsTr("恢复核对") : qsTr("重试失败项")
             kind: "link"
             onClicked: discover.service.checkingCards ? discover.service.stopCards() : discover.service.checkCards(discover.filterAuthor, !discover.pending)
         }
@@ -151,8 +151,8 @@ ColumnLayout {
         }
         Btn {
             objectName: "returnToImageRecommendations"
-            visible: !discover.recommended || discover.markedOnly || !!discover.filterAuthor || !!win.imageScale || !!discover.service.queryTerm || !!discover.service.queryStatus
-            text: discover.recommended ? "重置筛选" : "返回推荐"
+            visible: !discover.recommended || discover.markedOnly || !!discover.filterAuthor || !!win.imageScale || !!discover.service.queryTerm || !!win.ui(discover.service.queryStatus)
+            text: discover.recommended ? qsTr("重置筛选") : qsTr("返回推荐")
             kind: "link"
             enabled: !discover.service.searching
             onClicked: discover.showRecommendations()
@@ -160,7 +160,7 @@ ColumnLayout {
         Btn {
             kind: "link"
             glyph: "cube"
-            text: "本地模型"
+            text: qsTr("本地模型")
             onClicked: win.imagePage(3)
         }
     }
@@ -222,13 +222,13 @@ ColumnLayout {
                             ink: win.colors.muted
                         }
                         Pill {
-                            text: entry.local ? "已下载文件" : "可选版本"
+                            text: entry.local ? qsTr("已下载文件") : qsTr("可选版本")
                         }
                         UncensoredPill { marker: entry.modelData.marker || "" }
                         LabelText {
                             Layout.fillWidth: true
                             text: discover.recommended && discover.service.feed.latest && entry.modelData.modified ? entry.modelData.modified
-                                : "下载  " + Number(entry.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
+                                : qsTr("下载  ") + Number(entry.modelData.downloads).toLocaleString(Qt.locale("zh_CN"), "f", 0)
                             horizontalAlignment: Text.AlignRight
                             color: win.colors.muted
                             font.pixelSize: 12
@@ -238,13 +238,13 @@ ColumnLayout {
                     RowLayout {
                         LabelText {
                             Layout.fillWidth: true
-                            text: entry.local ? "查看版本与组件" : "选择权重与配套文件"
+                            text: entry.local ? qsTr("查看版本与组件") : qsTr("选择权重与配套文件")
                             color: win.colors.muted
                             elide: Text.ElideRight
                             font.pixelSize: 12
                         }
                         Btn {
-                            text: discover.service.inspecting === entry.repo ? "读取中…" : "选择版本"
+                            text: discover.service.inspecting === entry.repo ? qsTr("读取中…") : qsTr("选择版本")
                             kind: "soft"
                             glyph: "plus"
                             onClicked: discover.service.inspect(entry.repo)
@@ -265,18 +265,18 @@ ColumnLayout {
             }
             PanelTitle {
                 Layout.alignment: Qt.AlignHCenter
-                text: discover.service.queryStatus || (discover.markedOnly && discover.scopedCount ? "当前未找到标注无审查的模型" : "查找图片生成模型")
+                text: win.ui(discover.service.queryStatus) || (discover.markedOnly && discover.scopedCount ? qsTr("当前未找到标注无审查的模型") : qsTr("查找图片生成模型"))
             }
             LabelText {
                 text: discover.markedOnly && discover.scopedCount
-                    ? (discover.pending || discover.failed ? "可恢复已停止的核对，或重试失败项。" : "切回「全部模型」查看其他结果。")
-                    : "按名称搜索，或输入作者/仓库直接查看版本。"
+                    ? (discover.pending || discover.failed ? qsTr("可恢复已停止的核对，或重试失败项。") : qsTr("切回「全部模型」查看其他结果。"))
+                    : qsTr("按名称搜索，或输入作者/仓库直接查看版本。")
                 color: win.colors.muted
             }
             Btn {
                 Layout.alignment: Qt.AlignHCenter
                 kind: "soft"
-                text: "查看推荐模型"
+                text: qsTr("查看推荐模型")
                 onClicked: discover.showRecommendations()
             }
         }
@@ -411,13 +411,13 @@ ColumnLayout {
             RowLayout {
                 PanelTitle {
                     Layout.fillWidth: true
-                    text: "选择版本"
+                    text: qsTr("选择版本")
                     font.pixelSize: 18
                 }
                 Btn {
                     objectName: "matchImageVersion"
                     kind: "soft"
-                    text: "AI匹配"
+                    text: qsTr("AI匹配")
                     enabled: !!variants.advice.ok
                     onClicked: variants.applyRecommendation()
                 }
@@ -431,28 +431,28 @@ ColumnLayout {
             ChoiceBox {
                 id: versions
                 Layout.fillWidth: true
-                model: [variants.directory ? "完整目录 · 含分片、编码器、VAE 与配置" : "手动选择文件"].concat(variants.bundles.map(f =>
-                        (variants.downloaded.has(f.rel) ? "已下载 · " : "") + f.file + " · " + win.downloadSize(f.size)))
+                model: [variants.directory ? qsTr("完整目录 · 含分片、编码器、VAE 与配置") : qsTr("手动选择文件")].concat(variants.bundles.map(f =>
+                        (variants.downloaded.has(f.rel) ? qsTr("已下载 · ") : "") + f.file + " · " + win.downloadSize(f.size)))
                 onActivated: i => variants.pick(i)
             }
             RowLayout {
                 Field {
                     id: filter
                     Layout.fillWidth: true
-                    placeholderText: "筛选权重、编码器、VAE 或配置"
+                    placeholderText: qsTr("筛选权重、编码器、VAE 或配置")
                 }
                 Btn {
-                    text: "全选当前"
+                    text: qsTr("全选当前")
                     onClicked: {
                         const extra = list.model.filter(e => !variants.containsFile(e))
                         if (extra.length === 1) variants.toggleFile(extra[0], true)
-                        else if (extra.length) win.ask("勾选当前全部文件？", "将加入 " + extra.length +
-                            " 个文件，可能包含多个量化版本及配套组件。", "全部勾选",
+                        else if (extra.length) win.ask(qsTr("勾选当前全部文件？"), qsTr("将加入 ") + extra.length +
+                            qsTr(" 个文件，可能包含多个量化版本及配套组件。"), qsTr("全部勾选"),
                             () => variants.chosen = variants.chosen.concat(extra))
                     }
                 }
                 Btn {
-                    text: "清空"
+                    text: qsTr("清空")
                     onClicked: variants.selectWeights([])
                 }
             }
@@ -480,7 +480,7 @@ ColumnLayout {
                         }
                         Pill {
                             visible: variants.downloaded.has(file.modelData.rel)
-                            text: "已下载"
+                            text: qsTr("已下载")
                             ink: win.colors.positive
                             color: win.colors.positiveBg
                         }
@@ -498,15 +498,15 @@ ColumnLayout {
                 visible: variants.request > 0 || variants.parts.length > 0
                 SearchStatus {
                     running: variants.request > 0
-                    label: "正在核对依赖和本地文件…"
+                    label: qsTr("正在核对依赖和本地文件…")
                 }
                 Repeater {
                     model: variants.parts
                     delegate: Btn {
                         required property var modelData
                         kind: "soft"
-                        text: modelData.title + (modelData.local ? " · 本地复用" : modelData.error ? " · 待核对" :
-                              variants.containsFile(modelData.entry) ? " · 已勾选" : " · 未勾选")
+                        text: modelData.title + (modelData.local ? qsTr(" · 本地复用") : modelData.error ? qsTr(" · 待核对") :
+                              variants.containsFile(modelData.entry) ? qsTr(" · 已勾选") : qsTr(" · 未勾选"))
                         glyph: modelData.entry && (modelData.local || variants.containsFile(modelData.entry)) ? "check" : ""
                         tip: modelData.local || (modelData.entry || modelData).file
                         onClicked: {
@@ -519,37 +519,37 @@ ColumnLayout {
                 Btn {
                     kind: "link"
                     objectName: "showImageDependencies"
-                    text: variants.request ? "跳过核对" : "查看依赖"
+                    text: variants.request ? qsTr("跳过核对") : qsTr("查看依赖")
                     onClicked: variants.request ? variants.resetParts() : dependencies.open()
                 }
             }
             Hint {
-                text: (variants.bundledBytes ? "已含配套组件 " + win.downloadSize(variants.bundledBytes) + " · " +
-                             variants.sources + "（可取消勾选）\n" :
+                text: (variants.bundledBytes ? qsTr("已含配套组件 ") + win.downloadSize(variants.bundledBytes) + " · " +
+                             variants.sources + qsTr("（可取消勾选）\n") :
                        variants.directory && variants.chosen.length === variants.entries.length ?
-                             "已选完整目录，包含分片、编码器和配置。\n" : "") +
-                      (variants.compared ? "已对比 " + variants.compared + " 个缓存仓库 · " : "") +
-                      (variants.advice.ok ? "AI推荐 " + variants.advice.label + "\n" : "") +
-                      (variants.advice.reason || "") + "\n保存到  models/images/" + variants.repo
+                             qsTr("已选完整目录，包含分片、编码器和配置。\n") : "") +
+                      (variants.compared ? qsTr("已对比 ") + variants.compared + qsTr(" 个缓存仓库 · ") : "") +
+                      (variants.advice.ok ? qsTr("AI推荐 ") + variants.advice.label + "\n" : "") +
+                      (win.ui(variants.advice.reason) || "") + qsTr("\n保存到  models/images/") + variants.repo
             }
             DownloadRoute { id: downloadRoute; visible: !variants.allLocal }
             RowLayout {
                 LabelText {
                     Layout.fillWidth: true
-                    text: variants.allLocal ? "所选文件已下载，无需重复下载"
+                    text: variants.allLocal ? qsTr("所选文件已下载，无需重复下载")
                           : variants.missing.length < variants.chosen.length ?
-                            "仅下载缺少的 " + variants.missing.length + " 个文件 · " + win.downloadSize(variants.missing.reduce((n, e) => n + e.size, 0))
-                          : variants.chosen.length + " 个文件 · " + win.downloadSize(variants.bytes) + " · " +
-                          (variants.pending.length || variants.unresolved ? "依赖未选全" :
+                            qsTr("仅下载缺少的 ") + variants.missing.length + qsTr(" 个文件 · ") + win.downloadSize(variants.missing.reduce((n, e) => n + e.size, 0))
+                          : variants.chosen.length + qsTr(" 个文件 · ") + win.downloadSize(variants.bytes) + " · " +
+                          (variants.pending.length || variants.unresolved ? qsTr("依赖未选全") :
                            discover.service.estimate(variants.bytes + variants.reuseBytes))
                     font.pixelSize: 13
                 }
                 Btn {
-                    text: "取消"
+                    text: qsTr("取消")
                     onClicked: variants.close()
                 }
                 Btn {
-                    text: variants.allLocal ? "已下载" : variants.bundledBytes ? "下载模型和组件" : "开始下载"
+                    text: variants.allLocal ? qsTr("已下载") : variants.bundledBytes ? qsTr("下载模型和组件") : qsTr("开始下载")
                     kind: "major"
                     objectName: "imageDownload"
                     enabled: downloadRoute.valid && !!variants.missing.length && !variants.request
@@ -575,12 +575,12 @@ ColumnLayout {
         contentItem: ColumnLayout {
             spacing: 13
             PanelTitle {
-                text: variants.pending.length ? "是否同步下载模型依赖？" : "模型依赖"
+                text: variants.pending.length ? qsTr("是否同步下载模型依赖？") : qsTr("模型依赖")
                 font.pixelSize: 18
             }
             LabelText {
                 Layout.fillWidth: true
-                text: "文生图需要以下组件。已校验的本地文件可以直接复用。"
+                text: qsTr("文生图需要以下组件。已校验的本地文件可以直接复用。")
                 color: win.colors.muted
                 font.pixelSize: 13
             }
@@ -605,9 +605,9 @@ ColumnLayout {
                                 font.pixelSize: 14
                             }
                             Pill {
-                                ink: part.modelData.error ? win.colors.warning : win.colors.accent
-                                text: part.modelData.error || (part.modelData.local ? "本地已校验" :
-                                    variants.containsFile(part.source) ? "已勾选" : win.downloadSize(part.source.size))
+                                ink: win.ui(part.modelData.error) ? win.colors.warning : win.colors.accent
+                                text: win.ui(part.modelData.error) || (part.modelData.local ? qsTr("本地已校验") :
+                                    variants.containsFile(part.source) ? qsTr("已勾选") : win.downloadSize(part.source.size))
                             }
                         }
                         LabelText {
@@ -627,16 +627,16 @@ ColumnLayout {
                 }
             }
             Hint {
-                text: variants.unresolved ? "部分依赖无法核实，可重试或手动补齐。未核实的文件不会自动勾选。" :
-                      "额外下载 " + win.downloadSize(variants.extraBytes) + " · 合计 " +
+                text: variants.unresolved ? qsTr("部分依赖无法核实，可重试或手动补齐。未核实的文件不会自动勾选。") :
+                      qsTr("额外下载 ") + win.downloadSize(variants.extraBytes) + qsTr(" · 合计 ") +
                       win.downloadSize(variants.bytes + variants.extraBytes) +
-                      "\n确认后先勾选文件，点击「开始下载」才会下载。"
+                      qsTr("\n确认后先勾选文件，点击「开始下载」才会下载。")
             }
             RowLayout {
                 Btn {
                     visible: variants.unresolved
                     kind: "link"
-                    text: "重试"
+                    text: qsTr("重试")
                     onClicked: {
                         dependencies.close()
                         const file = variants.entries.find(e => e.url === variants.primary)
@@ -647,7 +647,7 @@ ColumnLayout {
                 Btn {
                     objectName: "weightsOnly"
                     visible: variants.bundledBytes > 0
-                    text: "只选主权重"
+                    text: qsTr("只选主权重")
                     onClicked: {
                         const urls = variants.parts.filter(p => p.entry).map(p => p.entry.url)
                         variants.chosen = variants.chosen.filter(e => !urls.includes(e.url))
@@ -656,13 +656,13 @@ ColumnLayout {
                 }
                 Btn {
                     objectName: "skipDependencies"
-                    text: variants.pending.length ? "暂不勾选" : "关闭"
+                    text: variants.pending.length ? qsTr("暂不勾选") : qsTr("关闭")
                     onClicked: dependencies.close()
                 }
                 Btn {
                     objectName: "includeDependencies"
                     visible: variants.pending.length > 0
-                    text: variants.unresolved ? "勾选可用项" : "一并勾选"
+                    text: variants.unresolved ? qsTr("勾选可用项") : qsTr("一并勾选")
                     kind: "major"
                     onClicked: variants.includeParts()
                 }

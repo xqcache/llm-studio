@@ -2,6 +2,7 @@ add_executable(modelisle main.cpp Tui.cpp Studiofile.cpp Terminal.cpp Media.cpp 
 target_compile_definitions(modelisle PRIVATE STUDIO_HEADLESS)
 set(script_root "${PROJECT_SOURCE_DIR}/scripts")
 qt_add_resources(modelisle cli_scripts PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES
+    "${PROJECT_SOURCE_DIR}/resources/i18n/en-US.json"
     "${script_root}/windows-tools.py" "${script_root}/update-tool.py" "${script_root}/splash-control.py")
 find_package(Qt6 CONFIG REQUIRED COMPONENTS Sql HINTS ${studio_qt_hints})
 target_sources(modelisle PRIVATE ../core/History.cpp ../energy/Energy.cpp)
