@@ -152,7 +152,7 @@ ApplicationWindow {
                (tenths % 600 / 10).toFixed(1) + qsTr(" 秒")
     }
     function showModelFiles(target) {
-        page = 4
+        if (imageMode) page = 4
         modelFiles.show(target)
     }
     function imagePage(index) {

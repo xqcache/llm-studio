@@ -54,6 +54,23 @@ def command(model, cfg, root):
             "--ctx-size", str(int(cfg["maxContext"][:-1]) * 1024), "--gpu-layers", cfg["gpuLayers"],
             "--flash-attn", cfg["flash"], "--batch-size", cfg["batch"],
             "--cache-type-k", cfg["kvType"], "--cache-type-v", cfg["kvType"]]
+    folder = model.get("draftBindings", {}).get("llama")
+    if folder:
+        rel = Path(folder)
+        draft = (root / rel / "draft.gguf").resolve()
+        if (len(rel.parts) != 3 or rel.parts[:2] != ("_shared", "DFlash2")
+                or not draft.is_relative_to(root) or draft != root / rel / "draft.gguf"
+                or not draft.is_file() or not draft.stat().st_size):
+            raise ValueError("DFlash2 GGUF 文件缺失或路径无效")
+        manifest = draft.with_name("studio-draft.json")
+        if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 1024 * 1024:
+            raise ValueError("DFlash2 GGUF 文件缺失或路径无效")
+        info = json.loads(manifest.read_text())
+        files = info.get("files", [])
+        if (info.get("folder") != folder or info.get("engine") != "llama" or len(files) != 1
+                or files[0].get("path") != folder + "/draft.gguf" or files[0].get("size") != draft.stat().st_size):
+            raise ValueError("DFlash2 GGUF 文件缺失或路径无效")
+        args.extend(["-md", str(draft), "--spec-type", "draft-dflash2"])
     if model.get("family") == "Xiaomi-OCR-0":
         if not projector:
             raise ValueError("小米 OCR 需要开启图片输入")

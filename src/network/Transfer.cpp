@@ -70,6 +70,7 @@ Map Transfer::status() const {
     result["route"]=route=="system" || route=="direct" ? route : QString("custom");
     if (job.contains("draftBase")) {
         result["kind"] = "draft";
+        result["engine"] = job.value("draftChoice").toMap().value("engine","splash");
         result["revision"] = job.value("draftPackage").toMap().value("revision");
     }
     return result;

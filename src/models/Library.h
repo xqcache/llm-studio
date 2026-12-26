@@ -30,10 +30,15 @@ class Library : public QObject {
     QVariantList drafts() const;
     QVariantMap draftPreview() const { return preview; }
     Q_INVOKABLE void inspectDraft(QString repo);
+    Q_INVOKABLE QVariantList draftEngines() const;
+    Q_INVOKABLE void findDraftSources(QString id,QString engine,QString query,bool offline=false);
+    Q_INVOKABLE void useDraftSource(QString id,QVariantMap row,QString route=QString());
     Q_INVOKABLE void searchDrafts(QString query);
     Q_INVOKABLE void installDraft(QString route = QString());
     Q_INVOKABLE void verifyDraft(QString folder);
-    Q_INVOKABLE void bindDraft(QString id, QString folder);
+    Q_INVOKABLE QString draftFolder(QVariantMap model, QString engine) const;
+    Q_INVOKABLE void unlinkDraft(QString id,QString engine);
+    void bindDraft(QString id,QString folder,QString engine="splash");
     Q_INVOKABLE void removeDraft(QString folder);
     Q_INVOKABLE void refreshDrafts() { emit draftsChanged(); }
     Q_INVOKABLE QString suggestedDraft(QString family) const;
@@ -61,7 +66,7 @@ class Library : public QObject {
     bool cardsCoolingDown() const { return cards.coolingDown(); }
     Q_INVOKABLE void check(QString id);
     Q_INVOKABLE void verify(QString id);
-    bool enqueueDraftUpdate(const QString &id, const QVariantMap &metadata, const QString &base, const QVariant &proxy);
+    bool enqueueDraftUpdate(const QString &id, const QVariantMap &metadata, const QString &base, const QVariant &proxy, const QVariantMap &choice = {});
     bool enqueueUpdate(const QVariantMap &selected, const QString &base, const QVariant &proxy);
     bool enqueueVerified(const QVariantMap &selected, const QVariant &proxy);
     Q_INVOKABLE void install(int index, bool vision, int projector = 0, bool draft = false, QString route = QString());
@@ -75,6 +80,8 @@ class Library : public QObject {
     void message(QString text);
     void changed();
     void draftsChanged();
+    void sourcesFound(QString id,QString engine,QVariantMap result);
+    void modelChecked(QString id);
     void draftResults(QStringList repos);
     void searchChanged();
     void searchCompleted();
@@ -89,6 +96,7 @@ class Library : public QObject {
     QVariantMap updates, preview, previous;
     QVariantList catalog;
     QString catalogStatus;
+    int sourceGeneration=0;
     QNetworkAccessManager catalogNet;
     void resolveDraft(QVariantMap target, QVariantMap package, QString route = QString());
     // Isolated tests feed public-repository fixtures without contacting the hub.

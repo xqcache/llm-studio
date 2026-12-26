@@ -280,6 +280,44 @@ class StudioUi : public QObject {
         QTRY_COMPARE(view.window()->property("downloadCount").toInt(),0);
     }
 
+    void draftSourceDialog() {
+        auto restore=qScopeGuard([] { QFile::remove(path("config/models.json")); });
+        Map first{{"id","other"},{"family","Other-3B"},{"repo","org/Other-3B"},{"quant","Q4"},{"files",List{}}};
+        Map model{{"id","sample"},{"family","Example-8B"},{"repo","org/Example-8B"},{"quant","Q4_K_M"},{"files",List{}}};
+        QVERIFY(write("config/models.json",{{"models",List{first,model}}}));
+        TestWindow view;
+        auto *w=view.window();
+        QVERIFY(w && QTest::qWaitForWindowExposed(w));
+        w->setProperty("page",3);
+        QSignalSpy results(&view.library,&Library::sourcesFound);
+        QVERIFY(QMetaObject::invokeMethod(w,"showModelFiles",Q_ARG(QVariant,QVariant("sample"))));
+        auto *files=w->findChild<QObject *>("modelFiles");
+        QVERIFY(files && files->property("fixedModel").toBool());
+        QCOMPARE(w->property("page").toInt(),3);
+        QTRY_VERIFY(!results.isEmpty());
+        QCOMPARE(results.last().first().toString(),QString("sample"));
+        QTRY_VERIFY(findVisual(w->contentItem(),"draftEngine"));
+        QVERIFY(findVisual(w->contentItem(),"draftRepo"));
+        auto *list=findVisual(w->contentItem(),"draftSources");
+        QVERIFY(list);
+        Map row{{"repo","org/Example-DFlash2"},{"file","one.gguf"},{"quant","Q4_0"},
+                {"format","GGUF"},{"revision",QString(40,'a')},{"status","new"},{"bytes",16},{"downloadBytes",16}};
+        List rows{row};
+        row["file"]="two.gguf";
+        row["quant"]="Q8_0";
+        rows<<row;
+        row["repo"]="other/Example-DFlash2";
+        rows<<row;
+        const auto tool=results.last().at(1).toString();
+        view.library.sourcesFound("other",tool,{{"items",rows}});
+        QCOMPARE(list->property("count").toInt(),0);
+        view.library.sourcesFound("sample",tool,{{"items",rows}});
+        QTRY_COMPARE(list->property("count").toInt(),2);
+        QTRY_VERIFY(findVisual(list,"draftVariant"));
+        QCOMPARE(findVisual(list,"draftVariant")->property("count").toInt(),2);
+        QVERIFY(!view.library.transfer.busy());
+    }
+
     void draftComponents() {
         const auto original = settings();
         auto restore = qScopeGuard([&] {
@@ -314,17 +352,16 @@ class StudioUi : public QObject {
         view.library.draftsChanged();
         QVERIFY(!findVisual(w->contentItem(),"autoDraft"));
         QVERIFY(QMetaObject::invokeMethod(w,"showModelFiles",Q_ARG(QVariant,QVariant("sample"))));
-        QCOMPARE(w->property("page").toInt(),4);
+        QCOMPARE(w->property("page").toInt(),3);
         auto *files = w->findChild<QObject *>("modelFiles");
         QVERIFY(files);
-        QTRY_VERIFY(findVisual(w->contentItem(),"autoDraft"));
-        QTRY_COMPARE(findVisual(w->contentItem(),"autoDraft")->property("text").toString(),QString("一键更新"));
+        QTRY_VERIFY(findVisual(w->contentItem(),"draftEngine"));
         QVERIFY(QMetaObject::invokeMethod(files,"close"));
         w->setProperty("page",3);
         w->setProperty("showDrafts",true);
         QTRY_VERIFY(findVisual(w->contentItem(),"bindDraft"));
         auto *bind = findVisual(w->contentItem(),"bindDraft");
-        QVERIFY(!bind->isEnabled());
+        QCOMPARE(bind->property("text").toString(),QString("解除关联"));
         const auto shots = qEnvironmentVariable("LLM_STUDIO_TEST_SHOTS");
         if (!shots.isEmpty()) {
             QTest::qWait(220);
@@ -333,8 +370,7 @@ class StudioUi : public QObject {
         view.library.bindDraft("sample",{});
         QTRY_VERIFY(findVisual(w->contentItem(),"bindDraft") && findVisual(w->contentItem(),"bindDraft")->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(w,"showModelFiles",Q_ARG(QVariant,QVariant("sample"))));
-        QTRY_VERIFY(findVisual(w->contentItem(),"autoDraft"));
-        QTRY_COMPARE(findVisual(w->contentItem(),"autoDraft")->property("text").toString(),QString("下载并关联"));
+        QTRY_VERIFY(findVisual(w->contentItem(),"draftRepo"));
         QVERIFY(QMetaObject::invokeMethod(files,"close"));
         if (!shots.isEmpty()) {
             QTest::qWait(200);

@@ -14,7 +14,7 @@ ColumnLayout {
     RowLayout {
         Segment {
             objectName: "libraryTabs"
-            visible: !win.windows
+            visible: library.draftEngines().length > 0
             Layout.preferredWidth: 210
             labels: [qsTr("主模型"), qsTr("模型组件")]
             selected: win.showDrafts ? 1 : 0
@@ -37,7 +37,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: active
-        active: win.showDrafts && !win.windows
+        active: win.showDrafts
         source: "DraftComponents.qml"
         onLoaded: if (libPage.item.id) item.targetId = libPage.item.id
     }
@@ -221,7 +221,7 @@ ColumnLayout {
                         }
                     }
                 }
-                LabelText { visible: !!libPage.item.draft; text: qsTr("DFlash2 · 已关联") }
+                LabelText { visible: !!libPage.item.draft || Object.keys(libPage.item.draftBindings || {}).length > 0; text: qsTr("DFlash2 · 已关联") }
                 Hint {
                     text: libPage.item.managedExternally ? qsTr("从本机路径引用模型及组件，文件由现有工具管理。") : library.busy ? win.ui(library.notice) : libPage.inUse ? qsTr("当前模型正在使用中，停止服务后可更新或删除。") : qsTr("按分片核对版本，删除时保留共享文件。")
                 }

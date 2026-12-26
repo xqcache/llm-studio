@@ -193,7 +193,7 @@ static int execute(QStringList args) {
     if (cmd=="alias") { changeAlias(args.mid(1)); return 0; }
     if (cmd=="rm" || cmd=="remove" || cmd=="delete") { removeModel(args.mid(1)); return 0; }
     if (cmd=="engine" && args.value(1)!="list") return engines(args.mid(1));
-    if (QStringList{"search","versions","match","pull","check","update","downloads","download"}.contains(cmd))
+    if (QStringList{"draft","search","versions","match","pull","check","update","downloads","download"}.contains(cmd))
         return catalog(args);
     if (QStringList{"gateway","daemon","ps","status","serve","run","stop","logs","chat"}.contains(cmd))
         return service(args);

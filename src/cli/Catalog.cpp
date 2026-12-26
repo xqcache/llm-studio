@@ -2,6 +2,7 @@
 #include "Client.h"
 #include "UpdateChecks.h"
 #include "models/DraftFiles.h"
+#include "models/DraftSources.h"
 #include "ModelNames.h"
 #include "DownloadProgress.h"
 #include "daemon/Protocol.h"
@@ -83,14 +84,14 @@ void completed(Map row, bool quiet=false, const QString &revision={}) {
         }
     }
     if (row.value("kind")=="draft") {
-        const auto folder = model.value("draft").toString();
+        const auto folder = DraftFiles::binding(model,row.value("engine","splash").toString());
         const auto draft = DraftFiles::manifest(folder);
         if (draft.isEmpty() || draft.value("revision")!=row.value("revision") ||
             (!revision.isEmpty() && draft.value("revision")!=revision))
             fail(3,tr("Draft revision was not linked","未关联所请求的 DFlash2 版本"));
         const auto dir = QDir::toNativeSeparators(path("models/"+folder));
         QStringList paths;
-        for (const auto &part : DraftFiles::parts) {
+        for (const auto &part : DraftFiles::payload(draft)) {
             const auto file = QDir::toNativeSeparators(path("models/"+folder+"/"+part));
             if (!QFileInfo(file).isFile()) fail(4,tr("Missing draft file","DFlash2 文件缺失"));
             paths << file;
@@ -160,12 +161,13 @@ static Map checkedModelPlan(const Map &local, const List &variants) {
     return plan;
 }
 
-static List draftPackages(const List &models, bool includeUnlinked) {
+static List draftPackages(const List &models, bool includeUnlinked, const QString &engine) {
     QMap<QString,QStringList> links;
     for (const auto &entry : models) {
         const auto model = entry.toMap();
-        const auto folder = model.value("draft").toString();
-        if (!folder.isEmpty()) links[folder] << idOf(model);
+        const auto refs=DraftFiles::bindings(model);
+        for (auto it=refs.begin();it!=refs.end();++it)
+            if (engine.isEmpty() || engine==it.key()) links[it.value().toString()] << idOf(model);
     }
     if (includeUnlinked && under(home(),"models/"+DraftFiles::prefix.chopped(1))) {
         const QDir dir(path("models/"+DraftFiles::prefix));
@@ -180,6 +182,7 @@ static List draftPackages(const List &models, bool includeUnlinked) {
     for (auto it=links.cbegin(); it!=links.cend(); ++it) {
         const auto folder = it.key();
         auto local = under(home(),"models/"+folder) ? DraftFiles::manifest(folder) : Map{};
+        if (!engine.isEmpty() && local.value("engine","splash")!=engine) continue;
         local["folder"] = folder;
         local["linkedModels"] = it.value();
         // Only the local manifest can identify the source of a shared package.
@@ -192,6 +195,8 @@ static List draftPackages(const List &models, bool includeUnlinked) {
 static int checkModels(QStringList args, bool offline, const QString &route) {
     const bool all = args.removeOne("--all");
     const bool draftsOnly = args.removeOne("--draft");
+    const auto engine=draftsOnly ? take(args,"--engine") : QString();
+    if (!engine.isEmpty() && DraftFiles::format(engine).isEmpty()) fail(2,"Unsupported draft engine");
     if (!all && !draftsOnly) fail(2,tr("Expected --all or --draft","请指定 --all 或 --draft"));
     if (all && !args.isEmpty()) fail(2,tr("Use --all without a model ID or alias","--all 不能与其他模型参数同时使用"));
     auto selection = models();
@@ -200,7 +205,7 @@ static int checkModels(QStringList args, bool offline, const QString &route) {
         if (!args.isEmpty()) fail(2,tr("Unexpected arguments","参数有误"));
         selection = {ModelNames().resolve(selection,selector)};
     }
-    const auto drafts = draftPackages(selection,all);
+    const auto drafts = draftPackages(selection,all,engine);
     if (!all && drafts.isEmpty()) fail(4,tr("No draft linked to this model","此模型未关联草稿组件"));
     const auto weights = draftsOnly ? List{} : selection;
     const auto entries = weights + drafts;
@@ -216,6 +221,8 @@ static int checkModels(QStringList args, bool offline, const QString &route) {
                 {"current",local.value("revision")},{"offline",offline},{"route",route}};
         if (draft) {
             row["linkedModels"] = local.value("linkedModels");
+            row["engine"]=local.value("engine","splash");
+            row["file"]=local.value("sourceFile","model.safetensors");
             row["folder"] = local.value("folder");
         } else row["quant"] = local.value("quant");
         if (!safeRepo(repo) || local.value("managedExternally").toBool())
@@ -245,7 +252,7 @@ static int checkModels(QStringList args, bool offline, const QString &route) {
             else try {
                 row["revision"] = remote.value("sha");
                 if (i>=weights.size()) {
-                    const auto change = DraftFiles::changes(local,DraftFiles::package(remote,repo,{}));
+                    const auto change = DraftFiles::changes(local,DraftFiles::corresponding(local,remote));
                     if (change.isEmpty()) fail(3,tr("Incomplete draft metadata","组件清单不完整"));
                     row.insert(change);
                 } else {
@@ -260,16 +267,19 @@ static int checkModels(QStringList args, bool offline, const QString &route) {
     }
     const int status = reportChecks(rows);
     if (!json && !all && rows.first().toMap().value("available").toBool()) {
-        const auto next = "modelisle update "+idOf(selection.first().toMap())+" --draft"+
+        const auto next = "modelisle update "+idOf(selection.first().toMap())+" --draft --engine "+rows.first().toMap().value("engine").toString()+
                           (route=="direct" ? " --direct" : "");
         send(stderr,(next+"\n").toUtf8());
     }
     return status;
 }
 
-static int updateDraft(const Map &model, const QString &route, bool offline, bool dry, bool yes, bool detached) {
+static int updateDraft(const Map &model, QString engine, const QString &route, bool offline, bool dry, bool yes, bool detached) {
     const auto id = idOf(model);
-    const auto folder = model.value("draft").toString();
+    const auto refs=DraftFiles::bindings(model);
+    if (engine.isEmpty() && refs.size()>1) fail(3,tr("Specify --engine","请指定 --engine"));
+    if (engine.isEmpty() && !refs.isEmpty()) engine=refs.firstKey();
+    const auto folder=DraftFiles::binding(model,engine);
     if (folder.isEmpty()) fail(4,tr("No linked draft","此模型未关联 DFlash2"));
     const auto local = DraftFiles::manifest(folder);
     const auto repo = local.value("repo").toString();
@@ -278,12 +288,17 @@ static int updateDraft(const Map &model, const QString &route, bool offline, boo
     if (!offline && !json) send(stderr,tr("Checking DFlash2…\n","正在检查 DFlash2…\n").toUtf8());
     const auto url = QUrl(Registry::modelEndpoint+"api/models/"+repo+"?blobs=true");
     const auto remote = metadata(url,offline,route,true).object().toVariantMap();
-    auto result = DraftFiles::updatePlan(model,remote);
+    Map choice;
+    if (engine!="splash") {
+        if (remote.value("id")!=repo || local.value("engine")!=engine) fail(3,"Unexpected draft repository");
+        choice={{"engine",engine},{"file",local.value("sourceFile")}};
+    }
+    auto result = DraftFiles::updatePlan(model,remote,choice);
     if (result.isEmpty()) fail(3,tr("Cannot verify draft metadata","无法核实 DFlash2 文件清单，已保留原关联"));
     const auto target = result.take("target").toMap();
     const auto base = result.take("base").toString();
     const auto revision = target.value("revision").toString();
-    result.insert(Map{{"id",id},{"kind","draft"},{"repo",repo},{"revision",revision},
+    result.insert(Map{{"id",id},{"kind","draft"},{"engine",engine},{"file",target.value("sourceFile","model.safetensors")},{"repo",repo},{"revision",revision},
                       {"route",route},{"offline",offline},{"dryRun",dry}});
     QStringList lines{id+" · DFlash2 · "+repo};
     if (offline) lines << tr("Using cached metadata","依据离线缓存检查");
@@ -304,7 +319,7 @@ static int updateDraft(const Map &model, const QString &route, bool offline, boo
     if (!yes) confirm(text);
     ensureDaemon();
     const auto job = request({{"action","updateDraft"},{"model",Map{{"id",id}}},{"id",id},
-                              {"metadata",DraftFiles::metadata(target)},{"base",base},{"proxy",route}});
+                              {"choice",choice},{"metadata",DraftFiles::metadata(target)},{"base",base},{"proxy",route}});
     if (detached) print(job,id+" · DFlash2");
     else watch(id,false,revision,true);
     return 0;
@@ -312,6 +327,7 @@ static int updateDraft(const Map &model, const QString &route, bool offline, boo
 
 static int updateModel(QStringList args, bool apply, bool offline, const QString &route) {
     const bool draft = apply && args.removeOne("--draft");
+    const auto engine=draft ? take(args,"--engine") : QString();
     const bool dry = apply && args.removeAll("--dry-run");
     const bool yes = apply && args.removeAll("--yes");
     const bool detached = apply && args.removeAll("-d");
@@ -319,7 +335,7 @@ static int updateModel(QStringList args, bool apply, bool offline, const QString
     if (!args.isEmpty()) fail(2,tr("Unexpected arguments","参数有误"));
     if (offline && apply && !dry) fail(5,tr("Offline mode forbids downloading","离线模式不能下载更新"));
     const auto local = ModelNames().resolve(models(),selector);
-    if (draft) return updateDraft(local,route,offline,dry,yes,detached);
+    if (draft) return updateDraft(local,engine,route,offline,dry,yes,detached);
     const auto repo = local.value("repo").toString();
     const auto id = idOf(local);
     if (!safeRepo(repo) || local.value("managedExternally").toBool())
@@ -398,6 +414,77 @@ Map tuiCatalog(const QString &query,bool versions,const QString &route,bool imag
     return {{"items",rows},{"index",best.value("ok").toBool()?best.value("index").toInt():-1}};
 }
 
+static int draftCommand(QStringList args,bool offline,const QString &route) {
+    if (args.isEmpty()) fail(2,"Expected draft search or draft link");
+    const auto action=args.takeFirst();
+    const bool link=action=="link";
+    if (!link && action!="search") fail(2,"Expected draft search or draft link");
+    auto engine=take(args,"--engine");
+    if (engine.isEmpty()) {
+        engine=settings().value("defaultEngine").toString();
+        if (!Registry::find(engine) || DraftFiles::format(engine).isEmpty())
+            engine=DraftFiles::engines().value(0).toMap().value("id").toString();
+    }
+    const auto query=take(args,link?"--repo":"--query");
+    const auto file=link?take(args,"--file"):QString();
+    const auto quant=link?take(args,"--quant"):QString();
+    const bool yes=link && args.removeOne("--yes"), dry=link && args.removeOne("--dry-run");
+    const bool detached=link && args.removeOne("-d");
+    const auto selector=takeSelector(args);
+    if (!args.isEmpty() || (link && !query.contains('/'))) fail(2,"Expected --repo AUTHOR/REPO");
+    const auto model=ModelNames().resolve(models(),selector);
+    const auto result=DraftSources::search(model,engine,query,route,offline);
+    if (result.contains("error")) fail(2,result.value("error").toString());
+    List rows;
+    for (const auto &v:result.value("items").toList()) {
+        auto row=v.toMap();
+        if ((!file.isEmpty() && file!=row.value("file")) ||
+            (!quant.isEmpty() && quant.compare(row.value("quant").toString(),Qt::CaseInsensitive))) continue;
+        if (!link) {
+            for (auto k:{"metadata","base","choice"}) row.remove(k);
+            row["size"]=QLocale::c().formattedDataSize(row.value("bytes").toLongLong());
+        }
+        rows<<row;
+    }
+    if (!link) {
+        if (result.value("partial").toBool() && !json)
+            send(stderr,tr("Partial results. Specify a repository to narrow the search.\n","结果不完整，可指定完整仓库名。\n").toUtf8());
+        if (rows.isEmpty() && !json && !result.value("otherFormats").toStringList().isEmpty())
+            send(stderr,(engine+tr(" requires "," 需要 ")+DraftFiles::format(engine)+
+                         tr(". Found: ","，找到的格式为 ")+result.value("otherFormats").toStringList().join(", ")+"\n").toUtf8());
+        if (json) {
+            auto output=result;
+            output["items"]=rows;
+            print(output,QString());
+        }
+        else table(rows,{"repo","engine","file","quant","size","status","compatibility"});
+        return 0;
+    }
+    if (rows.isEmpty()) fail(4,tr("No verifiable draft","未找到可校验的草稿文件"));
+    if (rows.size()!=1) fail(3,tr("Ambiguous draft. Specify --file.","多个候选，请用 --file 指定具体文件"));
+    auto row=rows.first().toMap();
+    const auto plan=DraftSources::review(model,row);
+    if (plan.isEmpty()) fail(3,"Draft changed");
+    const auto id=idOf(model);
+    Map req{{"action","updateDraft"},{"model",Map{{"id",id}}},{"id",id},{"metadata",row.take("metadata")},
+            {"choice",row.take("choice")},{"base",row.take("base")},{"proxy",route}};
+    row["id"]=id;
+    row["dryRun"]=dry;
+    row["route"]=route;
+    const auto text=id+" · "+engine+" · "+row["repo"].toString()+" / "+row["file"].toString()+"\n"+
+        tr("Previously linked: ","原关联：")+row["previous"].toString()+"\n"+
+        tr("Confirm compatibility. Keep old files.","请确认兼容性，原文件会保留。")+" "+
+        QLocale::c().formattedDataSize(row["downloadBytes"].toLongLong())+" · "+route;
+    if (dry || !plan.value("available").toBool()) {print(row,text);return 0;}
+    if (offline && !plan.value("reuse").toBool()) fail(5,"Offline mode forbids downloading");
+    if (!yes) confirm(text);
+    ensureDaemon();
+    const auto job=request(req);
+    if (detached) print(job,id+" · DFlash2");
+    else watch(id,false,row["revision"].toString(),true);
+    return 0;
+}
+
 static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     const auto cmd = args.takeFirst();
     if (cmd=="downloads" || cmd=="download") {
@@ -415,6 +502,7 @@ static int executeCatalog(QStringList args, Deployment *deploy = nullptr) {
     }
     const bool offline = args.removeAll("--offline")>0;
     const auto route = takeRoute(args,false);
+    if (cmd=="draft") return draftCommand(args,offline,route);
     if (cmd=="check" && (args.contains("--all") || args.contains("--draft")))
         return checkModels(args,offline,route);
     if (cmd=="check" || cmd=="update") return updateModel(args,cmd=="update",offline,route);

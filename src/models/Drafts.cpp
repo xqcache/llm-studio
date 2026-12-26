@@ -1,5 +1,6 @@
 #include "Library.h"
 #include "DraftFiles.h"
+#include "DraftSources.h"
 #include "Removal.h"
 #include "network/DownloadRoute.h"
 #include "engine/Registry.h"
@@ -12,7 +13,8 @@ QStringList references(const List &models, const QString &folder) {
     QStringList names;
     for (const auto &v : models) {
         const auto m = v.toMap();
-        if (!m.value("draft").toString().compare(folder, Qt::CaseInsensitive))
+        for (const auto &link : bindings(m))
+            if (!link.toString().compare(folder, Qt::CaseInsensitive))
             names << m.value("repo").toString() + " · " + m.value("quant").toString();
     }
     return names;
@@ -27,7 +29,7 @@ QString Library::suggestedDraft(QString name) const {
 
 bool Library::draftReady(const QString &folder) {
     if (!validFolder(folder)) return false;
-    for (const auto &name : parts) {
+    for (const auto &name : payload(manifest(folder))) {
         QFileInfo f(modelsRoot() + "/" + folder + "/" + name);
         if (!f.isFile() || f.size() <= 0) return false;
     }
@@ -44,10 +46,10 @@ List Library::drafts() const {
         if (!validFolder(folder)) continue;
         const auto info = manifest(folder);
         qint64 bytes = 0;
-        for (const auto &name : parts) bytes += QFileInfo(root + "/" + folder + "/" + name).size();
+        for (const auto &name : payload(info)) bytes += QFileInfo(root + "/" + folder + "/" + name).size();
         if (!bytes && info.isEmpty() && references(items, folder).isEmpty()) continue;
         result << Map{{"folder",folder},{"name",info.value("repo",dir)},{"repo",info.value("repo",suggestedDraft(dir))},
-                      {"revision",info.value("revision","")},{"ready",draftReady(folder)},{"bytes",bytes},
+                      {"engine",info.value("engine","splash")},{"revision",info.value("revision","")},{"ready",draftReady(folder)},{"bytes",bytes},
                       {"references",references(items,folder)}};
     }
     return result;
@@ -55,6 +57,33 @@ List Library::drafts() const {
 
 Map Library::draftPackage(const Map &meta, const QString &repo, QString folder) {
     return DraftFiles::package(meta,repo,folder);
+}
+
+List Library::draftEngines() const { return DraftFiles::engines(); }
+
+void Library::findDraftSources(QString id,QString engine,QString query,bool offline) {
+    const auto model=find(id);
+    const auto serial=++sourceGeneration;
+    const auto route=DownloadRoute::resolve({});
+    auto *watcher=new QFutureWatcher<Map>(this);
+    connect(watcher,&QFutureWatcher<Map>::finished,this,[this,watcher,serial,id,engine,model]{
+        watcher->deleteLater();
+        if (serial!=sourceGeneration) return;
+        emit sourcesFound(id,engine,find(id)==model ? watcher->result() : Map{{"error","Model changed"}});
+    });
+    watcher->setFuture(QtConcurrent::run(DraftSources::search,model,engine,query,route,offline));
+}
+
+void Library::useDraftSource(QString id,Map row,QString route) {
+    const auto model=find(id);
+    const auto plan=DraftSources::review(model,row);
+    const auto resolved=DownloadRoute::resolve(route);
+    if (waiting || submitting() || transfer.contains(id) || resolved.isEmpty() ||
+        !plan.value("available").toBool() || ModelRemoval::restricted(id)) {
+        emit message("组件清单或关联已变化，请重新检查");
+        return;
+    }
+    startDraft(plan.value("target").toMap(),model,resolved,plan);
 }
 
 void Library::searchDrafts(QString query) {
@@ -97,7 +126,7 @@ void Library::inspectDraft(QString repo) {
         }
         for (const auto &v : drafts()) {
             const auto item = v.toMap();
-            if (item.value("repo") == repo && item.value("revision") == preview.value("revision") &&
+            if (item.value("engine")=="splash" && item.value("repo") == repo && item.value("revision") == preview.value("revision") &&
                 item.value("ready").toBool()) preview["installed"] = true;
         }
         emit draftsChanged();
@@ -109,7 +138,7 @@ void Library::installDraft(QString route) {
     startDraft(preview,{},route);
 }
 
-bool Library::enqueueDraftUpdate(const QString &id, const Map &remote, const QString &base, const QVariant &proxy) {
+bool Library::enqueueDraftUpdate(const QString &id, const Map &remote, const QString &base, const QVariant &proxy, const Map &choice) {
     const auto model = find(id);
     const auto route = DownloadRoute::resolve(proxy);
     if (model.isEmpty() || route.isEmpty() || waiting || transfer.contains(id)) return false;
@@ -117,7 +146,7 @@ bool Library::enqueueDraftUpdate(const QString &id, const Map &remote, const QSt
         emit message("请先停止使用该模型的实例");
         return false;
     }
-    const auto plan = DraftFiles::updatePlan(model,remote);
+    const auto plan = DraftFiles::updatePlan(model,remote,choice);
     if (plan.value("base")!=base || !plan.value("available").toBool()) return false;
     startDraft(plan.value("target").toMap(),model,route,plan);
     return transfer.contains(id);
@@ -149,10 +178,11 @@ void Library::startDraft(Map package, Map model, QString route, Map plan) {
             {"componentOnly",true},{"draftPackage",package},{"downloadProxyOverride",route}};
     auto files = package.value("files").toList();
     if (!plan.isEmpty()) {
+        job["draftChoice"] = plan.value("choice");
         job["draftBase"] = plan.value("base");
         job["reuseDraft"] = reuse;
         const auto changes = plan.value("changedFiles").toStringList();
-        const auto source = reuse ? folder : model.value("draft").toString();
+        const auto source = reuse ? folder : binding(model,package.value("engine","splash").toString());
         for (auto &entry : files) {
             auto file = entry.toMap();
             const auto name = file.value("path").toString().section('/',-1);
@@ -163,13 +193,17 @@ void Library::startDraft(Map package, Map model, QString route, Map plan) {
     enqueue(job,files);
 }
 
-void Library::bindDraft(QString id, QString folder) {
+QString Library::draftFolder(Map model,QString engine) const { return binding(model,engine); }
+void Library::unlinkDraft(QString id,QString engine) { bindDraft(id,{},engine); }
+
+void Library::bindDraft(QString id, QString folder,QString engine) {
+    if (format(engine).isEmpty() || ModelRemoval::restricted(id)) return;
     QLockFile writer(path("run/studio.lock"));
     if (!acquireWriter(writer)) return;
     Guard guard;
     auto next = items;
     if (!guard.locked || waiting || transfer.busy() || read("config/models.json").value("models").toList() != items ||
-        (!folder.isEmpty() && !draftReady(folder))) {
+        (!folder.isEmpty() && (!draftReady(folder) || manifest(folder).value("engine","splash")!="splash"))) {
         emit message("组件不可用或有任务正在进行");
         return;
     }
@@ -184,8 +218,7 @@ void Library::bindDraft(QString id, QString folder) {
     for (auto &v : next) {
         auto m = v.toMap();
         if (id.isEmpty() || idOf(m) != id) continue;
-        if (folder.isEmpty()) m.remove("draft");
-        else m["draft"] = folder;
+        bindTo(m,engine,folder);
         v = m;
         if (!write("config/models.json",{{"models",next}})) break;
         items = next;
@@ -208,7 +241,7 @@ void Library::removeDraft(QString folder) {
     QDir directory(modelsRoot() + "/" + folder);
     const auto entries = directory.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
     for (const auto &name : entries)
-        if ((!parts.contains(name) && name != "studio-draft.json") || !QFileInfo(directory.filePath(name)).isFile()) {
+        if ((!payload(manifest(folder)).contains(name) && name != "studio-draft.json") || !QFileInfo(directory.filePath(name)).isFile()) {
             emit message("组件目录有其他文件，已取消删除");
             return;
         }
@@ -235,7 +268,7 @@ void Library::verifyDraft(QString folder) {
         package = preview;
     }
     checkFiles(folder,package,[this](bool ok) {
-        emit message(ok ? "DFlash2 两个文件校验通过" : "组件与校验清单不一致，请检查版本或重新下载");
+        emit message(ok ? "DFlash2 文件校验通过" : "组件与校验清单不一致，请检查版本或重新下载");
     });
 }
 
@@ -250,7 +283,7 @@ void Library::checkFiles(QString folder, Map package, std::function<void(bool)> 
         done(ok);
     });
     watcher->setFuture(QtConcurrent::run([dir,package] {
-        auto missing = parts;
+        auto missing = payload(package);
         for (const auto &v : package.value("files").toList()) {
             const auto f = v.toMap();
             const auto name = f.value("path").toString().section('/',-1);
@@ -345,7 +378,7 @@ Map Library::draftMatches() const {
         const auto folder = model.value("draft").toString();
         for (const auto &d : local) {
             const auto installed = d.toMap();
-            if (!installed.value("ready").toBool() || installed.value("repo") != match.value("repo")) continue;
+            if (installed.value("engine")!="splash" || !installed.value("ready").toBool() || installed.value("repo") != match.value("repo")) continue;
             if (installed.value("revision") == match.value("revision")) {
                 match["local"] = installed.value("folder");
                 if (installed.value("folder") == folder) match["current"] = true;
@@ -383,7 +416,7 @@ void Library::resolveDraft(Map model, Map package, QString route) {
     QString candidate;
     for (const auto &v : drafts()) {
         const auto item = v.toMap();
-        if (!item.value("ready").toBool() || item.value("repo") != repo) continue;
+        if (item.value("engine")!="splash" || !item.value("ready").toBool() || item.value("repo") != repo) continue;
         if (item.value("revision") == package.value("revision")) {
             candidate = item.value("folder").toString();
             break;

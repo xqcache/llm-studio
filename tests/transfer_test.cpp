@@ -401,6 +401,48 @@ class DownloadTest : public QObject {
         card["siblings"] = List{Map{{"rfilename","model.gguf"}}};
         QVERIFY(Library::matchDraft(model,{card}).isEmpty());
     }
+    void draftBindingByEngine() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LLM_STUDIO_HOME",dir.path().toUtf8());
+        for (QString d:{"config/profiles","run/studio-windows","models","cache/downloads"})
+            QVERIFY(QDir().mkpath(path(d)));
+        const QString legacy="_shared/DFlash2/old";
+        const Map one{{"id","one"},{"repo","org/Base-8B"},{"draft",legacy}};
+        const Map two{{"id","two"},{"repo","org/Base-8B"},{"draft",legacy}};
+        QVERIFY(write("config/settings.json",{{"models",path("models")}}));
+        QVERIFY(write("config/models.json",{{"models",List{one,two}}}));
+        Library lib;
+        const QString file="draft-Q8_0.gguf";
+        const Map meta{{"id","vendor/Base-8B-DFlash2"},{"sha",QString(40,'a')},
+                       {"siblings",List{Map{{"rfilename",file},{"size",4},{"lfs",Map{{"sha256",digest("stub")}}}}}}};
+        const Map choice{{"engine","llama"},{"file",file}};
+        const auto plan=DraftFiles::updatePlan(one,meta,choice);
+        const auto pkg=plan["target"].toMap();
+        const auto folder=pkg["folder"].toString();
+        QVERIFY(!folder.isEmpty());
+        const auto url=pkg.value("files").toList().first().toMap()["url"].toString();
+        QFile part(path("cache/downloads/"+digest(url)+".part"));
+        QVERIFY(part.open(QIODevice::WriteOnly));
+        QCOMPARE(part.write("stub"),4);
+        part.close();
+        QVERIFY(!lib.enqueueDraftUpdate("two",meta,plan["base"].toString(),"direct",choice));
+        QVERIFY(lib.enqueueDraftUpdate("one",meta,plan["base"].toString(),"direct",choice));
+        QTRY_VERIFY(!lib.transfer.busy());
+        QCOMPARE(lib.find("one")["draft"],legacy);
+        QCOMPARE(DraftFiles::binding(lib.find("one"),"llama"),folder);
+        QCOMPARE(lib.find("two"),two);
+        QVERIFY(!DraftFiles::ggufPath(lib.find("one")).isEmpty());
+        const auto reuse=DraftFiles::updatePlan(two,meta,choice);
+        QVERIFY(reuse["reuse"].toBool());
+        QVERIFY(lib.enqueueDraftUpdate("two",meta,reuse["base"].toString(),"direct",choice));
+        QTRY_VERIFY(!lib.transfer.busy());
+        QCOMPARE(DraftFiles::binding(lib.find("two"),"llama"),folder);
+        lib.unlinkDraft("one","llama");
+        QCOMPARE(lib.find("one")["draft"],legacy);
+        QVERIFY(DraftFiles::binding(lib.find("one"),"llama").isEmpty());
+        QVERIFY(!DraftFiles::ggufPath(lib.find("two")).isEmpty());
+    }
     void draftComponents() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

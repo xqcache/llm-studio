@@ -78,7 +78,7 @@ Map Downloads::command(const Map &req) {
         bool queued;
         if (selection) queued = library->enqueueRecord(record);
         else if (draft)
-            queued = library->enqueueDraftUpdate(id,req.value("metadata").toMap(),base,proxy);
+            queued = library->enqueueDraftUpdate(id,req.value("metadata").toMap(),base,proxy,req.value("choice").toMap());
         else if (update) queued = library->enqueueUpdate(model,base,proxy);
         else queued = library->enqueueVerified(model,proxy);
         if (!queued) {
@@ -87,8 +87,10 @@ Map Downloads::command(const Map &req) {
         }
         failed.remove(id);
         draftRevisions.remove(id);
-        if (draft) {
-            const auto revision = req.value("metadata").toMap().value("sha").toString();
+        if (draft || record.contains("draftUpdate")) {
+            const auto choice=selection?record.value("draftChoice"):req.value("choice");
+            draftEngines[id]=choice.toMap().value("engine","splash").toString();
+            const auto revision = (selection?record.value("draftUpdate"):req.value("metadata")).toMap().value("sha").toString();
             draftRevisions.insert(id,revision);
             return {{"id",id},{"kind","draft"},{"revision",revision}};
         }
@@ -104,7 +106,10 @@ Map Downloads::command(const Map &req) {
             if (active()>=3) return Ipc::error(3,"Three active transfers");
             failed.remove(id);
             const auto state = task->status();
-            if (state.value("kind")=="draft") draftRevisions.insert(id,state.value("revision").toString());
+            if (state.value("kind")=="draft") {
+                draftRevisions.insert(id,state.value("revision").toString());
+                draftEngines[id]=state.value("engine","splash").toString();
+            }
             else draftRevisions.remove(id);
             task->resume();
         } else if (action=="cancel") {
@@ -119,7 +124,7 @@ Map Downloads::command(const Map &req) {
     if (action=="status" && failed.contains(id)) return failed.value(id);
     if (action=="status" && !library->find(id).isEmpty()) {
         if (draftRevisions.contains(id))
-            return {{"id",id},{"phase","completed"},{"kind","draft"},{"revision",draftRevisions.value(id)}};
+            return {{"id",id},{"phase","completed"},{"kind","draft"},{"engine",draftEngines.value(id)},{"revision",draftRevisions.value(id)}};
         return {{"id",id},{"phase","completed"}};
     }
     return Ipc::error(4,"Download not found");

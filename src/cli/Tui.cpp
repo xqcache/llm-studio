@@ -1,5 +1,6 @@
 #include "Client.h"
 #include "ModelNames.h"
+#include "models/DraftSources.h"
 #include "Terminal.h"
 #include "daemon/Start.h"
 #include "daemon/LaunchMemory.h"
@@ -177,6 +178,14 @@ Map act(const Map &request) {
     try {
         auto op=request.value("op").toString();
         auto route=str(request,"proxy");
+        if (op=="draftSearch") {
+            for (const auto &entry:models()) {
+                const auto m=entry.toMap();
+                if (idOf(m)==idOf(request))
+                    return DraftSources::search(m,str(request,"engine"),request.value("query").toString(),route);
+            }
+            return {{"error","Unknown model"}};
+        }
         if (op=="search" || op=="versions") {
             bool image=request.value("images").toBool();
             auto result=tuiCatalog(str(request,"query"),op=="versions",route,image);
@@ -385,8 +394,8 @@ struct Dashboard {
         switch (page) {
         case Models:
             if (!selected().isEmpty() && !activeJobs(idOf(selected())).isEmpty())
-                return tr("X Stop   Enter View instance","X 停止   Enter 查看实例");
-            return tr("S Start   E Engine","S 启动   E 切换引擎")+"  "+(engine.isEmpty()?tr("No engine","未安装"):engine);
+                return tr("X Stop   Enter View instance   D DFlash2","X 停止   Enter 查看实例   D DFlash2");
+            return tr("S Start   D DFlash2   E Engine","S 启动   D DFlash2   E 切换引擎")+"  "+(engine.isEmpty()?tr("No engine","未安装"):engine);
         case Instances: return tr("C Chat   L Logs   X Stop   T Range","C 对话   L 日志   X 停止   T 时间范围");
         case Downloads: return tr("P Pause / resume   X Cancel","P 暂停或继续   X 取消下载");
         case Images: return tr("P Move up next   X Cancel","P 提至下一张   X 取消生成");
@@ -877,6 +886,64 @@ struct Dashboard {
         }
         return value.mid(end);
     }
+    QString draftModel, draftEngine, draftQuery;
+    List draftRows;
+    int draftIndex=0;
+    void loadDrafts() {
+        draftIndex=0;
+        draftRows.clear();
+        notice.clear();
+        submit({{"op","draftSearch"},{"id",draftModel},{"engine",draftEngine},{"query",draftQuery},{"proxy",route()}});
+    }
+    void draftView(Canvas &c,int w,int h) const {
+        c.box(0,0,w,h-3,"DFlash2 · "+draftModel,draftEngine+"   "+DraftFiles::format(draftEngine));
+        c.put(2,1,w-4,"/ "+(searching?tail(input,w-8)+"_":draftQuery.isEmpty()?
+              tr("Search author, repository or URL","搜索作者、仓库或网址"):draftQuery),searching?Mint:Blue);
+        c.rule(2,2,w-4);
+        int count=(h-7)/2, first=qMax(0,draftIndex-count+1);
+        if (draftRows.isEmpty() && !busy) c.put(2,4,w-4,tr("No matching draft","未找到匹配的草稿模型"),Dim);
+        for (int j=first;j<first+count && j<draftRows.size();++j) {
+            const auto r=draftRows.at(j).toMap();
+            int y=3+(j-first)*2;
+            auto state=str(r,"status");
+            const auto label=state=="linked"?tr("Linked","已关联"):state=="installed"?tr("Local","已下载"):
+                             state=="update"?tr("Update","可更新"):tr("Download","可下载");
+            if (j==draftIndex) c.fill(1,y,w-2,Tab);
+            c.put(2,y,w-14,(j==draftIndex?"> ":"  ")+str(r,"repo"),j==draftIndex?Mint:Text);
+            c.right(w-12,y,10,label,state=="linked"?Mint:Blue);
+            const auto warning=r.value("compatibility")=="unknown"?tr("Unverified ","兼容性未知 "):QString();
+            const auto info=warning+str(r,"quant","")+"  "+bytes(r,"bytes")+"  ";
+            c.put(4,y+1,w-6,info+tail(str(r,"file"),qMax(5,w-8-width(info))),Dim);
+        }
+        c.put(1,h-3,w-2,busy?tr("Searching…","正在查询…"):notice,Amber);
+        c.put(1,h-2,w-2,tr("/ Search   E Engine   R Refresh   ↑↓ Choose","/ 搜索   E 切换工具   R 刷新   ↑↓ 选择"),Mint);
+        c.put(1,h-1,w-2,searching?tr("Enter Search   Esc Cancel","Enter 搜索   Esc 取消"):
+              tr("Enter Review or check   Esc Back","Enter 核对关联或检查更新   Esc 返回"),Blue);
+    }
+    void draftKey(int key) {
+        const int last=qMax(0,int(draftRows.size())-1);
+        if (key==27) {draftModel.clear();draftRows.clear();notice.clear();}
+        else if (key=='/') {searching=true;input=draftQuery;}
+        else if (key==Terminal::Up || key=='k') draftIndex=qMax(0,draftIndex-1);
+        else if (key==Terminal::Down || key=='j') draftIndex=qMin(last,draftIndex+1);
+        else if (key=='r' || key=='R') loadDrafts();
+        else if (key=='e' || key=='E') {
+            const auto tools=DraftFiles::engines();
+            for (int i=0;i<tools.size();++i) if (idOf(tools[i].toMap())==draftEngine) {
+                draftEngine=idOf(tools[(i+1)%tools.size()].toMap());
+                loadDrafts();
+                break;
+            }
+        } else if (isEnter(key) && !draftRows.isEmpty()) {
+            const auto row=draftRows.at(draftIndex).toMap();
+            if (row.value("status")=="linked") {draftQuery=str(row,"repo");loadDrafts();return;}
+            question=draftModel+" · "+draftEngine+" · "+route()+" / "+bytes(row,"downloadBytes")+
+                "   "+str(row,"previous")+" → "+str(row,"repo")+" / "+str(row,"file")+
+                tr("  Confirm compatibility. Keep old files.","  请确认兼容性，原文件会保留。");
+            pending={{"op","download"},{"action","updateDraft"},{"model",Map{{"id",draftModel}}},
+                     {"metadata",row.value("metadata")},{"choice",row.value("choice")},{"base",row.value("base")},{"proxy",route()}};
+        }
+    }
     void dialog(Canvas &c,int w,int h) const {
         int n=qMin(w-2,78);
         auto lines=wrap(question,n-4);
@@ -910,6 +977,11 @@ struct Dashboard {
         int w=qBound(1,size.width()-1,240),h=qBound(1,size.height(),100);
         if (w<47 || h<12) return {tr("Resize to 48x12 · Q quit","请放大到 48×12 · Q 退出").left(w)};
         Canvas c(w,h,simple(),light());
+        if (!draftModel.isEmpty()) {
+            draftView(c,w,h);
+            if (!pending.isEmpty()) dialog(c,w,h);
+            return c.lines();
+        }
         if (help) { guide(c,w,h);return c.lines(); }
         const bool homePage=page==Overview;
         const bool spacious=homePage && h>=35;
@@ -1106,6 +1178,9 @@ struct Dashboard {
         } else if (isEnter(key)) {
             if (!searching) {sendMessage();return;}
             searching=false;
+            if (!draftModel.isEmpty()) {
+                draftQuery=input.trimmed();input.clear();loadDrafts();return;
+            }
             term=input.trimmed();
             input.clear();
             variants.clear();
@@ -1209,6 +1284,15 @@ struct Dashboard {
         }
         if (page==Instances && (key=='c' || enter)) {openChat(m);return;}
         if (page==Images && m.value("state")!="queued" && m.value("state")!="running") return;
+        if (page==Models && key=='d' && !id.isEmpty() && !DraftFiles::engines().isEmpty()) {
+            draftModel=id;
+            draftEngine=engine.isEmpty()?Data::settings().value("defaultEngine").toString():engine;
+            if (!Registry::find(draftEngine) || DraftFiles::format(draftEngine).isEmpty())
+                draftEngine=idOf(DraftFiles::engines().first().toMap());
+            draftQuery.clear();
+            loadDrafts();
+            return;
+        }
         if (page==Models && (key=='s' || enter || key=='x' || key=='e')) {
             const auto jobs=activeJobs(id);
             if (!jobs.isEmpty()) {
@@ -1262,6 +1346,18 @@ struct Dashboard {
                 question=LaunchMemory::risk(chinese);
                 page=Models;
             } else if (result.contains("code") || !result.value("error").toString().isEmpty()) notice=LaunchMemory::describe(result,chinese);
+            else if (submitted.value("op")=="draftSearch") {
+                draftRows=result.value("items").toList();
+                const auto formats=result.value("otherFormats").toStringList();
+                notice=draftRows.isEmpty() && !formats.isEmpty()?
+                       tr("Found ","找到 ")+formats.join(", ")+tr(", need ","，所选工具需要 ")+DraftFiles::format(draftEngine):
+                       result.value("partial").toBool()?tr("Partial results","部分来源未能核实"):
+                       tr("Candidates only. Check compatibility.","候选来源，请核对兼容性");
+            } else if (submitted.value("action")=="updateDraft") {
+                draftModel.clear();
+                page=Downloads;
+                notice=tr("Draft submitted","已提交草稿模型任务");
+            }
             else if (submitted.value("op")=="image" && submitted.value("action")=="plan") {
                 question=str(selected(),"repo")+" · "+bytes(result,"bytes")+" · "+routeName(data.modelSystem);
                 pending={{"op","image"},{"action","pull"},{"id",idOf(result)},{"catalog",true},{"model",result},{"proxy",submitted.value("proxy")}};
@@ -1320,6 +1416,11 @@ struct Dashboard {
             dirty=true;
             if (key==Terminal::Quit || key==3 || key==4) break;
             if (busy) {
+                if (key==27 && submitted.value("op")=="draftSearch") {
+                    busy=false;
+                    draftKey(key);
+                    continue;
+                }
                 if (key=='q' || key=='Q') break;
                 continue;
             }
@@ -1349,6 +1450,7 @@ struct Dashboard {
                 memory.clear();
                 continue;
             }
+            if (!draftModel.isEmpty()) {draftKey(key);continue;}
             notice.clear();
             if (!logId.isEmpty()) {
                 if (key=='f' || key=='F') {filter=(filter+1)%filters().size();scroll=0;}

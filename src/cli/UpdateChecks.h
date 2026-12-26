@@ -30,7 +30,7 @@ inline int reportChecks(const List &results, bool engines = false) {
                 for (const auto key : {"current","revision"})
                     row[key] = row.value(key).toString().left(10);
                 if (row.value("kind")=="draft") {
-                    row["kind"] = "DFlash2";
+                    row["kind"] = "DFlash2/"+row.value("engine").toString();
                     const auto models = row.value("linkedModels").toStringList();
                     if (!models.isEmpty()) row["id"] = models.join(", ");
                     else if (!row.value("repo").toString().isEmpty()) row["id"] = row.value("repo");

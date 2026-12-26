@@ -127,6 +127,7 @@ static Map downloadRecord(const Map &model) {
     if (model.value("componentOnly").toBool()) {
         if (model.contains("draftBase")) {
             record["draftBase"] = model.value("draftBase");
+            record["draftChoice"] = model.value("draftChoice");
             record["draftUpdate"] = record.take("package");
         } else {
             record["componentOnly"] = true;
@@ -164,7 +165,7 @@ bool Library::enqueueRecord(const Map &record) {
     if (delegated || key.isEmpty() || route.isEmpty() || transfer.contains(key) ||
         (!restoring && record.value("base") != fingerprint(installed))) return false;
     if (record.contains("draftUpdate"))
-        return enqueueDraftUpdate(key,record.value("draftUpdate").toMap(),record.value("draftBase").toString(),route);
+        return enqueueDraftUpdate(key,record.value("draftUpdate").toMap(),record.value("draftBase").toString(),route,record.value("draftChoice").toMap());
     const auto metadata = record.value("package").toMap();
     if (record.value("componentOnly").toBool()) {
         const auto pkg = draftPackage(metadata,metadata.value("id").toString());
@@ -429,6 +430,7 @@ void Library::check(QString id) {
             discovery.versions.observe(local.value("repo").toString(), d.object().value("sha").toString());
         const auto plan = modelUpdate(local,parse(d.object().toVariantMap()));
         updates.remove(id);
+        if (!plan.isEmpty()) emit modelChecked(id);
         if (plan.isEmpty())
             emit message("上游文件布局有变化或无法匹配，请重新选择版本");
         else if (!plan.value("names").toStringList().isEmpty()) {
@@ -634,7 +636,7 @@ void Library::prepare(Map m, bool visionOnly) {
         return;
     }
 #ifdef Q_OS_WIN
-    m.remove("draft");
+    if (!find(idOf(m)).contains("draft")) m.remove("draft");
     enqueue(m, files);
 #else
     if (m.value("draft").toString().isEmpty())
@@ -658,7 +660,7 @@ void Library::fetchDraft(Map m, List files) {
         const auto package = draftPackage(d.object().toVariantMap(), repo, folder);
         for (const auto &v : drafts()) {
             const auto local = v.toMap();
-            if (!package.isEmpty() && local.value("ready").toBool() && local.value("repo") == repo &&
+            if (local.value("engine")=="splash" && !package.isEmpty() && local.value("ready").toBool() && local.value("repo") == repo &&
                 local.value("revision") == package.value("revision")) {
                 m["draft"] = local.value("folder");
                 enqueue(m, files);
@@ -729,7 +731,7 @@ void Library::commit(Transfer &task, Map m, List staged, int retries) {
     const auto target = m.take("bindTarget").toMap();
     const bool reuse = standalone && m.value("reuseDraft").toBool();
     if (standalone && m.contains("draftBase")) {
-        const auto plan = DraftFiles::updatePlan(target,DraftFiles::metadata(package));
+        const auto plan = DraftFiles::updatePlan(target,DraftFiles::metadata(package),m.value("draftChoice").toMap());
         if (plan.value("base")!=m.value("draftBase")) {
             task.complete(false,"组件清单或关联已变化，请重新检查");
             return;
@@ -817,7 +819,7 @@ void Library::commit(Transfer &task, Map m, List staged, int retries) {
             auto linked = items;
             const auto index = linked.indexOf(target);
             auto model = target;
-            model["draft"] = package.value("folder");
+            DraftFiles::bindTo(model,package.value("engine","splash").toString(),package.value("folder").toString());
             if (index >= 0) linked[index] = model;
             if (index < 0 || !write("config/models.json",{{"models",linked}})) {
                 if (!manifest.isEmpty()) QFile::remove(manifest);

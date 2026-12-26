@@ -41,6 +41,8 @@ Open **Preferences → Language** or press **8** in the TUI, select **Language**
 
 0.3.0 起，便携版包含命令行客户端 `modelisle` 和后台服务 `modelisled`。
 
+在「本地模型」选中语言模型，打开「更新与组件」，可以检查当前模型的权重、视觉投影，并按推理工具搜索和关联不同来源的 DFlash2。TUI 模型页按 `D`，命令行使用 [`modelisle draft search`](docs/cli/commands.md#批量检查与-dflash2)。
+
 同一工作目录下，桌面和命令行共享语言模型服务与下载队列。用「运行总览」右上角的「启动服务」启动本地 llama.cpp 或 macOS 上的 Splash 后，可用 `modelisle ps` 查看实例、端口和用量。也可以从命令行启动，在桌面继续对话、查看日志或停止指定实例。关闭窗口后，常驻实例和后台下载会继续运行。需要登录时自动启动后台程序，可在「偏好设置」中开启，默认关闭。
 
 用 `modelisle image list` 查看本地生图配置，运行 `modelisle image generate "雨后的山间小路" -d` 提交任务。桌面与终端共用生成队列和图片库。已有视觉实例时，用 `modelisle ocr page.png --output page.md` 识别文档，结果不会写入聊天历史。[更多示例](docs/cli/commands.md#图片生成与文档识别)

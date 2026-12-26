@@ -10,7 +10,7 @@ class Downloads {
     QDateTime savedAt;
     Data::List statuses() const;
     QHash<QString,Data::Map> failed;
-    QHash<QString,QString> draftRevisions;
+    QHash<QString,QString> draftRevisions, draftEngines;
     int active() const;
   public:
     bool busy() const { return active() != 0; }

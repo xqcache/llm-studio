@@ -13,6 +13,7 @@ struct Entry {
 // One entry supplies both the command index and the first line of its manual.
 const Entry commands[] = {
     {"", "", "Models", "模型管理"},
+    {"draft", "COMMAND", "Find and link DFlash2 sources", "搜索和关联 DFlash2 来源"},
     {"search", "TEXT", "Search model repositories", "搜索模型仓库"},
     {"versions", "REPO", "List quantizations and edition IDs", "列出量化版本和版本 ID"},
     {"match", "REPO", "Recommend a version for this device", "匹配适合本机的版本"},
@@ -49,6 +50,8 @@ const Entry commands[] = {
 };
 
 const Entry actions[] = {
+    {"draft search","MODEL","Find candidate draft files","查找草稿模型来源"},
+    {"draft link","MODEL --repo AUTHOR/REPO","Verify and link a draft","校验并关联草稿模型"},
     {"studiofile export", "MODEL DIR", "Write a new offline bundle", "将本地模型导出到新目录"},
     {"studiofile verify", "DIR", "Verify files against Studiofile", "按 Studiofile 校验文件"},
     {"studiofile import", "DIR", "Verify and install a local bundle", "校验并导入本地离线包"},
@@ -147,8 +150,18 @@ QString render(const QString &topic) {
     const bool engine = topic=="engine install" || topic=="engine update";
     const bool update = topic=="update";
     const bool modelVersion = topic=="check" || update;
-    const bool metadata = versions || topic=="search" || modelVersion;
-    if (run || topic=="serve" || topic=="inspect" || topic=="stop" || topic=="rm" || modelVersion)
+    const bool draft = topic.startsWith("draft ");
+    if (draft || modelVersion) option("    --engine ID","Draft engine (with --draft for check/update)","选择草稿模型推理工具，检查和更新时配合 --draft");
+    if (topic=="draft search") option("    --query TEXT","Author, keyword, repository or URL","作者、关键词、仓库或网址");
+    if (topic=="draft link") {
+        option("    --file PATH","Exact repository file","指定仓库内文件路径");
+        option("    --quant Q","Filter by quantization","按量化筛选");
+        option("    --dry-run","Review without downloading","预览关联方案，不下载");
+        option("    --yes","Confirm the binding change","确认更换关联");
+        option("-d","Queue in background","加入后台队列");
+    }
+    const bool metadata = draft || versions || topic=="search" || modelVersion;
+    if (run || topic=="serve" || topic=="inspect" || topic=="stop" || topic=="rm" || modelVersion || draft)
         option("    --alias NAME","Select a local model by alias instead of ID","使用本地模型别名代替 ID");
     if (topic=="studiofile export") {
         option("    --alias NAME","Select a local alias","按本地别名选择");
@@ -244,6 +257,10 @@ QString render(const QString &topic) {
     if (topic.isEmpty()) {
         lines << "" << tr("Try 'modelisle COMMAND --help' for details, e.g. 'modelisle run --help'.",
                           "运行 modelisle 命令 --help 查看详细用法，例如 modelisle run --help。");
+    } else if (draft) {
+        lines << "" << tr("Examples","示例")
+              << "  modelisle draft search ID --engine llama --query AUTHOR"
+              << "  modelisle draft link ID --engine llama --repo AUTHOR/REPO --file draft-Q8_0.gguf --dry-run";
     } else if (modelVersion) {
         lines << "" << tr("Match installed files only. Keep the current edition and quantization.",
                           "仅匹配已安装的文件，保留原版本类型和量化。")

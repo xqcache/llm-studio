@@ -8,89 +8,52 @@ Popup {
     objectName: "modelFiles"
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(660, win.width - 40)
+    width: Math.min(image ? 660 : 778, win.width - 40)
     padding: 22
     modal: true
     background: Card {}
     readonly property bool image: win.imageMode
-    property bool advanced: false
+    property bool fixedModel: false
     property string selection: ""
     readonly property var models: !visible ? [] : image ?
         win.imageInventory.filter(m => !m.part).map(m => Object.assign({}, win.pictures.describe(m.model), m)) :
         library.models.filter(m => !m.managedExternally)
-    readonly property var target: models.find(m => m.id === selection || m.model === selection) || models[0] || ({})
+    readonly property var target: models.find(m => m.id === selection || m.model === selection) || (!fixedModel && models[0]) || ({})
     readonly property var profile: image && target.model && !target.kind ? win.pictures.automaticProfile(target.model) : target
     readonly property var tool: image ? win.pictures.engines.find(e => e.id === profile.engine) : null
     readonly property var kind: tool?.kinds.find(k => k.id === profile.kind) || ({})
-    readonly property var preview: library.draftPreview
+    readonly property var weights: (target.files || []).filter(f => f.role === "weight")
+    readonly property var vision: (target.files || []).find(f => f.role === "vision")
+    property bool checked: false
+    onSelectionChanged: checked = false
+    Connections {
+        target: library
+        function onModelChecked(id) { if (panel.target.id === id) panel.checked = true }
+    }
     readonly property var update: image ? null : library.updates[target.id]
     readonly property bool available: win.canModify && !library.busy && !transfer.tasks.length
     function show(key) {
         selection = key || ""
-        advanced = false
+        checked = false
+        fixedModel = !image && win.page === 3 && !!key
         if (image) win.pictures.scan()
-        else if (!win.windows && library.models.length && Qt.platform.pluginName !== "offscreen")
-            library.refreshCatalog()
         open()
     }
-    Connections {
-        target: library
-        function onDraftResults(repos) {
-            if (!panel.visible || !panel.advanced) return
-            results.model = repos;
-            results.positionViewAtBeginning();
-            chooser.open();
-        }
-    }
-    Popup {
-        id: chooser
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        width: 540
-        height: 425
-        padding: 18
-        background: Card {}
-        contentItem: ColumnLayout {
-            RowLayout {
-                PanelTitle { text: qsTr("选择 DFlash2 仓库"); Layout.fillWidth: true }
-                Btn { kind: "icon"; glyph: "close"; onClicked: chooser.close() }
-            }
-            ListView {
-                id: results
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                ScrollBar.vertical: ScrollBar {}
-                delegate: ItemDelegate {
-                    required property string modelData
-                    width: results.width - 10
-                    height: 42
-                    contentItem: LabelText { text: modelData }
-                    onClicked: {
-                        repo.text = modelData;
-                        chooser.close();
-                        library.inspectDraft(repo.text);
-                    }
-                }
-            }
-        }
-    }
     contentItem: ColumnLayout {
-        spacing: 14
+        spacing: panel.image ? 14 : 10
         RowLayout {
             PanelTitle { text: qsTr("更新与组件"); Layout.fillWidth: true }
             Btn { kind: "icon"; glyph: "close"; onClicked: panel.close() }
         }
         ChoiceBox {
             Layout.fillWidth: true
-            visible: panel.models.length > 0
+            visible: panel.models.length > 0 && !panel.fixedModel
             model: panel.models.map(m => panel.image ? m.name || m.model : m.repo + " · " + m.quant)
             currentIndex: panel.models.indexOf(panel.target)
             onActivated: i => panel.selection = panel.models[i].id || panel.models[i].model
         }
         LabelText {
-            visible: !panel.models.length
+            visible: !panel.target.id && !panel.target.model
             text: qsTr("暂无可更新的本地模型。请先在发现模型中选择版本。")
         }
         RowLayout {
@@ -139,13 +102,23 @@ Popup {
         }
         RowLayout {
             visible: !panel.image && !!panel.target.id
+            ColumnLayout {
+                Layout.fillWidth: true
+                RowLayout {
+                    PanelTitle { text: panel.target.family || panel.target.repo || ""; Layout.fillWidth: true }
+                    Pill { text: panel.target.quant || "" }
+                }
+                LabelText { Layout.fillWidth: true; text: panel.target.repo || ""; color: win.colors.muted }
+            }
             Btn {
+                kind: "soft"
                 text: qsTr("检查更新")
                 enabled: panel.available
-                onClicked: library.check(panel.target.id)
+                onClicked: { panel.checked = false; library.check(panel.target.id) }
             }
             LabelText {
                 Layout.fillWidth: true
+                visible: !!panel.update
                 text: panel.update ? panel.update.names.length + qsTr(" 个文件有变化 · ") + win.pretty(panel.update.size) : win.ui(library.notice)
                 elide: Text.ElideRight
             }
@@ -159,48 +132,41 @@ Popup {
                 }
             }
         }
-        ColumnLayout {
-            visible: !panel.image && !win.windows
-            Layout.fillWidth: true
-            spacing: 10
-            Rule {}
-            DraftAction { modelEntry: panel.image ? ({}) : panel.target }
-            RowLayout {
-                visible: !panel.image && panel.advanced
-                Field {
-                    id: repo
-                    objectName: "draftRepo"
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("输入模型关键词或作者/仓库，留空浏览 DFlash2")
-                    onAccepted: if (panel.available) library.searchDrafts(text)
-                }
-                Btn {
-                    text: library.busy ? qsTr("处理中…") : repo.text.includes("/") ? qsTr("查询版本") : qsTr("搜索")
-                    kind: "major"
-                    enabled: panel.available
-                    onClicked: library.searchDrafts(repo.text)
-                }
-            }
-            RowLayout {
-                visible: !panel.image && panel.advanced && !!panel.preview.repo && panel.preview.repo === repo.text.trim()
+        Repeater {
+            model: panel.image || !panel.target.id ? [] : [
+                { title: qsTr("模型权重"), files: panel.weights },
+                { title: qsTr("视觉投影"), files: panel.vision ? [panel.vision] : [] }
+            ]
+            delegate: RowLayout {
+                required property var modelData
+                visible: modelData.files.length > 0
+                Layout.fillWidth: true
+                LabelText { text: modelData.title }
                 LabelText {
                     Layout.fillWidth: true
-                    text: qsTr("最新版本  ") + (panel.preview.revision || "").slice(0, 10) + "   ·   " + win.pretty(panel.preview.bytes || 0) + "   ·   config.json + model.safetensors"
+                    color: win.colors.muted
+                    text: (modelData.files === panel.weights ? modelData.files.length + qsTr(" 个分片") :
+                          (modelData.files[0]?.path || "").split("/").pop()) + " · " +
+                          win.pretty(modelData.files.reduce((n,f) => n + Number(f.size || 0), 0))
                 }
-                Btn {
-                    text: panel.preview.installed ? qsTr("已安装") : qsTr("下载此版本")
-                    enabled: panel.available && !panel.preview.installed
-                    kind: "soft"
-                    onClicked: {
-                        win.askDownload(qsTr("下载草稿模型"),panel.preview.repo, route => library.installDraft(route));
-                    }
+                LabelText {
+                    color: win.colors.accent
+                    text: panel.update && modelData.files.some(f => panel.update.names.includes(f.path.split("/").slice(2).join("/"))) ?
+                          qsTr("可更新") : panel.checked ? qsTr("已是最新") : qsTr("未检查")
                 }
             }
-            Btn {
-                text: panel.advanced ? qsTr("收起搜索") : qsTr("搜索 DFlash2 仓库")
-                kind: "link"
-                onClicked: panel.advanced = !panel.advanced
-            }
+        }
+        DraftAction {
+            target: panel.image ? ({}) : panel.target
+            available: panel.available
+            opened: panel.visible && !panel.image
+            Layout.fillWidth: true
+        }
+        Btn {
+            visible: !panel.image
+            Layout.alignment: Qt.AlignRight
+            text: qsTr("完成")
+            onClicked: panel.close()
         }
     }
 }

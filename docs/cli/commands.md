@@ -131,11 +131,27 @@ modelisle studiofile import ./bundle --dry-run
 modelisle studiofile import ./bundle --yes
 ```
 
-可用 `--alias NAME` 替代 ID，或用 `作者/仓库 --quant Q8_0` 筛选本地版本。多项匹配时需选择具体 ID，脚本返回退出码 3。清单锁定仓库、修订号、具体文件、角色、大小和 SHA-256，包含已关联的视觉投影与 DFlash2 草稿文件。所有步骤均可断网执行。
+可用 `--alias NAME` 替代 ID，或用 `作者/仓库 --quant Q8_0` 筛选本地版本。多项匹配时需选择具体 ID，脚本返回退出码 3。清单锁定仓库、修订号、具体文件、角色、大小和 SHA-256，包含已关联的视觉投影与 Splash 草稿文件。当前 Studiofile 不打包独立 GGUF 草稿文件。所有步骤均可断网执行。
 
 只导入可信来源的离线包。校验可以发现文件与清单不一致，无法证明清单的发布者身份。导入会重新生成本地登记信息，复用相同文件，拒绝覆盖冲突文件和已有模型。离线包不含推理工具、机器配置、别名、凭据或会话。生图配置和缺少来源信息的手动导入模型暂不支持。
 
 ## 批量检查与 DFlash2
+
+从桌面「本地模型 → 更新与组件」进入时，窗口锁定选中的模型。DFlash2 区域的推理工具只决定草稿模型的格式和关联，不会切换服务。按作者、关键词、完整仓库名或 Hugging Face 链接搜索。展开来源可以选择具体文件。TUI 模型页按 `D` 打开同一列表，`E` 切换工具，`/` 搜索，方向键选择文件，`Enter` 核对并确认，`Esc` 取消。
+
+```sh
+modelisle draft search ID --engine llama --table
+modelisle draft search ID --engine splash --query assistant --json
+modelisle draft link ID --engine llama --repo AUTHOR/REPO --file draft-Q8_0.gguf --dry-run
+modelisle draft link ID --engine llama --repo AUTHOR/REPO --file draft-Q8_0.gguf --direct
+modelisle check ID --draft --engine llama
+modelisle update ID --draft --engine llama --dry-run
+```
+
+`llama` 需要支持 `draft-dflash2` 的 llama.cpp 和 GGUF 草稿文件。`splash` 在 macOS 使用配置与 Safetensors。名称、架构与标签只能提供候选，尤其要确认工具能读取上游的打包量化格式。指定 `--quant` 后如果仍有多个文件，命令返回退出码 3，需用 `--file` 指定完整相对路径。
+
+`draft search` 只查元数据，`--offline` 只用缓存和本地清单。关联前显示当前来源、目标文件和下载量。新文件校验成功后才会修改所选模型与工具的关联，保留原组件及其他模型的关联。一个模型关联多种工具时，`update ID --draft` 需要指定 `--engine`。
+
 
 ```sh
 modelisle check --all --direct --table
@@ -148,7 +164,7 @@ modelisle update --alias my-model --draft --direct -d
 ```
 
 - `check --all` 检查当前工作空间中 CLI 管理的语言模型和 DFlash2。相同仓库只请求一次元数据，共享的 DFlash2 只列一行。加 `--offline` 可仅依赖本地缓存。
-- `check ID --draft` 单独检查该模型关联的 DFlash2，也支持 `--alias NAME`。`check --all --draft` 只查草稿组件，包含未关联的组件。检查会比对 `config.json` 和 `model.safetensors`，缺少来源清单时显示「无法判断」。
+- `check ID --draft` 单独检查该模型关联的 DFlash2，也支持 `--alias NAME`。`check --all --draft` 只查草稿组件，包含未关联的组件。检查会比对已关联的具体 GGUF 文件或 `config.json` 和 `model.safetensors`，缺少来源清单时显示「无法判断」。
 - `update ID --draft` 只更新这个主模型已关联的 DFlash2。命令先显示来源、变化文件和下载大小，确认后下载。可以用 `--dry-run` 预览，用 `--yes` 跳过确认。加 `--direct` 让查询和下载都直连。使用 `-d` 后可用 `modelisle download status ID` 查看进度。
 - 更新只下载有变化的文件。未变化的文件从本地复制，已有完整新版时直接校验复用。两个文件都通过校验后才切换关联，并输出组件目录。主模型权重、旧版组件和其他模型的关联保持不变。请先停止使用该模型的实例。没有关联或缺少可验证来源时会停止，不会自动猜测仓库。
 - `engine check --all` 并行检查当前平台已登记安装的推理工具，默认遵循系统代理。仅桌面端管理的图片生成模型和工具不在这两条批量命令的范围内。

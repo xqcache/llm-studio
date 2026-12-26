@@ -67,6 +67,8 @@ Launch llamaServer(const QString &file, const QString &vision, const Map &info, 
         for (const auto &flag : i.value()) args << flag << value;
     }
     if (settings.value("ocr").toBool()) args << "--image-min-tokens" << "1024";
+    if (!settings.value("draftPath").toString().isEmpty())
+        args << "-md" << settings.value("draftPath").toString() << "--spec-type" << "draft-dflash2";
     return {server,args};
 }
 #ifdef Q_OS_MACOS
@@ -184,6 +186,13 @@ Map Instances::launch(const Map &req) {
             if (!draft.isEmpty() && saved.value("draftEnabled",true).toBool() && !DraftFiles::validFolder(draft))
                 return error(4,"Invalid draft component");
         } else if (isXiaomiOcr(selected)) saved["ocr"]=true;
+        saved.remove("draftPath");
+        if (engine=="llama" && !DraftFiles::binding(selected,engine).isEmpty()) {
+            const auto draft=DraftFiles::ggufPath(selected);
+            if (draft.isEmpty()) return error(4,"Missing or invalid DFlash2 GGUF component");
+            saved["draftPath"]=draft;
+            bytes+=QFileInfo(draft).size();
+        }
         model = (engine=="splash" ? selected.value("alias") : saved.value("modelId",selected.value("alias"))).toString();
         if (model.isEmpty()) model = idOf(selected);
         for (const auto &part : selected.value("files").toList()) {

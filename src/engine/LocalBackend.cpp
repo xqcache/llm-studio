@@ -2,6 +2,7 @@
 #include "energy/WindowsMeter.h"
 #include "core/Data.h"
 #include "Registry.h"
+#include "models/DraftFiles.h"
 #include <QtCore>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -111,6 +112,11 @@ bool localCommand(const LocalBackend &backend, QProcess &process, QString &error
         error = first.isEmpty() ? "缺少模型权重" : "已要求图片输入，但仓库内缺少 mmproj";
         return false;
     }
+    if (backend.tool=="llama" && !DraftFiles::binding(backend.entry,"llama").isEmpty() &&
+        DraftFiles::ggufPath(backend.entry).isEmpty()) {
+        error = "DFlash2 GGUF 文件缺失或路径无效";
+        return false;
+    }
     const auto args = backend.workerArguments(first, projector);
     if (backend.tool == "llama") {
         process.setWorkingDirectory(backend.root);
@@ -195,6 +201,8 @@ QStringList LocalBackend::workerArguments(const QString &first, const QString &p
              << "--gpu-layers" << value("gpuLayers") << "--flash-attn" << value("flash")
              << "--batch-size" << value("batch") << "--cache-type-k" << value("kvType")
              << "--cache-type-v" << value("kvType");
+        if (!DraftFiles::binding(entry,"llama").isEmpty())
+            args << "-md" << DraftFiles::ggufPath(entry) << "--spec-type" << "draft-dflash2";
         if (vision && Data::isXiaomiOcr(entry))
             args << "--image-min-tokens" << "1024";
         if (vision)
