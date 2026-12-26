@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(ModelIsle VERSION 0.3.0 LANGUAGES CXX)
+project(ModelIsle VERSION 0.3.1 LANGUAGES CXX)
 set(STUDIO_VERSION "${PROJECT_VERSION}")
 if(APPLE OR WIN32)
     set(desktop_default ON)

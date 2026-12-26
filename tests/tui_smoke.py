@@ -163,8 +163,8 @@ def interactive():
         expect("简体中文", b"\n")
         assert json.loads((config / "settings.json").read_text())["language"] == "zh-CN"
         expect("English", b"\n")
-        saved = json.loads((config / "settings.json").read_text())
-        assert saved["language"] == "en-US" and saved["defaultEngine"] == "llama"
+        saved_config = json.loads((config / "settings.json").read_text())
+        assert saved_config["language"] == "en-US" and saved_config["defaultEngine"] == "llama"
         expect("Theme", b"kkk")
         expect("Light", b"\n")
         expect("+-", b"j\n")
